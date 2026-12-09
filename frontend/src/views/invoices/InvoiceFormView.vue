@@ -496,9 +496,9 @@ const onItemChange = (line) => {
     if (item.income_account_id) {
       line.account_id = item.income_account_id;
     }
-    if (item.sales_taxes && item.sales_taxes.length > 0) {
-      line.tax_ids = item.sales_taxes.map((t) => t.id);
-    }
+    // Always resync taxes with the newly selected item, so taxes from a
+    // previously selected item do not linger on the line.
+    line.tax_ids = item.sales_taxes ? item.sales_taxes.map((t) => t.id) : [];
   }
 };
 

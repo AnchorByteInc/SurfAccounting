@@ -44,6 +44,13 @@ describe("InvoiceFormView.vue", () => {
       income_account_id: 1,
       sales_taxes: [{ id: 1 }],
     },
+    {
+      id: 2,
+      name: "Untaxed Item",
+      price: "50",
+      income_account_id: 1,
+      sales_taxes: [],
+    },
   ];
 
   beforeEach(() => {
@@ -162,5 +169,65 @@ describe("InvoiceFormView.vue", () => {
 
     expect(invoiceService.createInvoice).toHaveBeenCalled();
     expect(mockRouter.push).toHaveBeenCalledWith("/invoices");
+  });
+
+  it("submits an empty tax selection when a line's inherited tax is unticked", async () => {
+    useRouter.mockReturnValue({ push: vi.fn() });
+    invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    // Selecting a taxed item pre-selects its sales tax on the line.
+    await wrapper.find("select").setValue(1); // Customer
+    await wrapper.findAll("table select")[0].setValue(1); // Item with sales tax
+    await flushPromises();
+
+    const taxCheckbox = wrapper.find('tbody input[type="checkbox"]');
+    expect(taxCheckbox.element.checked).toBe(true);
+
+    // Unticking it must be sent as an explicit empty selection, not omitted.
+    await taxCheckbox.setValue(false);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = invoiceService.createInvoice.mock.calls[0][0];
+    expect(payload.lines[0].tax_ids).toEqual([]);
+  });
+
+  it("drops inherited taxes when switching to an item without sales taxes", async () => {
+    useRouter.mockReturnValue({ push: vi.fn() });
+    invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    const itemSelect = wrapper.findAll("table select")[0];
+    await itemSelect.setValue(1); // Taxed item
+    await flushPromises();
+    expect(wrapper.find('tbody input[type="checkbox"]').element.checked).toBe(
+      true,
+    );
+
+    await itemSelect.setValue(2); // Item without sales taxes
+    await flushPromises();
+
+    expect(wrapper.find('tbody input[type="checkbox"]').element.checked).toBe(
+      false,
+    );
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = invoiceService.createInvoice.mock.calls[0][0];
+    expect(payload.lines[0].tax_ids).toEqual([]);
   });
 });
