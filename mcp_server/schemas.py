@@ -16,6 +16,7 @@ class InvoiceCreateSchema(BaseModel):
     due_date: date
     lines: List[InvoiceLineSchema]
     invoice_number: Optional[str] = None
+    notes: Optional[str] = None
 
 class BillLineSchema(BaseModel):
     item_id: Optional[int] = None

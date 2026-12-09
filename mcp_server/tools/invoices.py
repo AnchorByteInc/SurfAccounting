@@ -49,6 +49,8 @@ def get_invoice(id: int) -> str:
         result += f"- Tax: {invoice.tax}\n"
         result += f"- Total: {invoice.total}\n"
         result += f"- Balance: {invoice.balance}\n"
+        if invoice.notes:
+            result += f"- Notes: {invoice.notes}\n"
         result += "\nLine Items:\n"
         
         for line in invoice.lines:
@@ -72,6 +74,7 @@ def create_invoice(invoice_data: InvoiceCreateSchema) -> str:
                 issue_date=invoice_data.issue_date,
                 due_date=invoice_data.due_date,
                 invoice_number=invoice_data.invoice_number,
+                notes=invoice_data.notes,
                 status='draft'
             )
             
@@ -96,7 +99,7 @@ def create_invoice(invoice_data: InvoiceCreateSchema) -> str:
         return f"Error creating invoice: {str(e)}"
 
 @mcp.tool()
-def update_invoice(id: int, customer_id: int = None, issue_date: str = None, due_date: str = None, status: str = None, invoice_number: str = None) -> str:
+def update_invoice(id: int, customer_id: int = None, issue_date: str = None, due_date: str = None, status: str = None, invoice_number: str = None, notes: str = None) -> str:
     """
     Update a draft invoice. Only draft invoices can be updated.
     """
@@ -131,6 +134,9 @@ def update_invoice(id: int, customer_id: int = None, issue_date: str = None, due
                 updated_count += 1
             if status is not None:
                 invoice.status = status
+                updated_count += 1
+            if notes is not None:
+                invoice.notes = notes
                 updated_count += 1
                 
             if updated_count == 0:

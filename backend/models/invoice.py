@@ -20,6 +20,8 @@ class Invoice(db.Model, BaseModel):
     tax = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
     total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
     balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    # Free-form notes shown on the printed / PDF invoice when not empty.
+    notes = db.Column(db.Text, nullable=True)
     
     # 2.2.9 Relationships and cascade rules
     customer = db.relationship('Customer', backref='invoices')

@@ -159,6 +159,15 @@
             </div>
           </div>
         </div>
+        <div class="form-group md:col-span-2">
+          <label class="form-label">Notes</label>
+          <textarea
+            v-model="invoice.notes"
+            rows="3"
+            class="form-input"
+            placeholder="Optional notes to print on the invoice (e.g. payment terms, thank-you message)"
+          ></textarea>
+        </div>
       </div>
 
       <!-- Invoice Lines -->
@@ -378,6 +387,7 @@ const invoice = reactive({
     .toISOString()
     .split("T")[0],
   status: "draft",
+  notes: "",
   lines: [
     {
       item_id: null,

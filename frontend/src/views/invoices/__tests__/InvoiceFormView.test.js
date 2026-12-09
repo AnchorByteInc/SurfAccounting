@@ -199,6 +199,28 @@ describe("InvoiceFormView.vue", () => {
     expect(payload.lines[0].tax_ids).toEqual([]);
   });
 
+  it("sends the notes textarea value with the invoice payload", async () => {
+    useRouter.mockReturnValue({ push: vi.fn() });
+    invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    const notesField = wrapper.find("textarea");
+    expect(notesField.exists()).toBe(true);
+    await notesField.setValue("Thanks for your business!");
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = invoiceService.createInvoice.mock.calls[0][0];
+    expect(payload.notes).toBe("Thanks for your business!");
+  });
+
   it("drops inherited taxes when switching to an item without sales taxes", async () => {
     useRouter.mockReturnValue({ push: vi.fn() });
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });

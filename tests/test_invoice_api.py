@@ -135,6 +135,56 @@ def test_update_invoice(client, auth_headers, app):
     assert response.status_code == 200
     assert response.get_json()['status'] == "sent"
 
+def test_invoice_notes_round_trip(client, auth_headers, app):
+    with app.app_context():
+        customer_id = Customer.query.first().id
+        account_id = Account.query.first().id
+
+    notes = "Thanks for your business!\nPayment due within 30 days."
+
+    data = {
+        "customer_id": customer_id,
+        "invoice_number": "INV-NOTES",
+        "issue_date": date.today().isoformat(),
+        "due_date": (date.today() + timedelta(days=30)).isoformat(),
+        "notes": notes,
+        "lines": [
+            {
+                "description": "Consulting",
+                "quantity": 1,
+                "unit_price": 100,
+                "account_id": account_id,
+            }
+        ],
+    }
+    response = client.post('/api/invoices', json=data, headers=auth_headers)
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert json_data['notes'] == notes
+    invoice_id = json_data['id']
+
+    # Notes are persisted and returned by the detail endpoint
+    response = client.get(f'/api/invoices/{invoice_id}', headers=auth_headers)
+    assert response.status_code == 200
+    assert response.get_json()['notes'] == notes
+
+    # Notes can be edited afterwards
+    response = client.put(
+        f'/api/invoices/{invoice_id}',
+        json={"notes": "Updated payment terms."},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert response.get_json()['notes'] == "Updated payment terms."
+
+    # Notes are optional: an invoice created without them has no notes
+    data.pop('notes')
+    data['invoice_number'] = "INV-NO-NOTES"
+    response = client.post('/api/invoices', json=data, headers=auth_headers)
+    assert response.status_code == 201
+    assert response.get_json()['notes'] is None
+
+
 def test_delete_invoice(client, auth_headers, app):
     with app.app_context():
         customer = Customer.query.first()

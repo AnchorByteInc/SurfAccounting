@@ -50,6 +50,7 @@ class InvoiceLineSchema(ma.SQLAlchemyAutoSchema):
 class InvoiceSchema(ma.SQLAlchemyAutoSchema):
     invoice_number = fields.String(required=False, allow_none=True, validate=validate.Length(max=50))
     status = fields.String(validate=validate.OneOf(['draft', 'approved', 'sent', 'paid', 'overdue', 'cancelled']))
+    notes = fields.String(required=False, allow_none=True)
     subtotal = fields.Decimal(dump_only=True)
     tax = fields.Decimal(dump_only=True)
     tax_breakdown = fields.List(fields.Dict(), dump_only=True)
