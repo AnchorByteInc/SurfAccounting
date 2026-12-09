@@ -31,10 +31,10 @@ yarn-debug.log*
 yarn-error.log*
 .npm
 .yarn-integrity
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+
+# Environment files — never commit real secrets (the template stays tracked)
+.env*
+!.env.example
 
 # SQLite
 *.sqlite
@@ -43,7 +43,6 @@ yarn-error.log*
 # OS
 .DS_Store
 /uploads/
-.env
 .idea/
 /.run/backend.run.xml
 /.run/dev.run.xml
