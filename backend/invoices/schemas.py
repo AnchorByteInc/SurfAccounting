@@ -40,6 +40,11 @@ class InvoiceLineSchema(ma.SQLAlchemyAutoSchema):
         tax_ids = data.pop('tax_ids', None)
         if tax_ids is not None:
             data['taxes'] = Tax.query.filter(Tax.id.in_(tax_ids)).all()
+        # Record which fields the caller actually supplied so the item-default
+        # pre-fill in models/invoice.py can tell "field omitted" apart from
+        # "field intentionally emptied" (e.g. a user unticking the taxes a line
+        # inherited from its item).
+        data['explicit_fields'] = frozenset(data)
         return data
 
 class InvoiceSchema(ma.SQLAlchemyAutoSchema):

@@ -135,7 +135,16 @@ class InvoiceLine(db.Model, BaseModel):
     item = db.relationship('Item', backref='invoice_lines')
     account = db.relationship('Account', backref='invoice_lines')
     taxes = db.relationship('Tax', secondary='invoice_line_taxes')
+
+    # Transient (never persisted) record of the fields the API caller supplied
+    # explicitly. The item-default pre-fill in `before_flush` consults it so an
+    # intentionally empty value (e.g. no taxes) is not overwritten.
+    explicit_fields = frozenset()
     
+    def was_provided(self, field_name):
+        """True when the API caller supplied `field_name` explicitly for this line."""
+        return field_name in self.explicit_fields
+
     def calculate_line_total(self):
         self.line_total = (Decimal(str(self.quantity)) * Decimal(str(self.unit_price))).quantize(Decimal('0.01'))
         return self.line_total
@@ -159,19 +168,21 @@ def before_flush(session, flush_context, instances):
 
     for obj in session.new | session.dirty:
         if isinstance(obj, InvoiceLine):
-            # Pre-fill from Item if item_id is set and fields are not provided
+            # Pre-fill from Item if item_id is set and fields are not provided.
+            # Fields the caller supplied explicitly are never overwritten, so an
+            # intentional blank description or an empty tax selection is kept.
             if obj.item_id:
                 with session.no_autoflush:
                     from .item import Item
                     item = session.get(Item, obj.item_id)
                     if item:
-                        if not obj.description:
+                        if not obj.description and not obj.was_provided('description'):
                             obj.description = item.description
                         if obj.unit_price is None:
                             obj.unit_price = item.price
                         if not obj.account_id and item.income_account_id:
                             obj.account_id = item.income_account_id
-                        if not obj.taxes and item.sales_taxes:
+                        if not obj.taxes and item.sales_taxes and not obj.was_provided('taxes'):
                             obj.taxes = list(item.sales_taxes)
 
             obj.calculate_line_total()

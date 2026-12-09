@@ -5,9 +5,11 @@ from backend.extensions import db
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice
 from backend.models.account import Account
+from backend.models.item import Item
 from backend.models.tax import Tax
 from backend.models.settings import Settings
 from datetime import date, timedelta
+from decimal import Decimal
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
@@ -163,3 +165,93 @@ def test_create_invoice_missing_data(client, auth_headers):
     assert 'customer_id' in json_data
     assert 'issue_date' in json_data
     assert 'due_date' in json_data
+
+
+# --- Item tax pre-fill / override behaviour on invoice lines ---
+
+def _create_taxed_item(app, name="Taxed Service"):
+    """Create an item whose sales tax is inherited by invoice lines."""
+    with app.app_context():
+        account = Account.query.filter_by(code="4000").first()
+        tax = Tax.query.first()
+        item = Item(
+            name=name,
+            description="Consulting",
+            price=Decimal('100.00'),
+            income_account=account,
+            sales_taxes=[tax],
+        )
+        db.session.add(item)
+        db.session.commit()
+        return {"item_id": item.id, "account_id": account.id,
+                "tax_id": tax.id, "customer_id": Customer.query.first().id}
+
+
+def _invoice_payload(ids, invoice_number, tax_ids, line_id=None):
+    line = {
+        "item_id": ids["item_id"],
+        "description": "Consulting",
+        "quantity": 1,
+        "unit_price": 100,
+        "account_id": ids["account_id"],
+    }
+    if tax_ids is not None:
+        line["tax_ids"] = tax_ids
+    if line_id is not None:
+        line["id"] = line_id
+    return {
+        "customer_id": ids["customer_id"],
+        "invoice_number": invoice_number,
+        "issue_date": date.today().isoformat(),
+        "due_date": (date.today() + timedelta(days=30)).isoformat(),
+        "lines": [line],
+    }
+
+
+def test_line_taxes_inherited_from_item_when_omitted(client, auth_headers, app):
+    ids = _create_taxed_item(app)
+
+    response = client.post('/api/invoices',
+                           json=_invoice_payload(ids, "INV-TAX-INHERIT", tax_ids=None),
+                           headers=auth_headers)
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert [t["id"] for t in json_data["lines"][0]["taxes"]] == [ids["tax_id"]]
+    assert float(json_data["tax"]) == 10.0
+
+
+def test_line_taxes_cleared_on_create_are_not_refilled_from_item(client, auth_headers, app):
+    ids = _create_taxed_item(app)
+
+    # The UI always sends tax_ids, and an empty list means "no taxes on this line".
+    response = client.post('/api/invoices',
+                           json=_invoice_payload(ids, "INV-TAX-CLEAR", tax_ids=[]),
+                           headers=auth_headers)
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert json_data["lines"][0]["taxes"] == []
+    assert float(json_data["tax"]) == 0.0
+    assert float(json_data["total"]) == 100.0
+
+
+def test_line_taxes_cleared_on_update_are_not_refilled_from_item(client, auth_headers, app):
+    ids = _create_taxed_item(app)
+
+    response = client.post('/api/invoices',
+                           json=_invoice_payload(ids, "INV-TAX-UPDATE", tax_ids=[ids["tax_id"]]),
+                           headers=auth_headers)
+    assert response.status_code == 201
+    created = response.get_json()
+    assert float(created["tax"]) == 10.0
+
+    # Unticking the tax in the UI re-saves the loaded invoice with an empty tax_ids list.
+    response = client.put(
+        f'/api/invoices/{created["id"]}',
+        json=_invoice_payload(ids, "INV-TAX-UPDATE", tax_ids=[], line_id=created["lines"][0]["id"]),
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    updated = response.get_json()
+    assert updated["lines"][0]["taxes"] == []
+    assert float(updated["tax"]) == 0.0
+    assert float(updated["total"]) == 100.0
