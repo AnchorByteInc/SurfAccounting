@@ -81,7 +81,7 @@ FROM ${NGINX_IMAGE} AS nginx-src
 # --- Stage 4: runtime -----------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 
-ARG VERSION=0.1.3
+ARG VERSION=0.1.4
 ARG REVISION=unknown
 
 LABEL org.opencontainers.image.title="Surf Accounting" \
