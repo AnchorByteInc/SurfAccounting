@@ -1,8 +1,10 @@
-from flask import Blueprint, jsonify, request
 import csv
 import io
+
+from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
+
 from ..extensions import db
 from ..models.account import Account
 from .schemas import account_schema, accounts_schema
@@ -205,7 +207,7 @@ def bulk_import_accounts():
                 db.session.add(new_account)
                 count += 1
             except Exception as e:
-                errors.append(f"Row {i+1}: {str(e)}")
+                errors.append(f"Row {i+1}: {e!s}")
         
         db.session.commit()
         return jsonify({
@@ -215,4 +217,4 @@ def bulk_import_accounts():
         }), 201
     except Exception as e:
         db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {str(e)}"}), 500
+        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500

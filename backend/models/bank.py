@@ -1,6 +1,7 @@
 from ..extensions import db
 from .base import BaseModel
 
+
 class BankAccount(db.Model, BaseModel):
     __tablename__ = 'bank_accounts'
     

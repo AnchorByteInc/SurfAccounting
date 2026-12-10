@@ -1,10 +1,12 @@
-from marshmallow import fields, validate, validates, ValidationError, EXCLUDE, post_load
-from ..extensions import ma, db
-from ..models.invoice import Invoice, InvoiceLine
+from marshmallow import EXCLUDE, ValidationError, fields, post_load, validate, validates
+
+from ..customers.schemas import CustomerSchema
+from ..extensions import db, ma
 from ..models.account import Account
+from ..models.invoice import Invoice, InvoiceLine
 from ..models.tax import Tax
 from ..taxes.schemas import TaxSchema
-from ..customers.schemas import CustomerSchema
+
 
 class InvoiceLineSchema(ma.SQLAlchemyAutoSchema):
     line_total = fields.Decimal(dump_only=True)

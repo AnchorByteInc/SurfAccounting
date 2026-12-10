@@ -1,5 +1,6 @@
-from marshmallow import fields, validate, validates, ValidationError, EXCLUDE
-from ..extensions import ma, db
+from marshmallow import EXCLUDE, ValidationError, fields, validate, validates
+
+from ..extensions import db, ma
 from ..models.account import Account
 
 ALLOWED_ACCOUNT_TYPES = [

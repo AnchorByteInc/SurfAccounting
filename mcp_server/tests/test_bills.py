@@ -1,14 +1,10 @@
 from datetime import date
-from mcp_server.tools.bills import (
-    create_bill,
-    get_bill,
-    approve_bill,
-    void_bill,
-    get_unpaid_bills
-)
-from mcp_server.schemas import BillCreateSchema, BillLineSchema
-from backend.models import Vendor, Account
+
 from backend.extensions import db
+from backend.models import Account, Vendor
+from mcp_server.schemas import BillCreateSchema, BillLineSchema
+from mcp_server.tools.bills import approve_bill, create_bill, get_bill, get_unpaid_bills, void_bill
+
 
 def test_create_bill():
     vendor = Vendor(name="Bill Vendor")

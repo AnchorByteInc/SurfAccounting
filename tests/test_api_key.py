@@ -1,4 +1,5 @@
 import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
@@ -91,7 +92,7 @@ class TestApiKeyRoutes:
         # Verify it's now inactive
         list_resp = client.get('/api/api-keys', headers=auth_headers)
         keys = list_resp.get_json()
-        revoked = [k for k in keys if k["id"] == key_id][0]
+        revoked = next(k for k in keys if k["id"] == key_id)
         assert revoked["is_active"] is False
 
     def test_create_api_key_with_expiry(self, client, auth_headers):
@@ -135,7 +136,7 @@ class TestApiKeyAuth:
         # Check last_used_at is set
         list_resp = client.get('/api/api-keys', headers=auth_headers)
         keys = list_resp.get_json()
-        used_key = [k for k in keys if k["id"] == key_id][0]
+        used_key = next(k for k in keys if k["id"] == key_id)
         assert used_key["last_used_at"] is not None
 
     def test_no_auth_rejected(self, client):

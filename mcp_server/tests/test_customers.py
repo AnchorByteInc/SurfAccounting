@@ -1,11 +1,12 @@
-from mcp_server.tools.customers import (
-    get_customers,
-    get_customer,
-    create_customer,
-    update_customer,
-    delete_customer
-)
 from mcp_server.schemas import CustomerCreateSchema
+from mcp_server.tools.customers import (
+    create_customer,
+    delete_customer,
+    get_customer,
+    get_customers,
+    update_customer,
+)
+
 
 def test_create_customer():
     schema = CustomerCreateSchema(name="Test Customer", email="test@example.com")

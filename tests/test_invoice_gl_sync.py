@@ -1,6 +1,8 @@
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
@@ -8,6 +10,7 @@ from backend.models.account import Account
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice, InvoiceLine
 from backend.models.journal import JournalEntry
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
@@ -123,8 +126,8 @@ def test_payment_gl_sync(app):
         assert journal is not None
         
         # Check lines
-        cash_line = [line for line in journal.lines if line.account_id == cash_acc.id][0]
-        ar_line = [line for line in journal.lines if line.account_id == ar_acc.id][0]
+        cash_line = next(line for line in journal.lines if line.account_id == cash_acc.id)
+        ar_line = next(line for line in journal.lines if line.account_id == ar_acc.id)
         
         assert cash_line.debit == Decimal('100.00')
         assert ar_line.credit == Decimal('100.00')

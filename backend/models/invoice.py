@@ -1,7 +1,11 @@
+import contextlib
+from decimal import Decimal
+
 from sqlalchemy import event
+
 from ..extensions import db
 from .base import BaseModel
-from decimal import Decimal
+
 
 class Invoice(db.Model, BaseModel):
     __tablename__ = 'invoices'
@@ -35,9 +39,12 @@ class Invoice(db.Model, BaseModel):
         # Include lines already in the collection and new ones in the session
         lines_to_sum = list(self.lines)
         for obj in db.session.new:
-            if isinstance(obj, InvoiceLine) and (obj.invoice == self or (self.id and obj.invoice_id == self.id)):
-                if obj not in lines_to_sum:
-                    lines_to_sum.append(obj)
+            if (
+                isinstance(obj, InvoiceLine)
+                and (obj.invoice == self or (self.id and obj.invoice_id == self.id))
+                and obj not in lines_to_sum
+            ):
+                lines_to_sum.append(obj)
                     
         # Exclude lines that are about to be deleted
         lines_to_sum = [line for line in lines_to_sum if line not in db.session.deleted]
@@ -67,9 +74,12 @@ class Invoice(db.Model, BaseModel):
                 
                 # Also check session.new for payments not yet flushed
                 for obj in db.session.new:
-                    if isinstance(obj, Payment) and (obj.invoice == self or (self.id and obj.invoice_id == self.id)):
-                        if obj not in payments:
-                            payments.append(obj)
+                    if (
+                        isinstance(obj, Payment)
+                        and (obj.invoice == self or (self.id and obj.invoice_id == self.id))
+                        and obj not in payments
+                    ):
+                        payments.append(obj)
             
             total_paid = sum(p.amount for p in payments if p not in db.session.deleted)
             
@@ -203,10 +213,8 @@ def before_flush(session, flush_context, instances):
                     last_invoice = session.query(Invoice).filter(Invoice.invoice_number.like('INV-%')).order_by(Invoice.id.desc()).first()
                     last_num = 0
                     if last_invoice:
-                        try:
+                        with contextlib.suppress(ValueError, IndexError):
                             last_num = int(last_invoice.invoice_number.split('-')[-1])
-                        except (ValueError, IndexError):
-                            pass
                     
                     # Also check session for new invoices that already have a number
                     for other in session.new:
@@ -293,9 +301,12 @@ def before_flush(session, flush_context, instances):
                 
                 # Add new invoices for this customer that are in the session but not yet in the collection
                 for obj in session.new:
-                    if isinstance(obj, Invoice) and (obj.customer == customer or obj.customer_id == customer.id):
-                        if obj not in invoices:
-                            invoices.append(obj)
+                    if (
+                        isinstance(obj, Invoice)
+                        and (obj.customer == customer or obj.customer_id == customer.id)
+                        and obj not in invoices
+                    ):
+                        invoices.append(obj)
                 
                 # Calculate total balance excluding deleted ones
                 total_balance = sum(inv.balance for inv in invoices if inv.status != 'cancelled' and inv not in session.deleted)

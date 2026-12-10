@@ -1,8 +1,9 @@
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
+
 from ..extensions import db
 from ..models.accounting_period import AccountingPeriod
-from .schemas import accounting_period_schema, accounting_period_list_schema
+from .schemas import accounting_period_list_schema, accounting_period_schema
 
 accounting_periods_bp = Blueprint('accounting_periods', __name__)
 

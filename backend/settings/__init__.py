@@ -1,12 +1,14 @@
 import hashlib
-from flask import Blueprint, jsonify, request, current_app
+
+from flask import Blueprint, current_app, jsonify, request
 from marshmallow import ValidationError
 from werkzeug.utils import secure_filename
+
 from ..extensions import db
+from ..models.logo import LOGO_KINDS, Logo
 from ..models.settings import Settings
-from ..models.logo import Logo, LOGO_KINDS
 from ..models.user import User
-from .schemas import settings_schema, settings_list_schema, user_schema, user_list_schema
+from .schemas import settings_list_schema, settings_schema, user_list_schema, user_schema
 
 settings_bp = Blueprint('settings', __name__)
 

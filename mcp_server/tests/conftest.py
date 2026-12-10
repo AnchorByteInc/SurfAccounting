@@ -1,15 +1,17 @@
-import pytest
 import os
 import sys
+
+import pytest
 
 # Add the project root to sys.path
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if root_dir not in sys.path:
     sys.path.insert(0, root_dir)
 
-from backend.extensions import db  # noqa: E402
-from backend.config import Config  # noqa: E402
 import mcp_server.utils.db  # noqa: E402
+from backend.config import Config  # noqa: E402
+from backend.extensions import db  # noqa: E402
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'

@@ -1,10 +1,12 @@
-from flask import Blueprint, jsonify, request, current_app
-from flask_jwt_extended import create_access_token
-from ..models.user import User
-from ..extensions import db
-from ..utils import send_email
 import secrets
 from datetime import datetime, timedelta
+
+from flask import Blueprint, current_app, jsonify, request
+from flask_jwt_extended import create_access_token
+
+from ..extensions import db
+from ..models.user import User
+from ..utils import send_email
 
 auth_bp = Blueprint('auth', __name__)
 

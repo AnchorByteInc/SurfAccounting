@@ -1,15 +1,18 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
 import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
+from backend.models.account import Account
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice
-from backend.models.account import Account
 from backend.models.item import Item
-from backend.models.tax import Tax
 from backend.models.settings import Settings
-from datetime import date, timedelta
-from decimal import Decimal
+from backend.models.tax import Tax
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'

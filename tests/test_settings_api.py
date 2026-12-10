@@ -1,8 +1,10 @@
 import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
 from backend.models.settings import Settings
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'

@@ -1,7 +1,9 @@
 from sqlalchemy import event
+
 from ..extensions import db
-from .base import BaseModel
 from ..utils.money import to_decimal
+from .base import BaseModel
+
 
 class JournalEntry(db.Model, BaseModel):
     __tablename__ = 'journal_entries'

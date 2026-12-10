@@ -1,6 +1,7 @@
 import os
 import sys
 from contextlib import contextmanager
+
 from flask import Flask
 
 # Add the project root to sys.path to allow imports from backend/
@@ -10,6 +11,7 @@ if root_dir not in sys.path:
 
 from backend.config import Config  # noqa: E402
 from backend.extensions import db  # noqa: E402
+
 
 def create_app(config_class=Config):
     """

@@ -1,10 +1,10 @@
-from mcp_server.instance import mcp
-from mcp_server.utils.db import get_db_session
-from mcp_server.schemas import PaymentCreateSchema, VendorPaymentCreateSchema, PaymentDetailsSchema
-from backend.services.payment_service import apply_payment, apply_vendor_payment
-from backend.models.invoice import Invoice
-from backend.models.bill import Bill
 from backend.extensions import db
+from backend.models.bill import Bill
+from backend.models.invoice import Invoice
+from backend.services.payment_service import apply_payment, apply_vendor_payment
+from mcp_server.instance import mcp
+from mcp_server.schemas import PaymentCreateSchema, PaymentDetailsSchema, VendorPaymentCreateSchema
+from mcp_server.utils.db import get_db_session
 
 # --- Section 6.1: Financial Operations & Payments ---
 
@@ -25,7 +25,7 @@ def create_customer_payment(payment_data: PaymentCreateSchema) -> str:
             )
             return f"Successfully created customer payment (ID: {payment.id}) of {payment_data.amount} for customer ID {payment_data.customer_id}."
     except Exception as e:
-        return f"Error creating customer payment: {str(e)}"
+        return f"Error creating customer payment: {e!s}"
 
 @mcp.tool()
 def create_vendor_payment(payment_data: VendorPaymentCreateSchema) -> str:
@@ -44,7 +44,7 @@ def create_vendor_payment(payment_data: VendorPaymentCreateSchema) -> str:
             )
             return f"Successfully created vendor payment (ID: {payment.id}) of {payment_data.amount} to vendor ID {payment_data.vendor_id}."
     except Exception as e:
-        return f"Error creating vendor payment: {str(e)}"
+        return f"Error creating vendor payment: {e!s}"
 
 @mcp.tool()
 def mark_invoice_as_paid(invoice_id: int, payment_details: PaymentDetailsSchema) -> str:
@@ -71,7 +71,7 @@ def mark_invoice_as_paid(invoice_id: int, payment_details: PaymentDetailsSchema)
             )
             return f"Successfully marked invoice {invoice.invoice_number} as paid with payment (ID: {payment.id}) of {amount}."
     except Exception as e:
-        return f"Error marking invoice as paid: {str(e)}"
+        return f"Error marking invoice as paid: {e!s}"
 
 @mcp.tool()
 def mark_bill_as_paid(bill_id: int, payment_details: PaymentDetailsSchema) -> str:
@@ -98,4 +98,4 @@ def mark_bill_as_paid(bill_id: int, payment_details: PaymentDetailsSchema) -> st
             )
             return f"Successfully marked bill {bill.bill_number} as paid with payment (ID: {payment.id}) of {amount}."
     except Exception as e:
-        return f"Error marking bill as paid: {str(e)}"
+        return f"Error marking bill as paid: {e!s}"

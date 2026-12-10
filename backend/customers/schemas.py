@@ -1,6 +1,8 @@
-from marshmallow import fields, validate, EXCLUDE
-from ..extensions import ma, db
+from marshmallow import EXCLUDE, fields, validate
+
+from ..extensions import db, ma
 from ..models.customer import Customer
+
 
 class CustomerSchema(ma.SQLAlchemyAutoSchema):
     name = fields.String(required=True, validate=validate.Length(min=1, max=100))

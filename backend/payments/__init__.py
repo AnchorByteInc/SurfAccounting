@@ -1,15 +1,16 @@
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
+
 from ..extensions import db
 from ..models.payment import Payment, VendorPayment
+from ..services.payment_service import apply_payment, apply_vendor_payment
 from .schemas import (
     payment_schema,
     payments_schema,
     vendor_payment_schema,
     vendor_payments_schema,
 )
-from ..services.payment_service import apply_payment, apply_vendor_payment
 
 payments_bp = Blueprint('payments', __name__)
 

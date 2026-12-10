@@ -1,16 +1,18 @@
 from datetime import date
+
+from backend.extensions import db
+from backend.models import Account, Customer
+from mcp_server.schemas import InvoiceCreateSchema, InvoiceLineSchema
 from mcp_server.tools.invoices import (
+    approve_invoice,
     create_invoice,
     get_invoice,
-    approve_invoice,
-    send_invoice,
+    get_unpaid_invoices,
     mark_invoice_paid,
+    send_invoice,
     void_invoice,
-    get_unpaid_invoices
 )
-from mcp_server.schemas import InvoiceCreateSchema, InvoiceLineSchema
-from backend.models import Customer, Account
-from backend.extensions import db
+
 
 def test_create_invoice():
     customer = Customer(name="Inv Customer")

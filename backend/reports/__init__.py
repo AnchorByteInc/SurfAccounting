@@ -1,5 +1,7 @@
-from flask import Blueprint, jsonify, request
 from datetime import date
+
+from flask import Blueprint, jsonify, request
+
 from ..services import report_service
 
 reports_bp = Blueprint('reports', __name__)

@@ -1,12 +1,12 @@
-from mcp_server.instance import mcp
-from mcp_server.utils.db import get_db_session
-from mcp_server.schemas import ItemCreateSchema
 from backend.services import item_service
+from mcp_server.instance import mcp
+from mcp_server.schemas import ItemCreateSchema
+from mcp_server.utils.db import get_db_session
 
 # --- Section 3.1: Products & Services (Items) ---
 
 @mcp.tool()
-def get_items(name_filter: str = None) -> str:
+def get_items(name_filter: str | None = None) -> str:
     """
     List products and services with an optional name filter.
     """
@@ -59,10 +59,10 @@ def create_item(item: ItemCreateSchema) -> str:
             )
             return f"Successfully created item '{new_item.name}' with ID {new_item.id}."
     except Exception as e:
-        return f"Error creating item: {str(e)}"
+        return f"Error creating item: {e!s}"
 
 @mcp.tool()
-def update_item(id: int, name: str = None, description: str = None, price: float = None, sellable: bool = None, income_account_id: int = None, purchaseable: bool = None, expense_account_id: int = None) -> str:
+def update_item(id: int, name: str | None = None, description: str | None = None, price: float | None = None, sellable: bool | None = None, income_account_id: int | None = None, purchaseable: bool | None = None, expense_account_id: int | None = None) -> str:
     """
     Update an existing product or service.
     """
@@ -92,7 +92,7 @@ def update_item(id: int, name: str = None, description: str = None, price: float
                 return f"Item with ID {id} not found."
             return f"Successfully updated item '{item.name}' (ID: {id})."
     except Exception as e:
-        return f"Error updating item: {str(e)}"
+        return f"Error updating item: {e!s}"
 
 @mcp.tool()
 def delete_item(id: int) -> str:
@@ -106,4 +106,4 @@ def delete_item(id: int) -> str:
                 return f"Item with ID {id} not found."
             return f"Successfully deleted item with ID {id}."
     except Exception as e:
-        return f"Error deleting item: {str(e)}"
+        return f"Error deleting item: {e!s}"

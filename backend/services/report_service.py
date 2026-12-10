@@ -1,14 +1,17 @@
 from datetime import date
+from decimal import Decimal
+
 from sqlalchemy import func
+
 from ..extensions import db
 from ..models.account import Account
-from ..models.journal import JournalEntry, JournalEntryLine
-from ..models.invoice import Invoice
 from ..models.bill import Bill
 from ..models.customer import Customer
+from ..models.invoice import Invoice
+from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.vendor import Vendor
 from ..utils.ledger import get_account_balance
-from decimal import Decimal
+
 
 def get_income_statement(start_date, end_date):
     """

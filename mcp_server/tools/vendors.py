@@ -1,13 +1,13 @@
-from mcp_server.instance import mcp
-from mcp_server.utils.db import get_db_session
-from mcp_server.schemas import VendorCreateSchema
 from backend.extensions import db
 from backend.models import Vendor
+from mcp_server.instance import mcp
+from mcp_server.schemas import VendorCreateSchema
+from mcp_server.utils.db import get_db_session
 
 # --- Section 2.2: Vendor Management Tools ---
 
 @mcp.tool()
-def get_vendors(name_filter: str = None) -> str:
+def get_vendors(name_filter: str | None = None) -> str:
     """
     List vendors with an optional name filter for lookup and listing.
     """
@@ -62,10 +62,10 @@ def create_vendor(vendor: VendorCreateSchema) -> str:
             db.session.flush() # To get the ID
             return f"Successfully created vendor '{new_vendor.name}' with ID {new_vendor.id}."
     except Exception as e:
-        return f"Error creating vendor: {str(e)}"
+        return f"Error creating vendor: {e!s}"
 
 @mcp.tool()
-def update_vendor(id: int, name: str = None, email: str = None, phone: str = None, primary_contact_name: str = None, address: str = None) -> str:
+def update_vendor(id: int, name: str | None = None, email: str | None = None, phone: str | None = None, primary_contact_name: str | None = None, address: str | None = None) -> str:
     """
     Update an existing vendor record by ID.
     """
@@ -95,7 +95,7 @@ def update_vendor(id: int, name: str = None, email: str = None, phone: str = Non
                 
             return f"Successfully updated vendor '{vendor.name}' (ID: {id})."
     except Exception as e:
-        return f"Error updating vendor: {str(e)}"
+        return f"Error updating vendor: {e!s}"
 
 @mcp.tool()
 def delete_vendor(id: int) -> str:
@@ -117,4 +117,4 @@ def delete_vendor(id: int) -> str:
                 db.session.rollback()
                 return f"Cannot delete vendor (ID: {id}) because they have related transactions or records."
     except Exception as e:
-        return f"Error deleting vendor: {str(e)}"
+        return f"Error deleting vendor: {e!s}"

@@ -1,16 +1,18 @@
+from decimal import Decimal
+
 from ..extensions import db
-from ..models.payment import Payment, VendorPayment
-from ..models.invoice import Invoice
-from ..models.bill import Bill
-from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.account import Account
 from ..models.bank import BankAccount
-from ..services.invoice_service import update_customer_balance
+from ..models.bill import Bill
+from ..models.invoice import Invoice
+from ..models.journal import JournalEntry, JournalEntryLine
+from ..models.payment import Payment, VendorPayment
 from ..services.bill_service import update_vendor_balance
-from ..utils.validation import validate_date_is_open, validate_positive_amount
+from ..services.invoice_service import update_customer_balance
 from ..utils.ledger import get_account_balance
-from decimal import Decimal
 from ..utils.money import to_decimal, zero
+from ..utils.validation import validate_date_is_open, validate_positive_amount
+
 
 def apply_payment(amount, date_paid, customer_id, invoice_id=None, method='Cash', account_id=None):
     """

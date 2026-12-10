@@ -1,8 +1,10 @@
-from marshmallow import fields, validate, post_load, EXCLUDE
-from ..extensions import ma, db
+from marshmallow import EXCLUDE, fields, post_load, validate
+
+from ..extensions import db, ma
 from ..models.item import Item
 from ..models.tax import Tax
 from ..taxes.schemas import TaxSchema
+
 
 class ItemSchema(ma.SQLAlchemyAutoSchema):
     name = fields.String(required=True, validate=validate.Length(min=1, max=100))

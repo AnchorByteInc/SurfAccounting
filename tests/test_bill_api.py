@@ -1,12 +1,15 @@
+from datetime import date, timedelta
+
 import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
-from backend.models.vendor import Vendor
-from backend.models.bill import Bill
 from backend.models.account import Account
+from backend.models.bill import Bill
 from backend.models.settings import Settings
-from datetime import date, timedelta
+from backend.models.vendor import Vendor
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'

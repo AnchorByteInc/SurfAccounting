@@ -1,17 +1,20 @@
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
 from backend.models.account import Account
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice, InvoiceLine
-from backend.models.tax import Tax
-from backend.models.settings import Settings
 from backend.models.journal import JournalEntry
+from backend.models.settings import Settings
+from backend.models.tax import Tax
 from backend.services.invoice_service import post_invoice
 from backend.services.payment_service import apply_payment
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
@@ -108,8 +111,8 @@ def test_full_payment(app):
         cash_account = Account.query.filter_by(code="1000").first()
         ar_account = Account.query.filter_by(code="1200").first()
         
-        cash_line = [line for line in journal_entry.lines if line.account_id == cash_account.id][0]
-        ar_line = [line for line in journal_entry.lines if line.account_id == ar_account.id][0]
+        cash_line = next(line for line in journal_entry.lines if line.account_id == cash_account.id)
+        ar_line = next(line for line in journal_entry.lines if line.account_id == ar_account.id)
         
         assert cash_line.debit == Decimal('105.00')
         assert ar_line.credit == Decimal('105.00')

@@ -1,9 +1,10 @@
 from sqlalchemy import or_
+
+from backend.accounts.schemas import accounts_schema
+from backend.models import Account, Tax
+from backend.taxes.schemas import taxes_schema
 from mcp_server.instance import mcp
 from mcp_server.utils.db import get_db_session
-from backend.models import Tax, Account
-from backend.taxes.schemas import taxes_schema
-from backend.accounts.schemas import accounts_schema
 from mcp_server.utils.vector_store import search_accounts_semantic
 
 # --- Section 3.2: Financial Configuration Lookups ---
@@ -18,10 +19,10 @@ def get_taxes():
             taxes = session.query(Tax).all()
             return taxes_schema.dump(taxes)
     except Exception as e:
-        return f"Error: {str(e)}"
+        return f"Error: {e!s}"
 
 @mcp.tool()
-def get_chart_of_accounts(type_filter: str = None):
+def get_chart_of_accounts(type_filter: str | None = None):
     """
     List accounts from the chart of accounts, optionally filtered by type.
     Common types: Asset, Liability, Equity, Revenue, Expense.
@@ -34,7 +35,7 @@ def get_chart_of_accounts(type_filter: str = None):
             accounts = query.order_by(Account.code).all()
             return accounts_schema.dump(accounts)
     except Exception as e:
-        return f"Error: {str(e)}"
+        return f"Error: {e!s}"
 
 @mcp.tool()
 def search_accounts(query: str):
@@ -72,7 +73,7 @@ def search_accounts(query: str):
                 else:
                     partial_matches.append(acc)
             
-            seen_ids = set(acc.id for acc in exact_matches)
+            seen_ids = {acc.id for acc in exact_matches}
             final_accounts = list(exact_matches)
             
             # Add semantic results next
@@ -89,4 +90,4 @@ def search_accounts(query: str):
 
             return accounts_schema.dump(final_accounts)
     except Exception as e:
-        return f"Error: {str(e)}"
+        return f"Error: {e!s}"

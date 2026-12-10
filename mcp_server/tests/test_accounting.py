@@ -1,7 +1,9 @@
-from mcp_server.tools.accounting import get_taxes, get_chart_of_accounts, search_accounts
-from backend.models import Tax, Account
-from backend.extensions import db
 from decimal import Decimal
+
+from backend.extensions import db
+from backend.models import Account, Tax
+from mcp_server.tools.accounting import get_chart_of_accounts, get_taxes, search_accounts
+
 
 def test_get_taxes():
     tax = Tax(name="VAT", rate=Decimal("0.15"))

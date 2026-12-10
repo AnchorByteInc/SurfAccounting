@@ -1,6 +1,6 @@
+import importlib.metadata
 import os
 import sys
-import importlib.metadata
 
 # Add the project root to sys.path to allow imports from backend/ and mcp/
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -9,16 +9,18 @@ if root_dir not in sys.path:
 
 from starlette.requests import Request  # noqa: E402
 from starlette.responses import JSONResponse  # noqa: E402
-from mcp_server.instance import mcp  # noqa: E402
+
+import mcp_server.tools.accounting  # noqa: E402
+import mcp_server.tools.bills  # noqa: E402
+import mcp_server.tools.customers  # noqa: E402
+
 # Import tools to register them
-import mcp_server.tools.health  # noqa: E402, F401
-import mcp_server.tools.accounting  # noqa: E402, F401
-import mcp_server.tools.bills  # noqa: E402, F401
-import mcp_server.tools.customers  # noqa: E402, F401
-import mcp_server.tools.invoices  # noqa: E402, F401
-import mcp_server.tools.items  # noqa: E402, F401
-import mcp_server.tools.payments  # noqa: E402, F401
+import mcp_server.tools.health  # noqa: E402
+import mcp_server.tools.invoices  # noqa: E402
+import mcp_server.tools.items  # noqa: E402
+import mcp_server.tools.payments  # noqa: E402
 import mcp_server.tools.vendors  # noqa: E402, F401
+from mcp_server.instance import mcp  # noqa: E402
 
 
 @mcp.custom_route("/.well-known/mcp/server-card.json", methods=["GET"])

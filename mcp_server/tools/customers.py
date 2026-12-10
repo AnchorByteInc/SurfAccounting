@@ -1,13 +1,13 @@
-from mcp_server.instance import mcp
-from mcp_server.utils.db import get_db_session
-from mcp_server.schemas import CustomerCreateSchema
 from backend.extensions import db
 from backend.models import Customer
+from mcp_server.instance import mcp
+from mcp_server.schemas import CustomerCreateSchema
+from mcp_server.utils.db import get_db_session
 
 # --- Section 2.1: Customer Management Tools ---
 
 @mcp.tool()
-def get_customers(name_filter: str = None) -> str:
+def get_customers(name_filter: str | None = None) -> str:
     """
     List customers with an optional name filter for lookup and listing.
     """
@@ -66,10 +66,10 @@ def create_customer(customer: CustomerCreateSchema) -> str:
             db.session.flush() # To get the ID
             return f"Successfully created customer '{new_customer.name}' with ID {new_customer.id}."
     except Exception as e:
-        return f"Error creating customer: {str(e)}"
+        return f"Error creating customer: {e!s}"
 
 @mcp.tool()
-def update_customer(id: int, name: str = None, email: str = None, phone: str = None, primary_contact_name: str = None, website: str = None, billing_address: str = None, shipping_address: str = None) -> str:
+def update_customer(id: int, name: str | None = None, email: str | None = None, phone: str | None = None, primary_contact_name: str | None = None, website: str | None = None, billing_address: str | None = None, shipping_address: str | None = None) -> str:
     """
     Update an existing customer record by ID.
     """
@@ -103,7 +103,7 @@ def update_customer(id: int, name: str = None, email: str = None, phone: str = N
                 
             return f"Successfully updated customer '{customer.name}' (ID: {id})."
     except Exception as e:
-        return f"Error updating customer: {str(e)}"
+        return f"Error updating customer: {e!s}"
 
 @mcp.tool()
 def delete_customer(id: int) -> str:
@@ -125,4 +125,4 @@ def delete_customer(id: int) -> str:
                 db.session.rollback()
                 return f"Cannot delete customer (ID: {id}) because they have related transactions or invoices."
     except Exception as e:
-        return f"Error deleting customer: {str(e)}"
+        return f"Error deleting customer: {e!s}"

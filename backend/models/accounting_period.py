@@ -1,6 +1,8 @@
+from datetime import date
+
 from ..extensions import db
 from .base import BaseModel
-from datetime import date
+
 
 class AccountingPeriod(db.Model, BaseModel):
     __tablename__ = 'accounting_periods'

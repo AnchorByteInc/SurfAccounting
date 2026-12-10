@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
+
 from ..extensions import db
 from ..models.tax import Tax
 from .schemas import tax_schema, taxes_schema

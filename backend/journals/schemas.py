@@ -1,7 +1,8 @@
-from marshmallow import fields, validate, validates, ValidationError, validates_schema, EXCLUDE
-from ..extensions import ma, db
-from ..models.journal import JournalEntry, JournalEntryLine
+from marshmallow import EXCLUDE, ValidationError, fields, validate, validates, validates_schema
+
+from ..extensions import db, ma
 from ..models.account import Account
+from ..models.journal import JournalEntry, JournalEntryLine
 from ..utils.money import to_decimal
 
 

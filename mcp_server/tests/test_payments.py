@@ -1,23 +1,25 @@
 from datetime import date
+
+from backend.extensions import db
+from backend.models import Account, Customer, Vendor
+from mcp_server.schemas import (
+    BillCreateSchema,
+    BillLineSchema,
+    InvoiceCreateSchema,
+    InvoiceLineSchema,
+    PaymentCreateSchema,
+    PaymentDetailsSchema,
+    VendorPaymentCreateSchema,
+)
+from mcp_server.tools.bills import approve_bill, create_bill, get_bill
+from mcp_server.tools.invoices import approve_invoice, create_invoice, get_invoice
 from mcp_server.tools.payments import (
     create_customer_payment,
     create_vendor_payment,
+    mark_bill_as_paid,
     mark_invoice_as_paid,
-    mark_bill_as_paid
 )
-from mcp_server.schemas import (
-    PaymentCreateSchema,
-    VendorPaymentCreateSchema,
-    PaymentDetailsSchema,
-    InvoiceCreateSchema,
-    InvoiceLineSchema,
-    BillCreateSchema,
-    BillLineSchema
-)
-from mcp_server.tools.invoices import create_invoice, approve_invoice, get_invoice
-from mcp_server.tools.bills import create_bill, approve_bill, get_bill
-from backend.models import Customer, Vendor, Account
-from backend.extensions import db
+
 
 def test_create_customer_payment():
     customer = Customer(name="Pay Customer")

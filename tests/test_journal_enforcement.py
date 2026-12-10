@@ -1,12 +1,15 @@
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
 from backend.models.account import Account
 from backend.models.journal import JournalEntry, JournalEntryLine
-from backend.services.journal_service import validate_journal_entry, save_journal_entry
+from backend.services.journal_service import save_journal_entry, validate_journal_entry
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'

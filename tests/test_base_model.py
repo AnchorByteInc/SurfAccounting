@@ -1,9 +1,12 @@
-import pytest
 import time
 from datetime import datetime
+
+import pytest
 from flask import Flask
+
 from backend.extensions import db
 from backend.models.base import BaseModel
+
 
 # A mock model for testing purposes
 class MockModel(db.Model, BaseModel):

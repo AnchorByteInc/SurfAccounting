@@ -1,7 +1,8 @@
-from marshmallow import fields, validate, validates, ValidationError, EXCLUDE
-from ..extensions import ma, db
-from ..models.bank import BankAccount
+from marshmallow import EXCLUDE, ValidationError, fields, validate, validates
+
+from ..extensions import db, ma
 from ..models.account import Account
+from ..models.bank import BankAccount
 
 
 class BankAccountSchema(ma.SQLAlchemyAutoSchema):

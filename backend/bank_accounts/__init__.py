@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
+
 from ..extensions import db
 from ..models.bank import BankAccount
 from .schemas import bank_account_schema, bank_accounts_schema

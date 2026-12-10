@@ -1,82 +1,83 @@
-from pydantic import BaseModel, Field
-from typing import List, Optional
 from datetime import date
 
+from pydantic import BaseModel, Field
+
+
 class InvoiceLineSchema(BaseModel):
-    item_id: Optional[int] = None
-    description: Optional[str] = None
+    item_id: int | None = None
+    description: str | None = None
     quantity: float = Field(default=1.0, gt=0)
     unit_price: float = Field(default=0.0, ge=0)
     account_id: int
-    tax_ids: List[int] = Field(default_factory=list)
+    tax_ids: list[int] = Field(default_factory=list)
 
 class InvoiceCreateSchema(BaseModel):
     customer_id: int
     issue_date: date
     due_date: date
-    lines: List[InvoiceLineSchema]
-    invoice_number: Optional[str] = None
-    notes: Optional[str] = None
+    lines: list[InvoiceLineSchema]
+    invoice_number: str | None = None
+    notes: str | None = None
 
 class BillLineSchema(BaseModel):
-    item_id: Optional[int] = None
-    description: Optional[str] = None
+    item_id: int | None = None
+    description: str | None = None
     quantity: float = Field(default=1.0, gt=0)
     unit_price: float = Field(default=0.0, ge=0)
     account_id: int
-    tax_ids: List[int] = Field(default_factory=list)
+    tax_ids: list[int] = Field(default_factory=list)
 
 class BillCreateSchema(BaseModel):
     vendor_id: int
     bill_number: str
     issue_date: date
     due_date: date
-    lines: List[BillLineSchema]
+    lines: list[BillLineSchema]
 
 class PaymentDetailsSchema(BaseModel):
     date: date
-    payment_method: Optional[str] = "Cash"
-    account_id: Optional[int] = None
+    payment_method: str | None = "Cash"
+    account_id: int | None = None
 
 class CustomerCreateSchema(BaseModel):
     name: str = Field(..., min_length=1)
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    primary_contact_name: Optional[str] = None
-    website: Optional[str] = None
-    billing_address: Optional[str] = None
-    shipping_address: Optional[str] = None
+    email: str | None = None
+    phone: str | None = None
+    primary_contact_name: str | None = None
+    website: str | None = None
+    billing_address: str | None = None
+    shipping_address: str | None = None
 
 class VendorCreateSchema(BaseModel):
     name: str = Field(..., min_length=1)
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    primary_contact_name: Optional[str] = None
-    website: Optional[str] = None
-    address: Optional[str] = None
+    email: str | None = None
+    phone: str | None = None
+    primary_contact_name: str | None = None
+    website: str | None = None
+    address: str | None = None
 
 class PaymentCreateSchema(BaseModel):
     customer_id: int
     amount: float = Field(..., gt=0)
     date: date
     payment_method: str = "Cash"
-    invoice_id: Optional[int] = None
-    account_id: Optional[int] = None
+    invoice_id: int | None = None
+    account_id: int | None = None
 
 class VendorPaymentCreateSchema(BaseModel):
     vendor_id: int
     amount: float = Field(..., gt=0)
     date: date
     payment_method: str = "Cash"
-    bill_id: Optional[int] = None
-    account_id: Optional[int] = None
+    bill_id: int | None = None
+    account_id: int | None = None
 
 class ItemCreateSchema(BaseModel):
     name: str = Field(..., min_length=1)
-    description: Optional[str] = None
+    description: str | None = None
     price: float = Field(default=0.0, ge=0)
     sellable: bool = True
-    income_account_id: Optional[int] = None
+    income_account_id: int | None = None
     purchaseable: bool = False
-    expense_account_id: Optional[int] = None
-    tax_ids: List[int] = Field(default_factory=list)
+    expense_account_id: int | None = None
+    tax_ids: list[int] = Field(default_factory=list)

@@ -1,5 +1,6 @@
 from ..models.accounting_period import AccountingPeriod
 
+
 def validate_date_is_open(check_date):
     """10.1.6 Lock closed accounting periods"""
     if AccountingPeriod.is_date_locked(check_date):

@@ -1,6 +1,7 @@
 import faiss
 import numpy as np
 from sentence_transformers import SentenceTransformer
+
 from backend.models import Account
 from mcp_server.utils.db import get_db_session
 
@@ -60,7 +61,7 @@ def search_accounts_semantic(query_text, top_k=5):
     query_embedding = model.encode([query_text])
     query_embedding = np.array(query_embedding).astype('float32')
     
-    distances, indices = index.search(query_embedding, min(top_k, len(account_ids)))
+    _distances, indices = index.search(query_embedding, min(top_k, len(account_ids)))
     
     results_ids = []
     for idx in indices[0]:

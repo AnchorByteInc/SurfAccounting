@@ -1,10 +1,12 @@
-from flask import Blueprint, jsonify, request
 import csv
 import io
+
+from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
+
 from ..extensions import db
-from ..models.item import Item
 from ..models.account import Account
+from ..models.item import Item
 from .schemas import item_schema, items_schema
 
 items_bp = Blueprint('items', __name__)
@@ -143,7 +145,7 @@ def bulk_import_items():
                 db.session.add(new_item)
                 count += 1
             except Exception as e:
-                errors.append(f"Row {i+1}: {str(e)}")
+                errors.append(f"Row {i+1}: {e!s}")
         
         db.session.commit()
         return jsonify({
@@ -153,4 +155,4 @@ def bulk_import_items():
         }), 201
     except Exception as e:
         db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {str(e)}"}), 500
+        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500

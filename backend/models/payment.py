@@ -1,6 +1,7 @@
 from ..extensions import db
 from .base import BaseModel
 
+
 class Payment(db.Model, BaseModel):
     __tablename__ = 'payments'
     __table_args__ = (

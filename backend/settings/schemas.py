@@ -1,7 +1,9 @@
-from marshmallow import fields, validate, EXCLUDE
-from ..extensions import ma, db
+from marshmallow import EXCLUDE, fields, validate
+
+from ..extensions import db, ma
 from ..models.settings import Settings
 from ..models.user import User
+
 
 class UserSchema(ma.SQLAlchemyAutoSchema):
     class Meta:

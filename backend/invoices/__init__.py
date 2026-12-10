@@ -1,11 +1,12 @@
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
+
 from ..extensions import db
 from ..models.invoice import Invoice, InvoiceLine
-from .schemas import invoice_schema, invoices_schema, invoice_line_schema, invoice_lines_schema
-from ..services.invoice_service import post_invoice, send_invoice, mark_invoice_paid
+from ..services.invoice_service import mark_invoice_paid, post_invoice, send_invoice
 from ..utils.query import document_number_order, parse_status_filter
+from .schemas import invoice_line_schema, invoice_lines_schema, invoice_schema, invoices_schema
 
 invoices_bp = Blueprint('invoices', __name__)
 

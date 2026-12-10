@@ -11,6 +11,7 @@ from backend.extensions import db  # noqa: E402
 from backend.models.account import Account  # noqa: E402
 from backend.models.user import User  # noqa: E402
 
+
 def seed_data(app=None):
     if app is None:
         app = create_app()

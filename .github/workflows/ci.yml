@@ -15,10 +15,12 @@ jobs:
     name: Backend Tests & Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
+      # Pinned to an exact release: setup-uv no longer publishes moving major
+      # tags, so `@v10` does not resolve and `@latest` would not be reproducible.
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -28,8 +30,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-extras --dev
 
+      # `uv run` executes the ruff pinned in uv.lock (see the `dev` extra in
+      # pyproject.toml). Do not switch this back to `uvx ruff`, which resolves
+      # the newest ruff at run time and lets upstream rule-set changes break CI.
       - name: Run backend linter (ruff)
-        run: uvx ruff check .
+        run: uv run ruff check --output-format=github .
 
       - name: Run backend tests
         run: uv run pytest
@@ -45,12 +50,12 @@ jobs:
       run:
         working-directory: ./frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -67,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Get version from pyproject.toml
         id: get_version

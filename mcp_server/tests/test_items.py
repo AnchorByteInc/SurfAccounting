@@ -1,13 +1,8 @@
-from mcp_server.tools.items import (
-    get_items,
-    get_item,
-    create_item,
-    update_item,
-    delete_item
-)
-from mcp_server.schemas import ItemCreateSchema
-from backend.models.account import Account
 from backend.extensions import db
+from backend.models.account import Account
+from mcp_server.schemas import ItemCreateSchema
+from mcp_server.tools.items import create_item, delete_item, get_item, get_items, update_item
+
 
 def test_create_item():
     # Setup accounts

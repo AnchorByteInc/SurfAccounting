@@ -1,12 +1,20 @@
 import os
 from datetime import datetime
-from flask import Flask, jsonify, request, g
-from sqlalchemy.exc import IntegrityError
-from .config import Config
-from .extensions import db, migrate, jwt, cors, ma
-from flask_jwt_extended import verify_jwt_in_request
-from flask_jwt_extended.exceptions import NoAuthorizationError, InvalidHeaderError, JWTDecodeError, WrongTokenError
+
 import jwt as pyjwt
+from flask import Flask, g, jsonify, request
+from flask_jwt_extended import verify_jwt_in_request
+from flask_jwt_extended.exceptions import (
+    InvalidHeaderError,
+    JWTDecodeError,
+    NoAuthorizationError,
+    WrongTokenError,
+)
+from sqlalchemy.exc import IntegrityError
+
+from .config import Config
+from .extensions import cors, db, jwt, ma, migrate
+
 
 def create_app(config_class=Config):
     app = Flask(__name__)
@@ -64,22 +72,22 @@ def create_app(config_class=Config):
             return jsonify({"msg": str(e)}), 401
 
     # Register blueprints
-    from .auth import auth_bp
-    from .customers import customers_bp
-    from .vendors import vendors_bp
-    from .invoices import invoices_bp
+    from .accounting_periods import accounting_periods_bp
     from .accounts import accounts_bp
-    from .bills import bills_bp
+    from .api_keys import api_keys_bp
+    from .auth import auth_bp
     from .bank_accounts import bank_accounts_bp
-    from .settings import settings_bp
+    from .bills import bills_bp
+    from .customers import customers_bp
+    from .dashboard import dashboard_bp
+    from .invoices import invoices_bp
+    from .items import items_bp
     from .journals import journals_bp
     from .payments import payments_bp
-    from .dashboard import dashboard_bp
     from .reports import reports_bp
-    from .accounting_periods import accounting_periods_bp
+    from .settings import settings_bp
     from .taxes import taxes_bp
-    from .items import items_bp
-    from .api_keys import api_keys_bp
+    from .vendors import vendors_bp
 
     app.register_blueprint(auth_bp, url_prefix='/api')
     app.register_blueprint(customers_bp, url_prefix='/api')
@@ -134,7 +142,7 @@ def create_app(config_class=Config):
     def handle_unexpected_error(e):
         # We don't want to leak detailed info in production, but in debug we might.
         # But for this project, let's keep it consistent.
-        app.logger.error(f"Unexpected error: {str(e)}")
+        app.logger.error(f"Unexpected error: {e!s}")
         return jsonify({"msg": "An unexpected error occurred", "error": "server_error"}), 500
 
     @app.route('/health', methods=['GET'])

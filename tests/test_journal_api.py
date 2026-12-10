@@ -1,6 +1,8 @@
-import pytest
 from datetime import date, timedelta
 from decimal import Decimal
+
+import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db

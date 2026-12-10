@@ -1,6 +1,7 @@
 from ..extensions import db
 from ..models.item import Item
 
+
 def get_items(name_filter=None):
     query = Item.query
     if name_filter:

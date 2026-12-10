@@ -1,10 +1,16 @@
 from ..extensions import db
-from ..models.invoice import Invoice
-from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.account import Account
 from ..models.customer import Customer
-from ..utils.validation import validate_date_is_open, validate_non_negative_amount, validate_date_order, validate_positive_amount
+from ..models.invoice import Invoice
+from ..models.journal import JournalEntry, JournalEntryLine
 from ..utils.money import to_decimal, zero
+from ..utils.validation import (
+    validate_date_is_open,
+    validate_date_order,
+    validate_non_negative_amount,
+    validate_positive_amount,
+)
+
 
 def sync_invoice_journal(invoice, delete=False):
     """

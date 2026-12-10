@@ -1,12 +1,14 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
 from flask import Blueprint, jsonify
 from sqlalchemy import func
-from datetime import date, timedelta
+
 from ..extensions import db
-from ..models.invoice import Invoice
-from ..models.bill import Bill
 from ..models.account import Account
+from ..models.bill import Bill
+from ..models.invoice import Invoice
 from ..models.journal import JournalEntryLine
-from decimal import Decimal
 
 dashboard_bp = Blueprint('dashboard', __name__)
 

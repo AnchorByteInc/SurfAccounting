@@ -1,6 +1,8 @@
 from datetime import datetime
+
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
+
 from ..extensions import db
 from ..models.api_key import ApiKey
 from ..models.user import User

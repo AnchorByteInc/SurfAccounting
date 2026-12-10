@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-import sys
+import contextlib
 import os
-from sqlalchemy import create_engine, text, inspect
+import sys
+
+from sqlalchemy import create_engine, inspect, text
 
 # Ensure project root is in sys.path
 root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -10,6 +12,7 @@ if root_dir not in sys.path:
 
 from backend.app import create_app  # noqa: E402
 from backend.extensions import db  # noqa: E402
+
 
 def migrate_data():
     """
@@ -86,17 +89,15 @@ def migrate_data():
                 for table in sorted_tables:
                     # Check if table has an 'id' column
                     if 'id' in table.columns:
-                        try:
-                            # We use a more generic way to find the sequence name if possible, 
+                        # If it's not a serial column or sequence doesn't exist, just skip
+                        with contextlib.suppress(Exception):
+                            # We use a more generic way to find the sequence name if possible,
                             # but pg_get_serial_sequence('table', 'column') is standard for SERIAL
                             pg_conn.execute(text(f"""
                                 SELECT setval(pg_get_serial_sequence('{table.name}', 'id'), 
                                        COALESCE((SELECT MAX(id) FROM {table.name}), 0) + 1, 
                                        false);
                             """))
-                        except Exception:
-                            # If it's not a serial column or sequence doesn't exist, just skip
-                            pass
 
                 pg_trans.commit()
                 print("\nMigration completed successfully!")

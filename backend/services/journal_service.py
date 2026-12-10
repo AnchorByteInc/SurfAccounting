@@ -2,6 +2,7 @@ from ..extensions import db
 from ..models.journal import JournalEntry
 from ..utils.validation import validate_date_is_open, validate_non_negative_amount
 
+
 def validate_journal_entry(journal_entry: JournalEntry) -> bool:
     """
     3.1.1 Implement function to validate debit == credit

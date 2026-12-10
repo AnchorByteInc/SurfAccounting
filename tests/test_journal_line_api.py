@@ -1,6 +1,8 @@
-import pytest
 from datetime import date
 from decimal import Decimal
+
+import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
@@ -75,7 +77,7 @@ def test_create_journal_entry_line(client, auth_headers, setup_data):
 def test_get_journal_entry_lines_pagination_and_filtering(client, auth_headers, setup_data, app):
     with app.app_context():
         # Add 15 lines to the same entry
-        for i in range(15):
+        for _i in range(15):
             db.session.add(JournalEntryLine(
                 journal_entry_id=setup_data["entry_id"],
                 account_id=setup_data["debit_account_id"],

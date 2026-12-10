@@ -1,9 +1,9 @@
 import pytest
 from starlette.testclient import TestClient
 
-from mcp_server.instance import mcp
 # Ensure server card routes and tools are registered
 import mcp_server.server  # noqa: F401
+from mcp_server.instance import mcp
 
 
 @pytest.fixture(scope="module")

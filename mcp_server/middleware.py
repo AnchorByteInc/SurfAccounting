@@ -1,11 +1,12 @@
 from datetime import datetime
-from fastmcp.exceptions import ToolError
-from fastmcp.server.middleware import Middleware
-from fastmcp.server.dependencies import get_http_request
 
-from mcp_server.utils.db import app as flask_app
+from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_request
+from fastmcp.server.middleware import Middleware
+
 from backend.extensions import db
 from backend.models.api_key import ApiKey
+from mcp_server.utils.db import app as flask_app
 
 
 class ApiKeyAuthMiddleware(Middleware):

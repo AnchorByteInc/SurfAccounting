@@ -1,19 +1,21 @@
-from flask import Blueprint, jsonify, request
 import csv
 import io
+
+from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
+
 from ..extensions import db
-from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.account import Account
+from ..models.journal import JournalEntry, JournalEntryLine
+from ..services.journal_service import validate_journal_entry
+from ..utils.money import to_decimal
 from .schemas import (
-    journal_entry_schema,
     journal_entries_schema,
     journal_entry_line_schema,
     journal_entry_lines_schema,
+    journal_entry_schema,
 )
-from ..services.journal_service import validate_journal_entry
-from ..utils.money import to_decimal
 
 journals_bp = Blueprint('journals', __name__)
 
@@ -215,7 +217,7 @@ def bulk_import_journals():
         
         from datetime import datetime
         
-        for key, data in entries_data.items():
+        for _key, data in entries_data.items():
             try:
                 # Convert date string to date object
                 try:
@@ -257,7 +259,7 @@ def bulk_import_journals():
                 db.session.add(new_entry)
                 count += 1
             except Exception as e:
-                errors.append(f"Entry {data['reference']}: {str(e)}")
+                errors.append(f"Entry {data['reference']}: {e!s}")
         
         db.session.commit()
         return jsonify({
@@ -267,7 +269,7 @@ def bulk_import_journals():
         }), 201
     except Exception as e:
         db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {str(e)}"}), 500
+        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500
 
 
 # --- JournalEntryLine Routes ---

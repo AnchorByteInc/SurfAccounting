@@ -1,7 +1,9 @@
-import secrets
 import hashlib
+import secrets
 from datetime import datetime
+
 from backend.extensions import db
+
 from .base import BaseModel
 
 

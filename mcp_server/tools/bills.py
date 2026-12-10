@@ -1,14 +1,14 @@
-from mcp_server.instance import mcp
-from mcp_server.utils.db import get_db_session
-from mcp_server.schemas import BillCreateSchema
 from backend.extensions import db
-from backend.models import Bill, Vendor, BillLine, Tax
-from backend.services.bill_service import post_bill, update_vendor_balance, sync_bill_gl
+from backend.models import Bill, BillLine, Tax, Vendor
+from backend.services.bill_service import post_bill, sync_bill_gl, update_vendor_balance
+from mcp_server.instance import mcp
+from mcp_server.schemas import BillCreateSchema
+from mcp_server.utils.db import get_db_session
 
 # --- Section 5.1: Purchase Workflow: Bills ---
 
 @mcp.tool()
-def get_bills(vendor_id: int = None, status: str = None) -> str:
+def get_bills(vendor_id: int | None = None, status: str | None = None) -> str:
     """
     List bills, optionally filtered by vendor_id or status.
     """
@@ -93,10 +93,10 @@ def create_bill(bill_data: BillCreateSchema) -> str:
             db.session.flush()
             return f"Successfully created draft bill '{new_bill.bill_number}' (ID: {new_bill.id}) with {len(new_bill.lines)} lines. Total: {new_bill.total}"
     except Exception as e:
-        return f"Error creating bill: {str(e)}"
+        return f"Error creating bill: {e!s}"
 
 @mcp.tool()
-def update_bill(id: int, vendor_id: int = None, bill_number: str = None, issue_date: str = None, due_date: str = None, status: str = None) -> str:
+def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None = None, issue_date: str | None = None, due_date: str | None = None, status: str | None = None) -> str:
     """
     Update a draft bill. Only draft bills can be updated.
     """
@@ -139,7 +139,7 @@ def update_bill(id: int, vendor_id: int = None, bill_number: str = None, issue_d
             db.session.flush()
             return f"Successfully updated draft bill {bill.bill_number} (ID: {id})."
     except Exception as e:
-        return f"Error updating bill: {str(e)}"
+        return f"Error updating bill: {e!s}"
 
 @mcp.tool()
 def delete_bill(id: int) -> str:
@@ -158,7 +158,7 @@ def delete_bill(id: int) -> str:
             db.session.delete(bill)
             return f"Successfully deleted draft bill {bill.bill_number} (ID: {id})."
     except Exception as e:
-        return f"Error deleting bill: {str(e)}"
+        return f"Error deleting bill: {e!s}"
 
 # --- Section 5.2: Purchase Workflow: Bill Processing ---
 
@@ -172,9 +172,9 @@ def approve_bill(id: int) -> str:
             bill = post_bill(id)
             return f"Successfully approved and posted bill '{bill.bill_number}' (ID: {bill.id}). Total: {bill.total}"
     except ValueError as e:
-        return f"Validation Error: {str(e)}"
+        return f"Validation Error: {e!s}"
     except Exception as e:
-        return f"Error approving bill: {str(e)}"
+        return f"Error approving bill: {e!s}"
 
 @mcp.tool()
 def void_bill(id: int) -> str:
@@ -196,10 +196,10 @@ def void_bill(id: int) -> str:
             
             return f"Successfully voided bill {bill.bill_number} (ID: {id}). Accounting entries reversed."
     except Exception as e:
-        return f"Error voiding bill: {str(e)}"
+        return f"Error voiding bill: {e!s}"
 
 @mcp.tool()
-def get_unpaid_bills(vendor_id: int = None) -> str:
+def get_unpaid_bills(vendor_id: int | None = None) -> str:
     """
     List unpaid bills (balance > 0).
     """

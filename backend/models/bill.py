@@ -1,7 +1,10 @@
-from sqlalchemy import event
 from decimal import Decimal
+
+from sqlalchemy import event
+
 from ..extensions import db
 from .base import BaseModel
+
 
 class Bill(db.Model, BaseModel):
     __tablename__ = 'bills'
@@ -32,9 +35,12 @@ class Bill(db.Model, BaseModel):
         # Include lines already in the collection and new ones in the session
         lines_to_sum = list(self.lines)
         for obj in db.session.new:
-            if isinstance(obj, BillLine) and (obj.bill == self or (self.id and obj.bill_id == self.id)):
-                if obj not in lines_to_sum:
-                    lines_to_sum.append(obj)
+            if (
+                isinstance(obj, BillLine)
+                and (obj.bill == self or (self.id and obj.bill_id == self.id))
+                and obj not in lines_to_sum
+            ):
+                lines_to_sum.append(obj)
                     
         # Exclude lines that are about to be deleted
         lines_to_sum = [line for line in lines_to_sum if line not in db.session.deleted]
@@ -62,9 +68,12 @@ class Bill(db.Model, BaseModel):
                 
                 # Also check session.new for payments not yet flushed
                 for obj in db.session.new:
-                    if isinstance(obj, VendorPayment) and (obj.bill == self or (self.id and obj.bill_id == self.id)):
-                        if obj not in payments:
-                            payments.append(obj)
+                    if (
+                        isinstance(obj, VendorPayment)
+                        and (obj.bill == self or (self.id and obj.bill_id == self.id))
+                        and obj not in payments
+                    ):
+                        payments.append(obj)
             
             total_paid = sum(p.amount for p in payments if p not in db.session.deleted)
             
@@ -238,9 +247,12 @@ def before_flush(session, flush_context, instances):
                 
                 # Add new bills for this vendor that are in the session but not yet in the collection
                 for obj in session.new:
-                    if isinstance(obj, Bill) and (obj.vendor == vendor or obj.vendor_id == vendor.id):
-                        if obj not in bills:
-                            bills.append(obj)
+                    if (
+                        isinstance(obj, Bill)
+                        and (obj.vendor == vendor or obj.vendor_id == vendor.id)
+                        and obj not in bills
+                    ):
+                        bills.append(obj)
                 
                 # Calculate total balance excluding deleted ones
                 total_balance = sum(b.balance for b in bills if b.status != 'cancelled' and b not in session.deleted)

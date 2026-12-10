@@ -1,6 +1,7 @@
 from ..extensions import db
 from .base import BaseModel
 
+
 class Settings(db.Model, BaseModel):
     __tablename__ = 'settings'
     

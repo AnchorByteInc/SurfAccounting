@@ -1,5 +1,7 @@
 from datetime import datetime
+
 from backend.extensions import db
+
 
 class BaseModel:
     """

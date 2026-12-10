@@ -1,11 +1,12 @@
-from mcp_server.tools.vendors import (
-    get_vendors,
-    get_vendor,
-    create_vendor,
-    update_vendor,
-    delete_vendor
-)
 from mcp_server.schemas import VendorCreateSchema
+from mcp_server.tools.vendors import (
+    create_vendor,
+    delete_vendor,
+    get_vendor,
+    get_vendors,
+    update_vendor,
+)
+
 
 def test_create_vendor():
     schema = VendorCreateSchema(name="Test Vendor", email="vendor@example.com")

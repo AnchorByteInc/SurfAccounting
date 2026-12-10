@@ -1,10 +1,12 @@
+from datetime import date, timedelta
+
 import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice
-from datetime import date, timedelta
 
 
 class TestConfig(Config):

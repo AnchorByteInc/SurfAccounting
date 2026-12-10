@@ -1,4 +1,4 @@
-from decimal import Decimal, ROUND_HALF_UP, getcontext
+from decimal import ROUND_HALF_UP, Decimal, getcontext
 
 # Set a sane default context for financial calculations
 getcontext().prec = 28  # high precision to avoid intermediate rounding errors
@@ -11,10 +11,7 @@ def to_decimal(value, quant=TWOPLACES):
     Convert a numeric value to Decimal and quantize to 2 decimal places using ROUND_HALF_UP.
     Accepts Decimal, int, float, or str.
     """
-    if isinstance(value, Decimal):
-        d = value
-    else:
-        d = Decimal(str(value))
+    d = value if isinstance(value, Decimal) else Decimal(str(value))
     return d.quantize(quant, rounding=ROUND_HALF_UP)
 
 

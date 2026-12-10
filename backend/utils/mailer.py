@@ -1,7 +1,9 @@
-import urllib.request
-import urllib.parse
 import base64
+import urllib.parse
+import urllib.request
+
 from flask import current_app
+
 
 def send_email(to, subject, text, html=None):
     """
@@ -49,5 +51,5 @@ def send_email(to, subject, text, html=None):
                 current_app.logger.error(f"Failed to send email to {to}. Status: {status}")
                 return False
     except Exception as e:
-        current_app.logger.error(f"Error sending email to {to}: {str(e)}")
+        current_app.logger.error(f"Error sending email to {to}: {e!s}")
         return False

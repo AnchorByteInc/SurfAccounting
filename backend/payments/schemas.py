@@ -1,11 +1,12 @@
-from marshmallow import fields, validate, validates, ValidationError, EXCLUDE
-from ..extensions import ma, db
-from ..models.payment import Payment, VendorPayment
-from ..models.customer import Customer
-from ..models.vendor import Vendor
-from ..models.invoice import Invoice
-from ..models.bill import Bill
+from marshmallow import EXCLUDE, ValidationError, fields, validate, validates
+
+from ..extensions import db, ma
 from ..models.account import Account
+from ..models.bill import Bill
+from ..models.customer import Customer
+from ..models.invoice import Invoice
+from ..models.payment import Payment, VendorPayment
+from ..models.vendor import Vendor
 
 
 class PaymentSchema(ma.SQLAlchemyAutoSchema):
@@ -32,7 +33,7 @@ class PaymentSchema(ma.SQLAlchemyAutoSchema):
             if value <= 0:
                 raise ValidationError("Amount must be greater than 0")
         except TypeError:
-            raise ValidationError("Invalid amount")
+            raise ValidationError("Invalid amount") from None
 
     @validates("customer_id")
     def validate_customer_id(self, value, **kwargs):
@@ -77,7 +78,7 @@ class VendorPaymentSchema(ma.SQLAlchemyAutoSchema):
             if value <= 0:
                 raise ValidationError("Amount must be greater than 0")
         except TypeError:
-            raise ValidationError("Invalid amount")
+            raise ValidationError("Invalid amount") from None
 
     @validates("vendor_id")
     def validate_vendor_id(self, value, **kwargs):

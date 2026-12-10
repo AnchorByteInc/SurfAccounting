@@ -1,7 +1,9 @@
 import pytest
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
@@ -12,11 +14,10 @@ class TestConfig(Config):
 @pytest.fixture
 def client():
     app = create_app(TestConfig)
-    with app.test_client() as client:
-        with app.app_context():
-            db.create_all()
-            yield client
-            db.drop_all()
+    with app.test_client() as client, app.app_context():
+        db.create_all()
+        yield client
+        db.drop_all()
 
 @pytest.fixture
 def auth_headers(client):

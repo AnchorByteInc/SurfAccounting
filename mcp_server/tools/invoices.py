@@ -1,15 +1,21 @@
-from mcp_server.instance import mcp
-from mcp_server.utils.db import get_db_session
-from mcp_server.schemas import InvoiceCreateSchema
 from backend.extensions import db
-from backend.models import Invoice, Customer, InvoiceLine, Tax
-from backend.services.invoice_service import post_invoice, send_invoice as send_invoice_service, update_customer_balance, sync_invoice_journal, mark_invoice_paid as mark_invoice_paid_service
+from backend.models import Customer, Invoice, InvoiceLine, Tax
+from backend.services.invoice_service import mark_invoice_paid as mark_invoice_paid_service
+from backend.services.invoice_service import (
+    post_invoice,
+    sync_invoice_journal,
+    update_customer_balance,
+)
+from backend.services.invoice_service import send_invoice as send_invoice_service
 from backend.utils.money import to_decimal, zero
+from mcp_server.instance import mcp
+from mcp_server.schemas import InvoiceCreateSchema
+from mcp_server.utils.db import get_db_session
 
 # --- Section 4.1: Sales Workflow: Invoices ---
 
 @mcp.tool()
-def get_invoices(customer_id: int = None, status: str = None) -> str:
+def get_invoices(customer_id: int | None = None, status: str | None = None) -> str:
     """
     List invoices, optionally filtered by customer_id or status.
     """
@@ -97,10 +103,10 @@ def create_invoice(invoice_data: InvoiceCreateSchema) -> str:
             db.session.flush()
             return f"Successfully created draft invoice '{new_invoice.invoice_number}' (ID: {new_invoice.id}) with {len(new_invoice.lines)} lines. Total: {new_invoice.total}"
     except Exception as e:
-        return f"Error creating invoice: {str(e)}"
+        return f"Error creating invoice: {e!s}"
 
 @mcp.tool()
-def update_invoice(id: int, customer_id: int = None, issue_date: str = None, due_date: str = None, status: str = None, invoice_number: str = None, notes: str = None) -> str:
+def update_invoice(id: int, customer_id: int | None = None, issue_date: str | None = None, due_date: str | None = None, status: str | None = None, invoice_number: str | None = None, notes: str | None = None) -> str:
     """
     Update a draft invoice. Only draft invoices can be updated.
     """
@@ -146,7 +152,7 @@ def update_invoice(id: int, customer_id: int = None, issue_date: str = None, due
             db.session.flush()
             return f"Successfully updated draft invoice {invoice.invoice_number} (ID: {id})."
     except Exception as e:
-        return f"Error updating invoice: {str(e)}"
+        return f"Error updating invoice: {e!s}"
 
 @mcp.tool()
 def delete_invoice(id: int) -> str:
@@ -165,7 +171,7 @@ def delete_invoice(id: int) -> str:
             db.session.delete(invoice)
             return f"Successfully deleted draft invoice {invoice.invoice_number} (ID: {id})."
     except Exception as e:
-        return f"Error deleting invoice: {str(e)}"
+        return f"Error deleting invoice: {e!s}"
 
 # --- Section 4.2: Invoice Processing ---
 
@@ -183,9 +189,9 @@ def approve_invoice(id: int) -> str:
                 return f"Successfully approved zero-value invoice '{invoice.invoice_number}' (ID: {invoice.id}). It is for documentation only, so no ledger entry was created; send it and mark it as paid to complete it."
             return f"Successfully approved and posted invoice '{invoice.invoice_number}' (ID: {invoice.id}). Total: {invoice.total}"
     except ValueError as e:
-        return f"Validation Error: {str(e)}"
+        return f"Validation Error: {e!s}"
     except Exception as e:
-        return f"Error approving invoice: {str(e)}"
+        return f"Error approving invoice: {e!s}"
 
 @mcp.tool()
 def send_invoice(id: int) -> str:
@@ -199,9 +205,9 @@ def send_invoice(id: int) -> str:
             invoice = send_invoice_service(id)
             return f"Successfully marked invoice '{invoice.invoice_number}' (ID: {invoice.id}) as sent."
     except ValueError as e:
-        return f"Validation Error: {str(e)}"
+        return f"Validation Error: {e!s}"
     except Exception as e:
-        return f"Error sending invoice: {str(e)}"
+        return f"Error sending invoice: {e!s}"
 
 @mcp.tool()
 def mark_invoice_paid(id: int) -> str:
@@ -214,9 +220,9 @@ def mark_invoice_paid(id: int) -> str:
             invoice = mark_invoice_paid_service(id)
             return f"Successfully marked invoice '{invoice.invoice_number}' (ID: {invoice.id}) as paid. Balance: {invoice.balance}"
     except ValueError as e:
-        return f"Validation Error: {str(e)}"
+        return f"Validation Error: {e!s}"
     except Exception as e:
-        return f"Error marking invoice as paid: {str(e)}"
+        return f"Error marking invoice as paid: {e!s}"
 
 @mcp.tool()
 def void_invoice(id: int) -> str:
@@ -238,10 +244,10 @@ def void_invoice(id: int) -> str:
             
             return f"Successfully voided invoice {invoice.invoice_number} (ID: {id}). Accounting entries reversed."
     except Exception as e:
-        return f"Error voiding invoice: {str(e)}"
+        return f"Error voiding invoice: {e!s}"
 
 @mcp.tool()
-def get_unpaid_invoices(customer_id: int = None) -> str:
+def get_unpaid_invoices(customer_id: int | None = None) -> str:
     """
     List unpaid invoices (balance > 0).
     """

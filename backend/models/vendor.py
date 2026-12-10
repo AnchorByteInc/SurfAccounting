@@ -1,6 +1,7 @@
 from ..extensions import db
 from .base import BaseModel
 
+
 class Vendor(db.Model, BaseModel):
     __tablename__ = 'vendors'
     

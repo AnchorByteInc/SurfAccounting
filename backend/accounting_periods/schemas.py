@@ -1,6 +1,7 @@
 from ..extensions import ma
 from ..models.accounting_period import AccountingPeriod
 
+
 class AccountingPeriodSchema(ma.SQLAlchemyAutoSchema):
     class Meta:
         model = AccountingPeriod

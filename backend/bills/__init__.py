@@ -1,11 +1,12 @@
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
+
 from ..extensions import db
 from ..models.bill import Bill, BillLine
-from .schemas import bill_schema, bills_schema, bill_line_schema, bill_lines_schema
 from ..services.bill_service import post_bill, sync_bill_gl
 from ..utils.query import document_number_order, parse_status_filter
+from .schemas import bill_line_schema, bill_lines_schema, bill_schema, bills_schema
 
 bills_bp = Blueprint('bills', __name__)
 

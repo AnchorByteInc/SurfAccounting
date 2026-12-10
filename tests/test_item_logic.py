@@ -1,12 +1,15 @@
+from decimal import Decimal
+
 import pytest
+from flask_jwt_extended import create_access_token
+
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
-from backend.models.item import Item
 from backend.models.account import Account
+from backend.models.item import Item
 from backend.models.tax import Tax
-from flask_jwt_extended import create_access_token
-from decimal import Decimal
+
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
@@ -17,11 +20,10 @@ class TestConfig(Config):
 @pytest.fixture
 def client():
     app = create_app(TestConfig)
-    with app.test_client() as client:
-        with app.app_context():
-            db.create_all()
-            yield client
-            db.drop_all()
+    with app.test_client() as client, app.app_context():
+        db.create_all()
+        yield client
+        db.drop_all()
 
 @pytest.fixture
 def auth_headers(client):
@@ -84,8 +86,8 @@ def test_item_api(client, auth_headers):
     assert len(response.json['items']) == 0
 
 def test_item_prefill_logic(client, auth_headers):
-    from backend.models.invoice import Invoice, InvoiceLine
     from backend.models.customer import Customer
+    from backend.models.invoice import Invoice, InvoiceLine
     
     with client.application.app_context():
         # Setup
