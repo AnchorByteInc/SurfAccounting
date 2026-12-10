@@ -1,0 +1,52 @@
+# Hardened local/production run for Surf Accounting.
+#
+#   cp .env.example .env      # then set SECRET_KEY, JWT_SECRET_KEY, ...
+#   docker compose up -d --build
+#
+# The container runs as the unprivileged DHI user (uid 65532), with a read-only
+# root filesystem, no Linux capabilities and no way to gain privileges. Only
+# /tmp (nginx temp files) and the two mounted volumes are writable.
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        VERSION: "0.1.2"
+    image: anchorbyte/surf-accounting:latest
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      # Fail fast instead of falling back to the development keys.
+      FLASK_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set (see .env.example)}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set (see .env.example)}
+      # Keep the SQLite database inside the mounted volume; the root filesystem
+      # is read-only, so the image default (/app/data.sqlite) cannot be used.
+      DATABASE_URL: sqlite:////app/data/data.sqlite
+      AUTH_USER: ${AUTH_USER:-}
+      AUTH_PASS: ${AUTH_PASS:-}
+      MAILGUN_URL: ${MAILGUN_URL:-}
+      MAILGUN_KEY: ${MAILGUN_KEY:-}
+      MAILGUN_SEND_FROM_ADDRESS: ${MAILGUN_SEND_FROM_ADDRESS:-}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+    volumes:
+      # Named volumes inherit the image ownership (uid 65532), so the
+      # unprivileged user can write to them without any chown on the host.
+      - surf-data:/app/data
+      - surf-uploads:/app/uploads
+    read_only: true
+    tmpfs:
+      # nginx pid file, request body buffers and proxied temp files.
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The bundled healthcheck already exercises nginx and the API together.
+
+volumes:
+  surf-data:
+  surf-uploads:

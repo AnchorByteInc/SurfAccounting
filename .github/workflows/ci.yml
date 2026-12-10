@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, master]
 
+# Least privilege by default; the docker job opts into nothing more.
+permissions:
+  contents: read
+
 jobs:
   backend-tests:
     name: Backend Tests & Lint
@@ -64,24 +68,41 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
       - name: Get version from pyproject.toml
         id: get_version
         run: |
           VERSION=$(grep -m 1 '^version = ' pyproject.toml | cut -d '"' -f 2)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Only main builds are published; pull requests just prove the image builds.
       - name: Login to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          push: true
+          context: .
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          # Signed build provenance and a Software Bill of Materials are attached
+          # to the image so consumers can verify how it was produced.
+          provenance: true
+          sbom: true
+          build-args: |
+            VERSION=${{ steps.get_version.outputs.version }}
+            REVISION=${{ github.sha }}
           tags: |
             anchorbyte/surf-accounting:latest
             anchorbyte/surf-accounting:${{ steps.get_version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
