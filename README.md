@@ -136,8 +136,8 @@ For more detailed information on setup and usage, see the [mcp_server/README.md]
 ## Running with Docker
 
 The image serves the whole application: nginx on port 80 delivers the built Vue
-SPA and proxies `/api`, `/uploads` and `/health` to gunicorn, which runs the
-Flask API in the same container.
+SPA and proxies `/api` and `/health` to gunicorn, which runs the Flask API in the
+same container.
 
 The image is built on [Docker Hardened Images](https://docs.docker.com/dhi/)
 (`dhi.io/*`, pinned by digest) and ships these hardened defaults:
@@ -146,8 +146,8 @@ The image is built on [Docker Hardened Images](https://docs.docker.com/dhi/)
   happens in throwaway `*-dev` build stages.
 - **Unprivileged**: everything runs as the DHI `nonroot` user (uid/gid `65532`).
 - **Read-only friendly**: the root filesystem can be mounted read-only; only
-  `/app/data` (SQLite) and `/app/uploads` need to be writable, and nginx writes
-  its pid/temp files to `/tmp`.
+  `/app/data` (SQLite, which also holds the uploaded branding logos) needs to be
+  writable, and nginx writes its pid/temp files to `/tmp`.
 - **Fail fast on missing secrets**: `FLASK_ENV=production`, so the container
   refuses to start without `SECRET_KEY` and `JWT_SECRET_KEY` instead of falling
   back to development keys.
@@ -165,7 +165,7 @@ docker compose up -d --build
 
 The application is then available at `http://localhost:8080`. The compose file
 runs the container with `read_only: true`, `cap_drop: ALL` and
-`no-new-privileges`, and keeps the database and uploads in named volumes.
+`no-new-privileges`, and keeps the database in a named volume.
 
 ### Quick start (docker run)
 
@@ -176,7 +176,6 @@ docker run -d -p 8080:80 \
   -e SECRET_KEY=your_secret_key \
   -e JWT_SECRET_KEY=your_jwt_secret_key \
   -v surf-data:/app/data \
-  -v surf-uploads:/app/uploads \
   -e DATABASE_URL=sqlite:////app/data/data.sqlite \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   --name surf-accounting \
@@ -192,7 +191,7 @@ Named volumes inherit the image ownership (uid `65532`). If you bind-mount host
 directories instead, make them writable for that user:
 
 ```bash
-sudo chown -R 65532:65532 ./uploads ./data
+sudo chown -R 65532:65532 ./data
 ```
 
 ### Container configuration

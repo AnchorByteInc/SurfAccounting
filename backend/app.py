@@ -1,6 +1,6 @@
 import os
 from datetime import datetime
-from flask import Flask, jsonify, request, send_from_directory, g
+from flask import Flask, jsonify, request, g
 from sqlalchemy.exc import IntegrityError
 from .config import Config
 from .extensions import db, migrate, jwt, cors, ma
@@ -17,10 +17,6 @@ def create_app(config_class=Config):
         app.logger.warning("SECRET_KEY not set, using development default. DO NOT USE IN PRODUCTION.")
     if not os.environ.get('JWT_SECRET_KEY') and app.config['ENV'] != 'production':
         app.logger.warning("JWT_SECRET_KEY not set, using development default. DO NOT USE IN PRODUCTION.")
-
-    # Ensure upload folder exists
-    if not os.path.exists(app.config['UPLOAD_FOLDER']):
-        os.makedirs(app.config['UPLOAD_FOLDER'])
 
     # Initialize extensions
     db.init_app(app)
@@ -39,7 +35,9 @@ def create_app(config_class=Config):
             'auth.reset_password', 
             'health_check', 
             'static', 
-            'uploaded_file'
+            # Branding images are rendered in <img> tags, which cannot send an
+            # Authorization header, so the logo endpoint stays public.
+            'settings.get_logo'
         ]
         
         # Check if the current endpoint is public or if it's an OPTIONS request (for CORS)
@@ -142,10 +140,6 @@ def create_app(config_class=Config):
     @app.route('/health', methods=['GET'])
     def health_check():
         return jsonify({"status": "healthy", "service": "surf-backend"}), 200
-
-    @app.route('/uploads/<path:filename>')
-    def uploaded_file(filename):
-        return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
 
     return app
 

@@ -55,8 +55,8 @@ class Config:
     
     JWT_ACCESS_TOKEN_EXPIRES = int(os.environ.get('JWT_ACCESS_TOKEN_EXPIRES', 3600))
     
-    # File Uploads
-    UPLOAD_FOLDER = os.path.join(basedir, 'uploads')
+    # Request bodies (including logo uploads, which are capped separately in
+    # backend/settings/__init__.py) are limited to 16MB.
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB max upload size
 
     # Admin Credentials for bootstrapping (only used if no users exist in DB)

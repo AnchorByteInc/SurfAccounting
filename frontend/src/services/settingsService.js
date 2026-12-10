@@ -16,7 +16,10 @@ export default {
   deleteSettings(id) {
     return api.delete(`/settings/${id}`);
   },
-  uploadLogo(formData) {
+  uploadLogo(file, kind = "app") {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("kind", kind);
     return api.post("/settings/upload-logo", formData, {
       headers: {
         "Content-Type": "multipart/form-data",

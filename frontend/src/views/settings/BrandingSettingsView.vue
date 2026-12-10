@@ -80,72 +80,20 @@
           <h3 class="text-lg font-bold mb-4">Branding Logos</h3>
 
           <div class="space-y-6">
-            <div>
-              <label class="form-label">App Logo</label>
-              <div class="flex flex-col gap-2">
-                <input
-                  type="file"
-                  accept="image/*"
-                  @change="handleFileUpload($event, 'app_logo_url')"
-                  class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20"
-                />
-                <p class="text-xs text-muted">
-                  Recommended: Horizontal format. This logo appears on your
-                  PDFs.
-                </p>
-                <div
-                  v-if="settings.app_logo_url"
-                  class="relative group mt-2 p-4 border rounded bg-gray-50 flex justify-center items-center h-32 overflow-hidden"
-                >
-                  <img
-                    :src="getFullImageUrl(settings.app_logo_url)"
-                    alt="App Logo Preview"
-                    class="max-h-full max-w-full object-contain"
-                  />
-                  <button
-                    type="button"
-                    @click="settings.app_logo_url = ''"
-                    class="absolute top-2 right-2 p-1 bg-white/80 rounded-full shadow hover:bg-white text-error"
-                    title="Remove Logo"
-                  >
-                    <span class="material-icons">delete</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            <LogoUploadField
+              v-model="settings.app_logo_url"
+              kind="app"
+              label="App Logo"
+              hint="Recommended: Horizontal format. This logo appears on your PDFs."
+            />
 
-            <div>
-              <label class="form-label">Invoice Logo</label>
-              <div class="flex flex-col gap-2">
-                <input
-                  type="file"
-                  accept="image/*"
-                  @change="handleFileUpload($event, 'invoice_logo_url')"
-                  class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20"
-                />
-                <p class="text-xs text-muted">
-                  Recommended: 1:1 or 2:1 aspect ratio. PNG or SVG preferred.
-                </p>
-                <div
-                  v-if="settings.invoice_logo_url"
-                  class="relative group mt-2 p-4 border rounded bg-gray-50 flex justify-center items-center h-48 overflow-hidden"
-                >
-                  <img
-                    :src="getFullImageUrl(settings.invoice_logo_url)"
-                    alt="Invoice Logo Preview"
-                    class="max-h-full max-w-full object-contain"
-                  />
-                  <button
-                    type="button"
-                    @click="settings.invoice_logo_url = ''"
-                    class="absolute top-2 right-2 p-1 bg-white/80 rounded-full shadow hover:bg-white text-error"
-                    title="Remove Logo"
-                  >
-                    <span class="material-icons">delete</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            <LogoUploadField
+              v-model="settings.invoice_logo_url"
+              kind="invoice"
+              label="Invoice Logo"
+              hint="Recommended: 1:1 or 2:1 aspect ratio. PNG or SVG preferred."
+              size="lg"
+            />
           </div>
         </div>
 
@@ -172,7 +120,7 @@
 import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import settingsService from "../../services/settingsService";
-import { getFullImageUrl } from "../../utils/imageUtils";
+import LogoUploadField from "../../components/LogoUploadField.vue";
 
 const router = useRouter();
 const submitting = ref(false);
@@ -213,22 +161,6 @@ const fetchSettings = async () => {
   }
 };
 
-const handleFileUpload = async (event, field) => {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  const formData = new FormData();
-  formData.append("file", file);
-
-  try {
-    const response = await settingsService.uploadLogo(formData);
-    settings.value[field] = response.data.url;
-  } catch (error) {
-    console.error("Upload failed:", error);
-    alert("Failed to upload image.");
-  }
-};
-
 const saveSettings = async () => {
   submitting.value = true;
   try {
@@ -244,10 +176,6 @@ const saveSettings = async () => {
   } finally {
     submitting.value = false;
   }
-};
-
-const handleImageError = (e) => {
-  console.warn("Invalid image URL:", e.target.src);
 };
 
 onMounted(() => {

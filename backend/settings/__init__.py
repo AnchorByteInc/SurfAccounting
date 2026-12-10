@@ -1,13 +1,28 @@
-import os
+import hashlib
 from flask import Blueprint, jsonify, request, current_app
 from marshmallow import ValidationError
 from werkzeug.utils import secure_filename
 from ..extensions import db
 from ..models.settings import Settings
+from ..models.logo import Logo, LOGO_KINDS
 from ..models.user import User
 from .schemas import settings_schema, settings_list_schema, user_schema, user_list_schema
 
 settings_bp = Blueprint('settings', __name__)
+
+# Content types we are willing to store and serve back. Derived from the file
+# extension instead of the client supplied Content-Type so an upload can never
+# be replayed to a browser as something other than the image it claims to be.
+ALLOWED_IMAGE_TYPES = {
+    'png': 'image/png',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'gif': 'image/gif',
+    'svg': 'image/svg+xml',
+}
+
+# Logos are kept in the database, so cap them well below MAX_CONTENT_LENGTH.
+MAX_LOGO_BYTES = 2 * 1024 * 1024
 
 @settings_bp.route('/users', methods=['GET'])
 def get_users():
@@ -126,31 +141,84 @@ def delete_settings(id):
 def status():
     return jsonify({"status": "settings blueprint active"}), 200
 
-def allowed_file(filename):
-    ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'svg'}
-    return '.' in filename and \
-           filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+def image_mimetype(filename):
+    """Return the mimetype for an allowed image filename, or None."""
+    if not filename or '.' not in filename:
+        return None
+    return ALLOWED_IMAGE_TYPES.get(filename.rsplit('.', 1)[1].lower())
+
 
 @settings_bp.route('/settings/upload-logo', methods=['POST'])
 def upload_logo():
+    """
+    Store a branding image in the database and return the URL that serves it.
+
+    The upload is not tied to a settings row: the caller saves the returned URL
+    in ``app_logo_url`` or ``invoice_logo_url``. Uploading a new image for the
+    same ``kind`` replaces the previous one, and the returned URL carries a
+    content hash so clients refresh the image instead of using a cached copy.
+    """
+    kind = (request.form.get('kind') or 'app').lower()
+    if kind not in LOGO_KINDS:
+        return jsonify({
+            "message": f"Unknown logo kind '{kind}'. Expected one of: {', '.join(LOGO_KINDS)}."
+        }), 400
+
     if 'file' not in request.files:
         return jsonify({"message": "No file part"}), 400
     file = request.files['file']
     if file.filename == '':
         return jsonify({"message": "No selected file"}), 400
-    if file and allowed_file(file.filename):
-        filename = secure_filename(file.filename)
-        # Add a unique prefix or hash if needed, but for now simple
-        # To avoid overwriting, let's add some randomness or timestamp
-        from datetime import datetime
-        filename = f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{filename}"
-        
-        upload_path = os.path.join(current_app.config['UPLOAD_FOLDER'], 'logos')
-        if not os.path.exists(upload_path):
-            os.makedirs(upload_path)
-            
-        file.save(os.path.join(upload_path, filename))
-        url = f"/uploads/logos/{filename}"
-        return jsonify({"url": url}), 201
-    
-    return jsonify({"message": "File type not allowed"}), 400
+
+    mimetype = image_mimetype(file.filename)
+    if mimetype is None:
+        return jsonify({"message": "File type not allowed"}), 400
+
+    data = file.read()
+    if not data:
+        return jsonify({"message": "The uploaded file is empty"}), 400
+    if len(data) > MAX_LOGO_BYTES:
+        return jsonify({
+            "message": f"Logo must be {MAX_LOGO_BYTES // (1024 * 1024)}MB or smaller"
+        }), 413
+
+    logo = Logo.query.filter_by(kind=kind).first()
+    if logo is None:
+        logo = Logo(kind=kind)
+        db.session.add(logo)
+
+    logo.filename = secure_filename(file.filename)
+    logo.mimetype = mimetype
+    logo.checksum = hashlib.sha256(data).hexdigest()
+    logo.data = data
+    db.session.commit()
+
+    return jsonify({
+        "url": logo.url,
+        "kind": logo.kind,
+        "filename": logo.filename,
+        "mimetype": logo.mimetype,
+    }), 201
+
+
+@settings_bp.route('/settings/logo/<kind>', methods=['GET'])
+def get_logo(kind):
+    """
+    Serve a branding image straight from the database.
+
+    This endpoint is public (see the allow-list in ``create_app``) because the
+    SPA renders the logo in an ``<img>`` tag, which cannot send a bearer token.
+    """
+    logo = Logo.query.filter_by(kind=kind).first()
+    if logo is None:
+        return jsonify({"message": "No logo uploaded"}), 404
+
+    response = current_app.response_class(logo.data, mimetype=logo.mimetype)
+    # The URL carries the content hash, so a given URL never changes content
+    # and can be cached indefinitely.
+    response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    response.headers['Content-Disposition'] = 'inline'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.set_etag(logo.checksum)
+    response.make_conditional(request)
+    return response

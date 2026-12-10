@@ -68,7 +68,8 @@ RUN uv export --frozen --no-dev --no-emit-project --format requirements-txt \
  # Directories the unprivileged runtime user must own. COPY below carries the
  # ownership over, which is why the runtime stage needs no chown (and no shell).
  # /app/data exists so a volume mounted there inherits the right ownership.
- && mkdir -p /app/uploads /app/data
+ # Nothing else is written at runtime: uploaded logos live in the database.
+ && mkdir -p /app/data
 
 # --- Stage 3: nginx, taken from the hardened nginx image -------------------
 # The application image is based on the DHI python runtime, which has no package
@@ -80,7 +81,7 @@ FROM ${NGINX_IMAGE} AS nginx-src
 # --- Stage 4: runtime -----------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 
-ARG VERSION=0.1.2
+ARG VERSION=0.1.3
 ARG REVISION=unknown
 
 LABEL org.opencontainers.image.title="Surf Accounting" \
@@ -97,10 +98,8 @@ COPY --from=nginx-src /etc/nginx /etc/nginx
 COPY --from=nginx-src /usr/lib/nginx /usr/lib/nginx
 COPY --from=nginx-src /usr/lib/*-linux-gnu*/libpcre2-8.so.0* /usr/lib/
 
-# Prebuilt virtualenv and the writable data/upload directories from the build
-# stage.
+# Prebuilt virtualenv and the writable data directory from the build stage.
 COPY --from=python-deps --chown=65532:65532 /opt/venv /opt/venv
-COPY --from=python-deps --chown=65532:65532 /app/uploads /app/uploads
 COPY --from=python-deps --chown=65532:65532 /app/data /app/data
 
 # Application code, owned by the runtime user. These COPY instructions create

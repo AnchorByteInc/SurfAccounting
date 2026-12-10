@@ -10,6 +10,7 @@ from .transaction import Transaction, TransactionDetail
 from .payment import Payment, VendorPayment
 from .bank import BankAccount, BankReconciliation
 from .settings import Settings
+from .logo import Logo, LOGO_KINDS
 from .accounting_period import AccountingPeriod
 from .tax import Tax, invoice_line_taxes, bill_line_taxes
 from .item import Item, item_taxes
@@ -34,6 +35,8 @@ __all__ = [
     'BankAccount',
     'BankReconciliation',
     'Settings',
+    'Logo',
+    'LOGO_KINDS',
     'AccountingPeriod',
     'Tax',
     'invoice_line_taxes',
