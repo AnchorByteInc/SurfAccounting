@@ -4,7 +4,8 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import db
 from ..models.invoice import Invoice, InvoiceLine
 from .schemas import invoice_schema, invoices_schema, invoice_line_schema, invoice_lines_schema
-from ..services.invoice_service import post_invoice
+from ..services.invoice_service import post_invoice, send_invoice, mark_invoice_paid
+from ..utils.query import document_number_order, parse_status_filter
 
 invoices_bp = Blueprint('invoices', __name__)
 
@@ -37,15 +38,20 @@ def get_invoices():
     query = Invoice.query
     if customer_id:
         query = query.filter(Invoice.customer_id == customer_id)
-    if status_filter:
-        query = query.filter(Invoice.status == status_filter)
+    statuses = parse_status_filter(status_filter)
+    if statuses:
+        query = query.filter(Invoice.status.in_(statuses))
     if invoice_number:
         query = query.filter(Invoice.invoice_number.ilike(f'%{invoice_number}%'))
     if start_date:
         query = query.filter(Invoice.issue_date >= start_date)
     if end_date:
         query = query.filter(Invoice.issue_date <= end_date)
-        
+
+    # Always list by document number: without an explicit order the database is
+    # free to return rows in any order, so the list reshuffled on every update.
+    query = query.order_by(*document_number_order(Invoice.invoice_number))
+
     # Pagination
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 10, type=int)
@@ -110,6 +116,34 @@ def post_invoice_endpoint(id):
     except ValidationError as err:
         return jsonify(err.messages), 400
     except ValueError as e:
+        return jsonify({"message": str(e)}), 400
+    except IntegrityError as e:
+        db.session.rollback()
+        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+
+@invoices_bp.route('/invoices/<int:id>/send', methods=['POST'])
+def send_invoice_endpoint(id):
+    """Mark an approved invoice as sent to the customer."""
+    try:
+        invoice = send_invoice(id)
+        db.session.commit()
+        return invoice_schema.jsonify(invoice), 200
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({"message": str(e)}), 400
+    except IntegrityError as e:
+        db.session.rollback()
+        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+
+@invoices_bp.route('/invoices/<int:id>/mark-paid', methods=['POST'])
+def mark_paid_endpoint(id):
+    """Complete a posted invoice that has nothing left to collect."""
+    try:
+        invoice = mark_invoice_paid(id)
+        db.session.commit()
+        return invoice_schema.jsonify(invoice), 200
+    except ValueError as e:
+        db.session.rollback()
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()

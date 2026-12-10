@@ -54,10 +54,12 @@ describe("InvoiceFormView.vue", () => {
   ];
 
   beforeEach(() => {
-    // Create a teleport target
-    const el = document.createElement("div");
-    el.id = "navbar-actions";
-    document.body.appendChild(el);
+    // Create the teleport targets used by the layout header
+    ["navbar-actions", "navbar-title"].forEach((id) => {
+      const el = document.createElement("div");
+      el.id = id;
+      document.body.appendChild(el);
+    });
 
     vi.resetAllMocks();
     customerService.getCustomers.mockResolvedValue({
@@ -75,10 +77,42 @@ describe("InvoiceFormView.vue", () => {
   });
 
   afterEach(() => {
-    const el = document.getElementById("navbar-actions");
-    if (el) {
-      document.body.removeChild(el);
-    }
+    ["navbar-actions", "navbar-title"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        document.body.removeChild(el);
+      }
+    });
+  });
+
+  it("shows the status pill next to the page title, not in the invoice header", async () => {
+    useRoute.mockReturnValue({ params: { id: "1" } });
+    invoiceService.getInvoice.mockResolvedValue({
+      data: {
+        id: 1,
+        invoice_number: "INV-0001",
+        status: "sent",
+        issue_date: "2026-01-01",
+        due_date: "2026-01-31",
+        lines: [],
+      },
+    });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    const titleSlot = document.getElementById("navbar-title");
+    expect(titleSlot.textContent.trim()).toBe("sent");
+    expect(titleSlot.querySelector(".badge").className).toContain(
+      "badge-primary",
+    );
+
+    // The invoice header card no longer carries a status field of its own.
+    expect(wrapper.text()).not.toContain("Status");
   });
 
   it("should render the form with initial values", async () => {
@@ -251,5 +285,175 @@ describe("InvoiceFormView.vue", () => {
 
     const payload = invoiceService.createInvoice.mock.calls[0][0];
     expect(payload.lines[0].tax_ids).toEqual([]);
+  });
+
+  it("allows submitting an invoice whose lines are all zero-priced", async () => {
+    useRouter.mockReturnValue({ push: vi.fn() });
+    invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    // A documentation invoice: a description with no charge attached.
+    await wrapper.find("select").setValue(1); // Customer
+    await wrapper.findAll('input[type="number"]')[1].setValue(0); // Unit price
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(invoiceService.createInvoice).toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("settles a zero-value invoice without posting to the ledger", async () => {
+    useRoute.mockReturnValue({ params: { id: "1" } });
+    invoiceService.getInvoice.mockResolvedValue({
+      data: {
+        id: 1,
+        invoice_number: "INV-0001",
+        status: "draft",
+        issue_date: "2026-01-01",
+        due_date: "2026-01-31",
+        total: "0.00",
+        lines: [
+          {
+            id: 1,
+            description: "Warranty replacement",
+            quantity: 1,
+            unit_price: 0,
+            line_total: 0,
+            account_id: 1,
+            taxes: [],
+          },
+        ],
+      },
+    });
+    invoiceService.approveInvoice.mockResolvedValue({ data: { id: 1 } });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(
+      "Nothing to bill: approve it for documentation only",
+    );
+
+    const approveButton = Array.from(
+      document.querySelectorAll("#navbar-actions button"),
+    ).find((button) => button.textContent.includes("Approve"));
+    expect(approveButton).toBeTruthy();
+    approveButton.click();
+    await flushPromises();
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining("documentation only"),
+    );
+    expect(invoiceService.approveInvoice).toHaveBeenCalledWith(1);
+    confirmSpy.mockRestore();
+  });
+
+  it("offers Mark as Paid once a posted invoice has nothing outstanding", async () => {
+    useRoute.mockReturnValue({ params: { id: "1" } });
+    invoiceService.getInvoice.mockResolvedValue({
+      data: {
+        id: 1,
+        invoice_number: "INV-0001",
+        status: "sent",
+        issue_date: "2026-01-01",
+        due_date: "2026-01-31",
+        total: "0.00",
+        balance: "0.00",
+        lines: [
+          {
+            id: 1,
+            description: "Warranty replacement",
+            quantity: 1,
+            unit_price: 0,
+            line_total: 0,
+            account_id: 1,
+            taxes: [],
+          },
+        ],
+      },
+    });
+    invoiceService.markInvoicePaid.mockResolvedValue({ data: { id: 1 } });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    const actionButtons = () =>
+      Array.from(document.querySelectorAll("#navbar-actions button"));
+    const titles = () => actionButtons().map((b) => b.getAttribute("title"));
+
+    // Nothing is owed, so the user completes the invoice instead of paying it.
+    expect(titles()).toContain("Mark as Paid (nothing outstanding)");
+    expect(titles()).not.toContain("Record Payment");
+
+    const markPaidButton = actionButtons().find(
+      (button) =>
+        button.getAttribute("title") === "Mark as Paid (nothing outstanding)",
+    );
+    markPaidButton.click();
+    await flushPromises();
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Nothing is outstanding"),
+    );
+    expect(invoiceService.markInvoicePaid).toHaveBeenCalledWith(1);
+    confirmSpy.mockRestore();
+  });
+
+  it("offers Pay instead of Mark as Paid while a balance is outstanding", async () => {
+    useRoute.mockReturnValue({ params: { id: "1" } });
+    invoiceService.getInvoice.mockResolvedValue({
+      data: {
+        id: 1,
+        invoice_number: "INV-0001",
+        status: "sent",
+        issue_date: "2026-01-01",
+        due_date: "2026-01-31",
+        total: "100.00",
+        balance: "100.00",
+        lines: [
+          {
+            id: 1,
+            description: "Consulting",
+            quantity: 1,
+            unit_price: 100,
+            line_total: 100,
+            account_id: 1,
+            taxes: [],
+          },
+        ],
+      },
+    });
+
+    mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+
+    const titles = Array.from(
+      document.querySelectorAll("#navbar-actions button"),
+    ).map((button) => button.getAttribute("title"));
+    expect(titles).toContain("Record Payment");
+    expect(titles).not.toContain("Mark as Paid (nothing outstanding)");
   });
 });

@@ -10,7 +10,7 @@ from backend.models.invoice import Invoice, InvoiceLine
 from backend.models.tax import Tax
 from backend.models.settings import Settings
 from backend.models.journal import JournalEntry
-from backend.services.invoice_service import post_invoice
+from backend.services.invoice_service import post_invoice, send_invoice
 
 class TestConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
@@ -164,7 +164,7 @@ def test_post_invoice(app):
         # Post the invoice
         posted_invoice = post_invoice(invoice.id)
         
-        assert posted_invoice.status == 'sent'
+        assert posted_invoice.status == 'approved'
         
         # Check journal entry
         journal_entry = JournalEntry.query.filter_by(reference="INV-INV-002").first()
@@ -231,3 +231,63 @@ def test_invoice_multiple_taxes(app):
         assert invoice.subtotal == Decimal('100.00')
         assert invoice.tax == Decimal('7.00') # 5.00 + 2.00
         assert invoice.total == Decimal('107.00')
+
+def _draft_invoice_with_line(invoice_number, unit_price):
+    customer = Customer.query.first()
+    invoice = Invoice(
+        customer_id=customer.id,
+        invoice_number=invoice_number,
+        issue_date=date.today(),
+        due_date=date.today(),
+        status='draft'
+    )
+    db.session.add(invoice)
+    line = InvoiceLine(
+        invoice=invoice,
+        description="Service",
+        quantity=Decimal('1.00'),
+        unit_price=unit_price,
+        account_id=Account.query.filter_by(code="4000").first().id
+    )
+    db.session.add(line)
+    db.session.commit()
+    return invoice
+
+def test_send_invoice_advances_an_approved_invoice_to_sent(app):
+    with app.app_context():
+        invoice = _draft_invoice_with_line("INV-SEND-001", Decimal('100.00'))
+        approved = post_invoice(invoice.id)
+        db.session.commit()
+        assert approved.status == 'approved'
+        customer_balance = approved.customer.balance
+
+        sent = send_invoice(approved.id)
+        db.session.commit()
+
+        assert sent.status == 'sent'
+        # Sending is a document step only: nothing changes in the ledger or on the
+        # customer's receivable balance.
+        db.session.refresh(sent.customer)
+        assert sent.customer.balance == customer_balance
+        assert sent.balance == Decimal('100.00')
+
+def test_send_invoice_rejects_a_draft(app):
+    with app.app_context():
+        invoice = _draft_invoice_with_line("INV-SEND-002", Decimal('100.00'))
+
+        with pytest.raises(ValueError, match="Only an approved invoice can be sent"):
+            send_invoice(invoice.id)
+
+        db.session.rollback()
+        db.session.refresh(invoice)
+        assert invoice.status == 'draft'
+
+def test_send_invoice_rejects_an_invoice_that_was_already_sent(app):
+    with app.app_context():
+        invoice = _draft_invoice_with_line("INV-SEND-003", Decimal('100.00'))
+        post_invoice(invoice.id)
+        send_invoice(invoice.id)
+        db.session.commit()
+
+        with pytest.raises(ValueError, match="Only an approved invoice can be sent"):
+            send_invoice(invoice.id)

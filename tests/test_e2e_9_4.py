@@ -12,7 +12,7 @@ from backend.models.bill import Bill, BillLine
 from backend.models.tax import Tax
 from backend.models.settings import Settings
 from backend.models.journal import JournalEntry, JournalEntryLine
-from backend.services.invoice_service import post_invoice
+from backend.services.invoice_service import post_invoice, send_invoice
 from backend.services.bill_service import post_bill
 from backend.services.payment_service import apply_payment, apply_vendor_payment
 from backend.services import report_service
@@ -109,14 +109,18 @@ def test_9_4_1_full_invoice_lifecycle(app, client, auth_headers):
         assert inv.total == Decimal('220.00') # 200 + 10% tax
         assert inv.balance == Decimal('220.00')
         
-        # 3. Post Invoice (Since API lacks post endpoint, we use service)
+        # 3. Approve Invoice (Since API lacks approve endpoint, we use service)
         # In a real E2E, we might be calling an API that calls this service.
         posted_inv = post_invoice(invoice_id)
-        assert posted_inv.status == 'sent'
+        assert posted_inv.status == 'approved'
         
         # Verify journal entry was created
         je = JournalEntry.query.filter_by(reference="INV-E2E-INV-001").first()
         assert je is not None
+
+        # 3b. Send the approved invoice to the customer (no financial impact)
+        sent_inv = send_invoice(invoice_id)
+        assert sent_inv.status == 'sent'
         
         # 4. Apply Payment (Since API create_payment lacks service call, we use service)
         # Note: If we use the API /api/payments, it won't trigger apply_payment logic currently.

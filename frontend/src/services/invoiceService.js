@@ -19,6 +19,16 @@ export default {
   approveInvoice(id) {
     return api.post(`/invoices/${id}/post`);
   },
+  // Marks an approved invoice as sent to the customer. The ledger entry was
+  // already posted on approval, so this has no financial impact.
+  sendInvoice(id) {
+    return api.post(`/invoices/${id}/send`);
+  },
+  // Completes a posted invoice that has nothing left to collect, e.g. a
+  // zero-value invoice issued for documentation purposes.
+  markInvoicePaid(id) {
+    return api.post(`/invoices/${id}/mark-paid`);
+  },
   // Invoice lines (usually handled within the invoice creation/update, but available)
   getInvoiceLines(params) {
     return api.get("/invoice_lines", { params });

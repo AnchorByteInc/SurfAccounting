@@ -59,6 +59,11 @@
               </RouterLink>
             </div>
             <span class="truncate font-semibold text-lg">{{ pageTitle }}</span>
+            <!-- Views teleport title-adjacent content (e.g. a status pill) here -->
+            <div
+              id="navbar-title"
+              class="flex items-center gap-2 flex-shrink-0"
+            ></div>
           </div>
         </div>
 

@@ -42,6 +42,9 @@ Most endpoints require a JWT token in the `Authorization` header:
 - `GET /invoices/<id>`: Get details for a specific invoice.
 - `PUT /invoices/<id>`: Update an invoice.
 - `DELETE /invoices/<id>`: Delete an invoice.
+- `POST /invoices/<id>/post`: Approve a draft invoice, posting it to the General Ledger (`draft` → `approved`).
+- `POST /invoices/<id>/send`: Mark an approved invoice as sent to the customer (`approved` → `sent`); no ledger impact.
+- `POST /invoices/<id>/mark-paid`: Complete a sent invoice that has nothing left to collect (`sent` → `paid`).
 
 ### Bills
 

@@ -3,7 +3,8 @@ from mcp_server.utils.db import get_db_session
 from mcp_server.schemas import InvoiceCreateSchema
 from backend.extensions import db
 from backend.models import Invoice, Customer, InvoiceLine, Tax
-from backend.services.invoice_service import post_invoice, update_customer_balance, sync_invoice_journal
+from backend.services.invoice_service import post_invoice, send_invoice as send_invoice_service, update_customer_balance, sync_invoice_journal, mark_invoice_paid as mark_invoice_paid_service
+from backend.utils.money import to_decimal, zero
 
 # --- Section 4.1: Sales Workflow: Invoices ---
 
@@ -171,16 +172,51 @@ def delete_invoice(id: int) -> str:
 @mcp.tool()
 def approve_invoice(id: int) -> str:
     """
-    Approve a draft invoice, posting it to the ledger.
+    Approve a draft invoice, posting it to the ledger and moving it to 'approved'.
+    A zero-value invoice (issued for documentation purposes) is approved without a
+    ledger entry. Call send_invoice afterwards to mark it as sent to the customer.
     """
     try:
         with get_db_session():
             invoice = post_invoice(id)
+            if to_decimal(invoice.total or 0) == zero():
+                return f"Successfully approved zero-value invoice '{invoice.invoice_number}' (ID: {invoice.id}). It is for documentation only, so no ledger entry was created; send it and mark it as paid to complete it."
             return f"Successfully approved and posted invoice '{invoice.invoice_number}' (ID: {invoice.id}). Total: {invoice.total}"
     except ValueError as e:
         return f"Validation Error: {str(e)}"
     except Exception as e:
         return f"Error approving invoice: {str(e)}"
+
+@mcp.tool()
+def send_invoice(id: int) -> str:
+    """
+    Mark an approved invoice as sent to the customer. Sending has no financial
+    impact (the ledger entry was created on approval); it only advances the
+    lifecycle to 'sent' so the invoice can be paid.
+    """
+    try:
+        with get_db_session():
+            invoice = send_invoice_service(id)
+            return f"Successfully marked invoice '{invoice.invoice_number}' (ID: {invoice.id}) as sent."
+    except ValueError as e:
+        return f"Validation Error: {str(e)}"
+    except Exception as e:
+        return f"Error sending invoice: {str(e)}"
+
+@mcp.tool()
+def mark_invoice_paid(id: int) -> str:
+    """
+    Complete a posted invoice that has nothing left to collect, such as a
+    zero-value invoice issued for documentation purposes.
+    """
+    try:
+        with get_db_session():
+            invoice = mark_invoice_paid_service(id)
+            return f"Successfully marked invoice '{invoice.invoice_number}' (ID: {invoice.id}) as paid. Balance: {invoice.balance}"
+    except ValueError as e:
+        return f"Validation Error: {str(e)}"
+    except Exception as e:
+        return f"Error marking invoice as paid: {str(e)}"
 
 @mcp.tool()
 def void_invoice(id: int) -> str:

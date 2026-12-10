@@ -117,6 +117,38 @@ def test_get_invoices_pagination_and_filtering(client, auth_headers, app):
     assert len(json_data['invoices']) == 1
     assert json_data['invoices'][0]['invoice_number'] == "INV-005"
 
+def test_get_invoices_sorted_by_number_and_multiple_statuses(client, auth_headers, app):
+    with app.app_context():
+        customer = Customer.query.first()
+        for number, status in [
+            ("INV-0010", "paid"),
+            ("INV-0002", "sent"),
+            ("INV-0001", "draft"),
+            ("INV-0003", "cancelled"),
+            ("INV-0004", "overdue"),
+        ]:
+            db.session.add(Invoice(
+                customer_id=customer.id,
+                invoice_number=number,
+                issue_date=date.today(),
+                due_date=date.today() + timedelta(days=30),
+                status=status
+            ))
+        db.session.commit()
+
+    # The list is always ordered by invoice number, so it does not reshuffle
+    # when an invoice changes status.
+    response = client.get('/api/invoices', headers=auth_headers)
+    assert response.status_code == 200
+    numbers = [inv['invoice_number'] for inv in response.get_json()['invoices']]
+    assert numbers == ["INV-0001", "INV-0002", "INV-0003", "INV-0004", "INV-0010"]
+
+    # A comma separated list asks for a group of statuses in one request.
+    response = client.get('/api/invoices?status=draft,sent,overdue', headers=auth_headers)
+    assert response.status_code == 200
+    statuses = [inv['status'] for inv in response.get_json()['invoices']]
+    assert statuses == ["draft", "sent", "overdue"]
+
 def test_update_invoice(client, auth_headers, app):
     with app.app_context():
         customer = Customer.query.first()
@@ -305,3 +337,63 @@ def test_line_taxes_cleared_on_update_are_not_refilled_from_item(client, auth_he
     assert updated["lines"][0]["taxes"] == []
     assert float(updated["tax"]) == 0.0
     assert float(updated["total"]) == 100.0
+
+
+def _create_draft_invoice_for_posting(app, client, auth_headers, invoice_number):
+    """Create a draft invoice that can be approved, i.e. with an A/R account available."""
+    with app.app_context():
+        if not Account.query.filter_by(subtype="Accounts Receivable").first():
+            db.session.add(Account(
+                name="Accounts Receivable",
+                code="1200",
+                type="Asset",
+                subtype="Accounts Receivable",
+            ))
+            db.session.commit()
+        customer_id = Customer.query.first().id
+        account_id = Account.query.filter_by(code="4000").first().id
+
+    response = client.post('/api/invoices', json={
+        "customer_id": customer_id,
+        "invoice_number": invoice_number,
+        "issue_date": date.today().isoformat(),
+        "due_date": (date.today() + timedelta(days=30)).isoformat(),
+        "lines": [
+            {
+                "description": "Consulting",
+                "quantity": 1,
+                "unit_price": 100,
+                "account_id": account_id,
+                "tax_ids": [],
+            }
+        ],
+    }, headers=auth_headers)
+    assert response.status_code == 201
+    return response.get_json()
+
+
+def test_send_endpoint_moves_an_approved_invoice_to_sent(client, auth_headers, app):
+    created = _create_draft_invoice_for_posting(app, client, auth_headers, "INV-SEND-API")
+    assert created['status'] == 'draft'
+
+    approved = client.post(f"/api/invoices/{created['id']}/post", headers=auth_headers)
+    assert approved.status_code == 200
+    assert approved.get_json()['status'] == 'approved'
+
+    response = client.post(f"/api/invoices/{created['id']}/send", headers=auth_headers)
+    assert response.status_code == 200
+    sent = response.get_json()
+    assert sent['status'] == 'sent'
+    assert float(sent['balance']) == 100.0
+
+
+def test_send_endpoint_rejects_a_draft_invoice(client, auth_headers, app):
+    created = _create_draft_invoice_for_posting(app, client, auth_headers, "INV-SEND-DRAFT")
+
+    response = client.post(f"/api/invoices/{created['id']}/send", headers=auth_headers)
+    assert response.status_code == 400
+    assert "Only an approved invoice can be sent" in response.get_json()['message']
+
+    # The rejected request left the invoice untouched.
+    detail = client.get(f"/api/invoices/{created['id']}", headers=auth_headers).get_json()
+    assert detail['status'] == 'draft'

@@ -1,37 +1,22 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-title">
+      <StatusPill
+        :status="invoice.status"
+        :status-classes="invoiceStatusClasses"
+      />
+    </Teleport>
+
     <Teleport to="#navbar-actions">
       <div
-        v-if="
-          isEdit &&
-          (invoice.status === 'draft' ||
-            (['approved', 'sent', 'overdue'].includes(invoice.status) &&
-              Number(invoice.balance) > 0))
-        "
+        v-if="isEdit && invoiceNextAction(invoice)"
         class="pill-nav flex items-center gap-2"
       >
-        <button
-          v-if="invoice.status === 'draft'"
-          @click="approveInvoice"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Approve Invoice"
-        >
-          <span class="material-icons text-[20px]">check_circle</span>
-          <span class="text-sm font-medium">Approve</span>
-        </button>
-
-        <button
-          v-if="
-            ['approved', 'sent', 'overdue'].includes(invoice.status) &&
-            Number(invoice.balance) > 0
-          "
-          @click="isPaymentModalOpen = true"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-green-600/8 gap-2 text-green-600"
-          title="Record Payment"
-        >
-          <span class="material-icons text-[20px]">payments</span>
-          <span class="text-sm font-medium">Pay</span>
-        </button>
+        <InvoiceActionButton
+          :invoice="invoice"
+          @pay="isPaymentModalOpen = true"
+          @updated="fetchInvoice"
+        />
       </div>
 
       <div class="pill-nav flex items-center">
@@ -127,36 +112,15 @@
         <div class="space-y-4">
           <div class="form-group">
             <label class="form-label">Issue Date *</label>
-            <input
-              v-model="invoice.issue_date"
-              type="date"
-              required
-              class="form-input"
-            />
+            <DateInput v-model="invoice.issue_date" required />
           </div>
           <div class="form-group">
             <label class="form-label">Due Date *</label>
-            <input
+            <DateInput
               v-model="invoice.due_date"
-              type="date"
               required
               :min="invoice.issue_date"
-              class="form-input"
             />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Status</label>
-            <div class="py-2">
-              <span
-                :class="[
-                  'badge',
-                  statusBadgeClasses[invoice.status] ||
-                    'bg-gray-100 text-gray-800',
-                ]"
-              >
-                {{ invoice.status }}
-              </span>
-            </div>
           </div>
         </div>
         <div class="form-group md:col-span-2">
@@ -336,6 +300,10 @@
             <span>Total</span>
             <span>${{ totals.total.toFixed(2) }}</span>
           </div>
+          <p v-if="isZeroValue" class="text-xs text-muted">
+            Nothing to bill: approve it for documentation only (no General
+            Ledger entry), then send it and mark it as paid to complete it.
+          </p>
         </div>
       </div>
     </form>
@@ -357,6 +325,11 @@ import customerService from "../../services/customerService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
 import PaymentModal from "../../components/PaymentModal.vue";
+import DateInput from "../../components/DateInput.vue";
+import StatusPill from "../../components/StatusPill.vue";
+import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
+import { invoiceNextAction } from "../../utils/invoiceWorkflow";
+import { invoiceStatusClasses } from "../../utils/statusStyles";
 
 const route = useRoute();
 const router = useRouter();
@@ -369,15 +342,6 @@ const availableTaxes = ref([]);
 const availableItems = ref([]);
 const isPaymentModalOpen = ref(false);
 const showMoreMenu = ref(false);
-
-const statusBadgeClasses = {
-  draft: "bg-gray-100 text-gray-800",
-  approved: "badge-primary",
-  sent: "badge-primary",
-  paid: "bg-green-100 text-green-800",
-  overdue: "bg-red-100 text-red-800",
-  cancelled: "bg-gray-400 text-white",
-};
 
 const invoice = reactive({
   customer_id: "",
@@ -433,6 +397,10 @@ const totals = computed(() => {
     total: subtotal + totalTax,
   };
 });
+
+// A zero-value invoice is issued for documentation purposes only: it owes
+// nothing, so approving it creates no general ledger entry.
+const isZeroValue = computed(() => totals.value.total === 0);
 
 const fetchCustomers = async () => {
   try {
@@ -526,27 +494,6 @@ const addLine = () => {
 
 const removeLine = (index) => {
   invoice.lines.splice(index, 1);
-};
-
-const approveInvoice = async () => {
-  if (!isEdit.value) return;
-  if (
-    !confirm(
-      "Are you sure you want to approve this invoice? This will post it to the General Ledger.",
-    )
-  )
-    return;
-
-  isSubmitting.value = true;
-  try {
-    await invoiceService.approveInvoice(route.params.id);
-    await fetchInvoice();
-  } catch (error) {
-    console.error("Failed to approve invoice:", error);
-    alert(error.response?.data?.message || "Failed to approve invoice.");
-  } finally {
-    isSubmitting.value = false;
-  }
 };
 
 const cancelInvoice = async () => {

@@ -15,10 +15,14 @@ def sync_invoice_journal(invoice, delete=False):
         return
     
     with db.session.no_autoflush:
-        # If invoice is deleted or draft or cancelled or has no lines, delete existing journal entry
-        # Journal entries are only for approved, sent, paid, or overdue invoices.
+        # Journal entries only exist for posted invoices with a financial impact:
+        # deleted, draft and cancelled invoices, invoices without lines, and
+        # zero-value invoices (e.g. issued for documentation purposes) get none.
+        # A zero-value entry would consist solely of zero-amount lines, which the
+        # journal rules reject everywhere else.
         valid_statuses = ['approved', 'sent', 'paid', 'overdue']
-        if delete or invoice.status not in valid_statuses or not invoice.lines:
+        has_value = to_decimal(invoice.total or 0) > 0
+        if delete or invoice.status not in valid_statuses or not invoice.lines or not has_value:
             # If a journal entry exists, delete it
             if invoice.id:
                 existing_journal = JournalEntry.query.filter_by(source_module="INV", source_id=invoice.id).first()
@@ -113,10 +117,14 @@ def sync_invoice_journal(invoice, delete=False):
 
 def post_invoice(invoice_id):
     """
-    Finalizes an invoice:
+    Approves (posts) an invoice, the first step of the lifecycle
+    draft -> approved -> sent -> paid:
     3.2.4 Generate journal entry for invoice (Debit A/R, Credit Revenue)
     3.2.5 Update customer A/R balance
     Also validates that the date is not in a closed period (10.1.6).
+
+    A zero-value invoice (issued for documentation purposes) may be posted without
+    line items; it follows the normal status flow and creates no ledger entry.
     """
     invoice = db.session.get(Invoice, invoice_id)
     if not invoice:
@@ -124,24 +132,25 @@ def post_invoice(invoice_id):
     
     # 10.1.1 Validation edge cases
     validate_date_order(invoice.issue_date, invoice.due_date)
-    
-    if not invoice.lines:
-        raise ValueError("Cannot post an invoice with no lines.")
-        
+    validate_date_is_open(invoice.issue_date)
+
+    # Ensure totals are up to date before posting
+    invoice.calculate_totals()
+
+    if invoice.status != 'draft':
+        raise ValueError(f"Invoice {invoice.invoice_number} is already posted or cancelled")
+
+    # Line-level validation. Having no lines at all is allowed: the total is
+    # derived from the lines, so a line-less invoice is necessarily zero-value and
+    # may legitimately be issued for documentation only.
     for line in invoice.lines:
         validate_positive_amount(line.quantity, f"Line '{line.description}' quantity")
         validate_non_negative_amount(line.unit_price, f"Line '{line.description}' unit price")
 
-    validate_date_is_open(invoice.issue_date)
-    
-    # Ensure totals are up to date before posting
-    invoice.calculate_totals()
-    
-    if invoice.status != 'draft':
-        raise ValueError(f"Invoice {invoice.invoice_number} is already posted or cancelled")
-
-    # Update invoice status to sent
-    invoice.status = 'sent'
+    # Approval recognizes the revenue, so it is the step that posts to the ledger.
+    # A zero-value invoice follows the same flow as any other: it is approved here,
+    # marked as sent, and completed later with `mark_invoice_paid`.
+    invoice.status = 'approved'
     
     # Generate/Sync journal entry
     sync_invoice_journal(invoice)
@@ -149,6 +158,63 @@ def post_invoice(invoice_id):
     # 3.2.5 Update customer A/R balance
     update_customer_balance(invoice.customer_id)
     
+    db.session.flush()
+    return invoice
+
+def send_invoice(invoice_id):
+    """
+    Marks an approved invoice as sent, i.e. records that the document reached the
+    customer.
+
+    Sending has no financial impact: the ledger entry and the customer balance are
+    already in place from the approval step, so this only advances the lifecycle
+    (draft -> approved -> sent -> paid) and unlocks the payment step.
+    """
+    invoice = db.session.get(Invoice, invoice_id)
+    if not invoice:
+        raise ValueError(f"Invoice with id {invoice_id} not found")
+
+    if invoice.status != 'approved':
+        raise ValueError(
+            f"Cannot send invoice {invoice.invoice_number} because its status is "
+            f"'{invoice.status}'. Only an approved invoice can be sent."
+        )
+
+    invoice.status = 'sent'
+
+    db.session.flush()
+    return invoice
+
+def mark_invoice_paid(invoice_id):
+    """
+    Completes a posted invoice that has nothing left to collect.
+
+    This is the last step of the normal flow (draft -> approved -> sent -> paid) for
+    invoices where no payment can be recorded, most notably zero-value invoices
+    issued for documentation purposes: their balance is already 0, so the user
+    completes them explicitly instead of recording a payment of 0.
+    """
+    invoice = db.session.get(Invoice, invoice_id)
+    if not invoice:
+        raise ValueError(f"Invoice with id {invoice_id} not found")
+
+    if invoice.status not in ('approved', 'sent', 'overdue'):
+        raise ValueError(
+            f"Cannot mark invoice {invoice.invoice_number} as paid because its status is "
+            f"'{invoice.status}'. Only a posted invoice can be completed."
+        )
+
+    # Recalculate first so a stale balance cannot slip a paid invoice through.
+    invoice.calculate_totals()
+    if to_decimal(invoice.balance or 0) != zero():
+        raise ValueError(
+            f"Invoice {invoice.invoice_number} still has a balance of {invoice.balance}; "
+            "record a payment instead."
+        )
+
+    invoice.status = 'paid'
+    update_customer_balance(invoice.customer_id)
+
     db.session.flush()
     return invoice
 

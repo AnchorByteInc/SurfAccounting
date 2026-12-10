@@ -32,31 +32,29 @@
           @change="handleFilter"
           class="form-select"
         >
-          <option value="">All Statuses</option>
-          <option value="draft">Draft</option>
-          <option value="approved">Approved</option>
-          <option value="sent">Sent</option>
-          <option value="paid">Paid</option>
-          <option value="overdue">Overdue</option>
-          <option value="cancelled">Cancelled</option>
+          <option
+            v-for="option in statusOptions"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
         </select>
       </div>
       <div class="mb-0">
         <label class="form-label">From Date</label>
-        <input
+        <DateInput
           v-model="filters.start_date"
+          placeholder="Any date"
           @input="handleFilter"
-          type="date"
-          class="form-input"
         />
       </div>
       <div class="mb-0">
         <label class="form-label">To Date</label>
-        <input
+        <DateInput
           v-model="filters.end_date"
+          placeholder="Any date"
           @input="handleFilter"
-          type="date"
-          class="form-input"
         />
       </div>
     </div>
@@ -96,49 +94,20 @@
               ${{ Number(invoice.total).toFixed(2) }}
             </td>
             <td class="whitespace-nowrap">
-              <span
-                :class="[
-                  'badge',
-                  statusBadgeClasses[invoice.status] ||
-                    'bg-gray-100 text-gray-800',
-                ]"
-              >
-                {{ invoice.status }}
-              </span>
+              <StatusPill
+                :status="invoice.status"
+                :status-classes="invoiceStatusClasses"
+              />
             </td>
             <td class="whitespace-nowrap text-right">
               <div class="flex justify-end gap-2">
-                <button
-                  v-if="invoice.balance > 0"
-                  @click.stop="openPaymentModal(invoice)"
-                  class="p-2 hover:bg-primary/8 rounded-full text-green-600"
-                  title="Record Payment"
-                >
-                  <span class="material-icons text-[20px]">payments</span>
-                </button>
-                <RouterLink
-                  :to="`/invoices/${invoice.id}/edit`"
-                  @click.stop
-                  class="p-2 hover:bg-primary/8 rounded-full text-primary"
-                  title="Edit"
-                >
-                  <span class="material-icons text-[20px]">edit</span>
-                </RouterLink>
-                <RouterLink
-                  :to="`/invoices/${invoice.id}/print`"
-                  @click.stop
-                  class="p-2 hover:bg-primary/8 rounded-full"
-                  title="Print"
-                >
-                  <span class="material-icons text-[20px]">print</span>
-                </RouterLink>
-                <button
-                  @click.stop="confirmDelete(invoice)"
-                  class="p-2 hover:bg-primary/8 rounded-full text-error"
-                  title="Delete"
-                >
-                  <span class="material-icons text-[20px]">delete</span>
-                </button>
+                <InvoiceActionButton
+                  :invoice="invoice"
+                  compact
+                  @pay="openPaymentModal(invoice)"
+                  @updated="fetchInvoices"
+                />
+                <RowActionsMenu :items="rowActions(invoice)" />
               </div>
             </td>
           </tr>
@@ -212,16 +181,30 @@
 
 <script setup>
 import { ref, reactive, onMounted } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import invoiceService from "../../services/invoiceService";
 import PaymentModal from "../../components/PaymentModal.vue";
+import DateInput from "../../components/DateInput.vue";
+import StatusPill from "../../components/StatusPill.vue";
+import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
+import RowActionsMenu from "../../components/RowActionsMenu.vue";
+import { invoiceStatusClasses } from "../../utils/statusStyles";
+import {
+  ACTIVE_STATUS_FILTER,
+  invoiceStatuses,
+  resolveStatusFilter,
+  statusFilterOptions,
+} from "../../utils/statusFilters";
 
 const invoices = ref([]);
 const currentPage = ref(1);
 const totalPages = ref(1);
+const statusOptions = statusFilterOptions(invoiceStatuses);
 const filters = reactive({
   invoice_number: "",
-  status: "",
+  // Paid and cancelled invoices are finished business, so the list opens on the
+  // ones that still need attention.
+  status: ACTIVE_STATUS_FILTER,
   start_date: "",
   end_date: "",
 });
@@ -236,21 +219,13 @@ const openPaymentModal = (invoice) => {
   isPaymentModalOpen.value = true;
 };
 
-const statusBadgeClasses = {
-  draft: "bg-gray-100 text-gray-800",
-  approved: "badge-primary",
-  sent: "badge-primary",
-  paid: "bg-green-100 text-green-800",
-  overdue: "bg-red-100 text-red-800",
-  cancelled: "bg-gray-400 text-white",
-};
-
 const fetchInvoices = async () => {
   try {
     const response = await invoiceService.getInvoices({
       page: currentPage.value,
       per_page: 10,
       ...filters,
+      status: resolveStatusFilter(filters.status, invoiceStatuses),
     });
     invoices.value = response.data.invoices;
     totalPages.value = response.data.pages;
@@ -259,6 +234,18 @@ const fetchInvoices = async () => {
     console.error("Failed to fetch invoices:", error);
   }
 };
+
+// Row actions live behind the row's "more" menu; the row itself already opens
+// the invoice, so no separate edit affordance is needed.
+const rowActions = (invoice) => [
+  { label: "Print", icon: "print", to: `/invoices/${invoice.id}/print` },
+  {
+    label: "Delete",
+    icon: "delete",
+    tone: "error",
+    onClick: () => confirmDelete(invoice),
+  },
+];
 
 const editInvoice = (id) => {
   router.push(`/invoices/${id}/edit`);
