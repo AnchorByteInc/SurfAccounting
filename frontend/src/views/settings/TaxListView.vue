@@ -55,14 +55,6 @@
             </td>
             <td class="whitespace-nowrap text-right">
               <div class="flex justify-end gap-2">
-                <RouterLink
-                  :to="`/settings/taxes/${tax.id}/edit`"
-                  @click.stop
-                  class="p-2 hover:bg-primary/8 rounded-full text-primary"
-                  title="Edit"
-                >
-                  <span class="material-icons text-[20px]">edit</span>
-                </RouterLink>
                 <button
                   @click.stop="confirmDelete(tax)"
                   class="p-2 hover:bg-primary/8 rounded-full text-error"

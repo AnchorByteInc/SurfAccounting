@@ -31,14 +31,6 @@
     </td>
     <td class="whitespace-nowrap text-right">
       <div class="flex justify-end gap-2">
-        <RouterLink
-          :to="`/settings/accounts/${account.id}/edit`"
-          @click.stop
-          class="p-2 hover:bg-primary/8 rounded-full text-primary"
-          title="Edit"
-        >
-          <span class="material-icons text-[20px]">edit</span>
-        </RouterLink>
         <button
           v-if="!account.is_system"
           @click.stop="confirmDelete(account)"
@@ -62,7 +54,7 @@
 </template>
 
 <script setup>
-import { RouterLink, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import accountService from "../../services/accountService";
 
 const props = defineProps({

@@ -27,21 +27,14 @@
         <div class="space-y-4">
           <div class="form-group">
             <label class="form-label">Issue Date *</label>
-            <input
-              v-model="bill.issue_date"
-              type="date"
-              required
-              class="form-input"
-            />
+            <DateInput v-model="bill.issue_date" required />
           </div>
           <div class="form-group">
             <label class="form-label">Due Date *</label>
-            <input
+            <DateInput
               v-model="bill.due_date"
-              type="date"
               required
               :min="bill.issue_date"
-              class="form-input"
             />
           </div>
           <div class="form-group">
@@ -284,6 +277,7 @@ import { ref, reactive, computed, onMounted } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
+import DateInput from "../../components/DateInput.vue";
 import itemService from "../../services/itemService";
 import vendorService from "../../services/vendorService";
 import accountService from "../../services/accountService";

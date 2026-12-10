@@ -5,6 +5,7 @@ from ..extensions import db
 from ..models.bill import Bill, BillLine
 from .schemas import bill_schema, bills_schema, bill_line_schema, bill_lines_schema
 from ..services.bill_service import post_bill, sync_bill_gl
+from ..utils.query import document_number_order, parse_status_filter
 
 bills_bp = Blueprint('bills', __name__)
 
@@ -37,15 +38,20 @@ def get_bills():
     query = Bill.query
     if vendor_id:
         query = query.filter(Bill.vendor_id == vendor_id)
-    if status_filter:
-        query = query.filter(Bill.status == status_filter)
+    statuses = parse_status_filter(status_filter)
+    if statuses:
+        query = query.filter(Bill.status.in_(statuses))
     if bill_number:
         query = query.filter(Bill.bill_number.ilike(f'%{bill_number}%'))
     if start_date:
         query = query.filter(Bill.issue_date >= start_date)
     if end_date:
         query = query.filter(Bill.issue_date <= end_date)
-        
+
+    # Always list by document number: without an explicit order the database is
+    # free to return rows in any order, so the list reshuffled on every update.
+    query = query.order_by(*document_number_order(Bill.bill_number))
+
     # Pagination
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 10, type=int)

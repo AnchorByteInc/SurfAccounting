@@ -118,6 +118,7 @@ The colors are derived from a custom implementation of Material Design 3 palette
 ### 4.5 Forms
 
 - **Input Style**: Filled tonal background (`#E6E8E9`) with `100px` corner radius (Pill style).
+- **Date Fields**: Always use the shared `DateInput.vue` component rather than a raw `<input type="date">`. Browsers invent their own placeholder for an empty date input (Chrome prints `yyyy-mm-dd`, Safari prints today's date) and paint it like real content; the component hides that text and renders a Muted placeholder instead, so date fields match every other input.
 - **Select Fields**: Minimum width of `100px`, matching the button style variant (Primary, Secondary, Light).
 - **Switches**: Track color `#CFEBFD`, active track color `#1A5F7A`, active handle white.
 - **Chips**: Used for filtering and labels with a `20px` border radius.

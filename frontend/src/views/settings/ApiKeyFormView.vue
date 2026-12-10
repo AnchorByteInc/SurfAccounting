@@ -17,11 +17,9 @@
 
         <div class="form-group">
           <label for="expires_at">Expiration (optional)</label>
-          <input
-            v-model="apiKey.expires_at"
+          <DateInput
             id="expires_at"
-            type="date"
-            class="form-input"
+            v-model="apiKey.expires_at"
             :min="minDate"
           />
         </div>
@@ -51,6 +49,7 @@
 import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
 import apiKeyService from "../../services/apiKeyService";
+import DateInput from "../../components/DateInput.vue";
 
 const router = useRouter();
 const submitting = ref(false);

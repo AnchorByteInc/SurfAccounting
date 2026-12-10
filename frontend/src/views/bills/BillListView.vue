@@ -32,30 +32,29 @@
           @change="handleFilter"
           class="form-select"
         >
-          <option value="">All Statuses</option>
-          <option value="draft">Draft</option>
-          <option value="approved">Approved</option>
-          <option value="paid">Paid</option>
-          <option value="overdue">Overdue</option>
-          <option value="cancelled">Cancelled</option>
+          <option
+            v-for="option in statusOptions"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
         </select>
       </div>
       <div class="mb-0">
         <label class="form-label">From Date</label>
-        <input
+        <DateInput
           v-model="filters.start_date"
+          placeholder="Any date"
           @input="handleFilter"
-          type="date"
-          class="form-input"
         />
       </div>
       <div class="mb-0">
         <label class="form-label">To Date</label>
-        <input
+        <DateInput
           v-model="filters.end_date"
+          placeholder="Any date"
           @input="handleFilter"
-          type="date"
-          class="form-input"
         />
       </div>
     </div>
@@ -97,15 +96,10 @@
               ${{ Number(bill.balance).toFixed(2) }}
             </td>
             <td class="whitespace-nowrap">
-              <span
-                :class="[
-                  'badge',
-                  statusBadgeClasses[bill.status] ||
-                    'bg-gray-100 text-gray-800',
-                ]"
-              >
-                {{ bill.status }}
-              </span>
+              <StatusPill
+                :status="bill.status"
+                :status-classes="billStatusClasses"
+              />
             </td>
             <td class="whitespace-nowrap text-right">
               <div class="flex justify-end gap-2">
@@ -117,21 +111,7 @@
                 >
                   <span class="material-icons text-[20px]">payments</span>
                 </button>
-                <RouterLink
-                  :to="`/bills/${bill.id}/edit`"
-                  @click.stop
-                  class="p-2 hover:bg-primary/8 rounded-full text-primary"
-                  title="Edit"
-                >
-                  <span class="material-icons text-[20px]">edit</span>
-                </RouterLink>
-                <button
-                  @click.stop="confirmDelete(bill)"
-                  class="p-2 hover:bg-primary/8 rounded-full text-error"
-                  title="Delete"
-                >
-                  <span class="material-icons text-[20px]">delete</span>
-                </button>
+                <RowActionsMenu :items="rowActions(bill)" />
               </div>
             </td>
           </tr>
@@ -205,16 +185,29 @@
 
 <script setup>
 import { ref, reactive, onMounted } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
+import DateInput from "../../components/DateInput.vue";
+import StatusPill from "../../components/StatusPill.vue";
+import RowActionsMenu from "../../components/RowActionsMenu.vue";
+import { billStatusClasses } from "../../utils/statusStyles";
+import {
+  ACTIVE_STATUS_FILTER,
+  billStatuses,
+  resolveStatusFilter,
+  statusFilterOptions,
+} from "../../utils/statusFilters";
 
 const bills = ref([]);
 const currentPage = ref(1);
 const totalPages = ref(1);
+const statusOptions = statusFilterOptions(billStatuses);
 const filters = reactive({
   bill_number: "",
-  status: "",
+  // Paid and cancelled bills are finished business, so the list opens on the
+  // ones that still need attention.
+  status: ACTIVE_STATUS_FILTER,
   start_date: "",
   end_date: "",
 });
@@ -229,20 +222,13 @@ const openPaymentModal = (bill) => {
   isPaymentModalOpen.value = true;
 };
 
-const statusBadgeClasses = {
-  draft: "bg-gray-100 text-gray-800",
-  approved: "bg-blue-100 text-blue-800",
-  paid: "bg-green-100 text-green-800",
-  overdue: "badge-primary",
-  cancelled: "btn-error text-[10px] px-2 py-1",
-};
-
 const fetchBills = async () => {
   try {
     const response = await billService.getBills({
       page: currentPage.value,
       per_page: 10,
       ...filters,
+      status: resolveStatusFilter(filters.status, billStatuses),
     });
     bills.value = response.data.bills;
     totalPages.value = response.data.pages;
@@ -251,6 +237,17 @@ const fetchBills = async () => {
     console.error("Failed to fetch bills:", error);
   }
 };
+
+// Row actions live behind the row's "more" menu; the row itself already opens
+// the bill, so no separate edit affordance is needed.
+const rowActions = (bill) => [
+  {
+    label: "Delete",
+    icon: "delete",
+    tone: "error",
+    onClick: () => confirmDelete(bill),
+  },
+];
 
 const editBill = (id) => {
   router.push(`/bills/${id}/edit`);

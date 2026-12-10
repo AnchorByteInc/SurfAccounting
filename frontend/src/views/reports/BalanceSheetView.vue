@@ -16,7 +16,7 @@
     <div class="card flex flex-wrap gap-6 items-end no-print">
       <div class="mb-0">
         <label class="form-label">As of Date</label>
-        <input v-model="filters.date" type="date" class="form-input" />
+        <DateInput v-model="filters.date" />
       </div>
       <button @click="fetchReport" class="btn-primary">Run Report</button>
     </div>
@@ -173,6 +173,7 @@
 <script setup>
 import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
+import DateInput from "../../components/DateInput.vue";
 
 const loading = ref(true);
 const reportData = ref(null);

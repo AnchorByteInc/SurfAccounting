@@ -35,6 +35,11 @@
   --spacing-internal: 12px;
   --spacing-gap-large: 2rem;
 
+  /* Form Controls */
+  --input-padding-x: 20px;
+  --input-padding-y: 10px;
+  --input-border-width: 2px;
+
   /* Layout Architecture */
   --width-sidenav: 250px;
   --height-topnav: 64px;
@@ -326,9 +331,9 @@ button {
 @utility form-input {
   background-color: #e6e8e9;
   border-radius: 24px;
-  padding: 10px 20px;
+  padding: var(--input-padding-y) var(--input-padding-x);
   width: 100%;
-  border: 2px solid transparent;
+  border: var(--input-border-width) solid transparent;
   outline: none;
   transition:
     background-color 0.2s,
@@ -340,6 +345,49 @@ button {
 .form-input:focus {
   background-color: #dde0e2;
   border-color: var(--color-primary);
+}
+
+/*
+ * Native date pickers.
+ *
+ * Both engines invent their own placeholder for an empty date input — Chrome
+ * prints "yyyy-mm-dd", Safari prints today's date — as ordinary text in the
+ * inherited colour, so an untouched field reads like a filled-in value rather
+ * than an empty one. `DateInput.vue` renders a muted placeholder of its own and
+ * flags the empty state, which lets the invented text be hidden until the field
+ * is focused and the real segments are needed for typing.
+ */
+.date-input {
+  color: var(--color-on-surface);
+}
+
+.date-input.is-empty:not(:focus)::-webkit-datetime-edit,
+.date-input.is-empty:not(:focus)::-webkit-datetime-edit-fields-wrapper,
+.date-input.is-empty:not(:focus)::-webkit-datetime-edit-text,
+.date-input.is-empty:not(:focus)::-webkit-datetime-edit-month-field,
+.date-input.is-empty:not(:focus)::-webkit-datetime-edit-day-field,
+.date-input.is-empty:not(:focus)::-webkit-datetime-edit-year-field {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.date-input-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+/* Sits exactly where the input's own text starts, so it lines up with every
+   other field's placeholder. */
+.date-input-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--input-padding-x) + var(--input-border-width));
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .form-select {
@@ -423,11 +471,12 @@ input:checked + .slider:before {
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 8px;
+  padding: 6px 12px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .badge-primary {

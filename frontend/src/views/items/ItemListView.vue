@@ -126,14 +126,6 @@
             </td>
             <td class="whitespace-nowrap text-right">
               <div class="flex justify-end gap-2">
-                <RouterLink
-                  :to="`/items/${item.id}/edit`"
-                  @click.stop
-                  class="p-2 hover:bg-primary/8 rounded-full text-primary"
-                  title="Edit"
-                >
-                  <span class="material-icons text-[20px]">edit</span>
-                </RouterLink>
                 <button
                   @click.stop="confirmDelete(item)"
                   class="p-2 hover:bg-primary/8 rounded-full text-error"
@@ -208,7 +200,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, onUnmounted } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import itemService from "../../services/itemService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 

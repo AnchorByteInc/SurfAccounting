@@ -107,6 +107,37 @@ def test_get_bills_pagination_and_filtering(client, auth_headers, app):
     assert len(json_data['bills']) == 1
     assert json_data['bills'][0]['bill_number'] == "BILL-005"
 
+def test_get_bills_sorted_by_number_and_multiple_statuses(client, auth_headers, app):
+    with app.app_context():
+        vendor = Vendor.query.first()
+        for number, status in [
+            ("BILL-10", "paid"),
+            ("BILL-2", "approved"),
+            ("BILL-1", "draft"),
+            ("BILL-3", "cancelled"),
+        ]:
+            db.session.add(Bill(
+                vendor_id=vendor.id,
+                bill_number=number,
+                issue_date=date.today(),
+                due_date=date.today() + timedelta(days=30),
+                status=status
+            ))
+        db.session.commit()
+
+    # Bills are numbered by hand, so ordering has to stay numeric for plain
+    # numbers too: BILL-10 belongs after BILL-3, not after BILL-1.
+    response = client.get('/api/bills', headers=auth_headers)
+    assert response.status_code == 200
+    numbers = [bill['bill_number'] for bill in response.get_json()['bills']]
+    assert numbers == ["BILL-1", "BILL-2", "BILL-3", "BILL-10"]
+
+    # A comma separated list asks for a group of statuses in one request.
+    response = client.get('/api/bills?status=draft,approved,overdue', headers=auth_headers)
+    assert response.status_code == 200
+    statuses = [bill['status'] for bill in response.get_json()['bills']]
+    assert statuses == ["draft", "approved"]
+
 def test_update_bill(client, auth_headers, app):
     with app.app_context():
         vendor = Vendor.query.first()

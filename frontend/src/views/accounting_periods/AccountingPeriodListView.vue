@@ -19,21 +19,11 @@
         </div>
         <div class="mb-0">
           <label class="form-label">Start Date</label>
-          <input
-            v-model="newPeriod.start_date"
-            type="date"
-            required
-            class="form-input"
-          />
+          <DateInput v-model="newPeriod.start_date" required />
         </div>
         <div class="mb-0">
           <label class="form-label">End Date</label>
-          <input
-            v-model="newPeriod.end_date"
-            type="date"
-            required
-            class="form-input"
-          />
+          <DateInput v-model="newPeriod.end_date" required />
         </div>
         <div class="mb-0">
           <button type="submit" :disabled="loading" class="btn-primary w-full">
@@ -111,6 +101,7 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { accountingPeriodService } from "../../services/accountingPeriodService";
+import DateInput from "../../components/DateInput.vue";
 
 const periods = ref([]);
 const loading = ref(false);

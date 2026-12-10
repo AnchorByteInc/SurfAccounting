@@ -4,7 +4,7 @@
       <div class="card grid grid-cols-1 md:grid-cols-4 gap-6">
         <div class="form-group">
           <label class="form-label">Date</label>
-          <input v-model="form.date" type="date" required class="form-input" />
+          <DateInput v-model="form.date" required />
         </div>
         <div class="form-group">
           <label class="form-label">Transaction Type</label>
@@ -189,6 +189,7 @@ import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import journalService from "../../services/journalService";
 import accountService from "../../services/accountService";
+import DateInput from "../../components/DateInput.vue";
 
 const route = useRoute();
 const router = useRouter();

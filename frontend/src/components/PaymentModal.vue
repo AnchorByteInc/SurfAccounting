@@ -9,12 +9,7 @@
           <div class="space-y-4">
             <div class="form-group">
               <label class="form-label">Payment Date</label>
-              <input
-                v-model="payment.date"
-                type="date"
-                required
-                class="form-input"
-              />
+              <DateInput v-model="payment.date" required />
             </div>
             <div class="form-group">
               <label class="form-label">Amount</label>
@@ -80,6 +75,7 @@
 import { ref, reactive, watch } from "vue";
 import paymentService from "../services/paymentService";
 import accountService from "../services/accountService";
+import DateInput from "./DateInput.vue";
 
 const props = defineProps({
   isOpen: Boolean,
