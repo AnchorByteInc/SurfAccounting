@@ -42,7 +42,9 @@
         <div class="px-6 py-4 border-b border-divider">
           <h3 class="text-lg font-bold text-on-surface">Journal Lines</h3>
         </div>
-        <div class="overflow-x-auto">
+        <!-- The lines table is wider than a phone; it scrolls on its own so the
+             card's rounded corners do not clip the last column. -->
+        <div class="table-scroll">
           <table class="standard-table">
             <thead>
               <tr>
@@ -186,7 +188,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from "vue";
-import { useRoute, useRouter, RouterLink } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import journalService from "../../services/journalService";
 import accountService from "../../services/accountService";
 import DateInput from "../../components/DateInput.vue";

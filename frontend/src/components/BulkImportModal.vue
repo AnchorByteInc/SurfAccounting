@@ -1,17 +1,18 @@
 <template>
-  <div
-    v-if="isOpen"
-    class="fixed inset-0 z-[2000] flex items-center justify-center p-4 m-0 bg-black/32"
-    @click="close"
-  >
+  <!--
+    Below 575px the dialog goes effectively full-screen (Design standards §7).
+    The shared `.modal-backdrop` / `.modal-container` rules supply the default
+    look; the header and footer run full-bleed, so the padding is dropped.
+  -->
+  <div v-if="isOpen" class="modal-backdrop max-[574px]:p-0" @click="close">
     <!-- Modal Content -->
     <div
-      class="relative bg-white rounded-[14px] shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]"
+      class="modal-container flex flex-col overflow-hidden p-0 max-[574px]:h-full max-[574px]:max-h-none max-[574px]:rounded-none"
       @click.stop
     >
       <!-- Header -->
       <div
-        class="p-6 border-b border-gray-100 flex justify-between items-center"
+        class="p-6 border-b border-gray-100 flex justify-between items-center shrink-0"
       >
         <h2 class="text-xl font-bold text-[var(--color-on-surface)]">
           {{ title }}
@@ -19,13 +20,14 @@
         <button
           @click="close"
           class="p-2 hover:bg-gray-100 rounded-full transition-colors"
+          aria-label="Close"
         >
           <span class="material-icons">close</span>
         </button>
       </div>
 
-      <!-- Body -->
-      <div class="p-6 overflow-y-auto space-y-6">
+      <!-- Body: only this scrolls, so the footer stays reachable -->
+      <div class="p-6 overflow-y-auto space-y-6 min-h-0 flex-1">
         <div class="bg-primary/5 rounded-[14px] p-4 border border-primary/10">
           <h3 class="font-bold text-primary mb-2 flex items-center gap-2">
             <span class="material-icons text-[20px]">info</span>
@@ -144,7 +146,7 @@
 
       <!-- Footer -->
       <div
-        class="p-6 border-t border-gray-100 flex justify-end gap-3 bg-gray-50/50"
+        class="p-6 border-t border-gray-100 flex flex-wrap justify-end gap-3 bg-gray-50/50 shrink-0"
       >
         <button
           @click="close"

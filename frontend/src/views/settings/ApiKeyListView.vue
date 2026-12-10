@@ -1,16 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <router-link
-          to="/settings/api-keys/new"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Create API Key"
-        >
-          <span class="material-icons text-[20px]">add</span>
-          <span class="text-sm font-medium">Create API Key</span>
-        </router-link>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- Newly created key banner -->
@@ -53,7 +44,7 @@
     </div>
 
     <!-- Table -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -111,7 +102,7 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableCard>
   </div>
 </template>
 
@@ -119,8 +110,20 @@
 import { ref, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import apiKeyService from "../../services/apiKeyService";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
 
 const route = useRoute();
+
+const navActions = [
+  {
+    key: "create-api-key",
+    label: "Create API Key",
+    icon: "add",
+    to: "/settings/api-keys/new",
+  },
+];
+
 const apiKeys = ref([]);
 const newlyCreatedKey = ref(null);
 const copied = ref(false);

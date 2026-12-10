@@ -216,7 +216,7 @@
             Unbalanced Entries Found:
             {{ reportData.journal_entries.unbalanced_count }}
           </h4>
-          <div class="overflow-x-auto">
+          <div class="table-scroll">
             <table class="standard-table">
               <thead>
                 <tr class="uppercase text-[10px] tracking-widest">

@@ -1,40 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <button
-          @click="router.push('/journals/new')"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="New Journal Entry"
-        >
-          <span class="material-icons text-[20px]">add</span>
-          <span class="text-sm font-medium">New Journal Entry</span>
-        </button>
-        <div class="relative">
-          <button
-            @click.stop="toggleMoreMenu"
-            class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8 text-primary"
-            title="More Options"
-          >
-            <span class="material-icons">more_vert</span>
-          </button>
-          <div
-            v-if="showMoreMenu"
-            class="absolute right-0 mt-1 w-48 bg-white rounded-[14px] shadow-lg border border-gray-100 py-1 z-50"
-          >
-            <button
-              @click="
-                showImportModal = true;
-                showMoreMenu = false;
-              "
-              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-primary/5 flex items-center gap-2"
-            >
-              <span class="material-icons text-[18px]">upload_file</span>
-              Bulk Import
-            </button>
-          </div>
-        </div>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <BulkImportModal
@@ -92,7 +59,7 @@
       </div>
     </div>
 
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -148,93 +115,48 @@
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div
-        v-if="pagination.pages > 1"
-        class="px-6 py-4 flex items-center justify-between border-t border-divider"
-      >
-        <div class="flex-1 flex justify-between sm:hidden">
-          <button
-            @click="prevPage"
-            :disabled="pagination.current_page === 1"
-            class="btn-secondary py-1 px-4"
-          >
-            Previous
-          </button>
-          <button
-            @click="nextPage"
-            :disabled="pagination.current_page === pagination.pages"
-            class="btn-secondary py-1 px-4"
-          >
-            Next
-          </button>
-        </div>
-        <div
-          class="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between"
-        >
-          <div>
-            <p class="text-sm text-muted">
-              Showing
-              <span class="font-bold text-on-surface">{{
-                (pagination.current_page - 1) * pagination.per_page + 1
-              }}</span>
-              to
-              <span class="font-bold text-on-surface">{{
-                Math.min(
-                  pagination.current_page * pagination.per_page,
-                  pagination.total,
-                )
-              }}</span>
-              of
-              <span class="font-bold text-on-surface">{{
-                pagination.total
-              }}</span>
-              results
-            </p>
-          </div>
-          <div>
-            <nav class="flex gap-2" aria-label="Pagination">
-              <button
-                v-for="page in pagination.pages"
-                :key="page"
-                @click="changePage(page)"
-                class="w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold transition-colors"
-                :class="
-                  page === pagination.current_page
-                    ? 'bg-primary text-white'
-                    : 'text-muted hover:bg-primary/8'
-                "
-              >
-                {{ page }}
-              </button>
-            </nav>
-          </div>
-        </div>
-      </div>
-    </div>
+      <template #footer>
+        <TablePagination
+          :current-page="currentPage"
+          :total-pages="totalPages"
+          @change="changePage"
+        />
+      </template>
+    </TableCard>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from "vue";
+import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import journalService from "../../services/journalService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 import DateInput from "../../components/DateInput.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
+import TablePagination from "../../components/TablePagination.vue";
 
 const router = useRouter();
 
+const navActions = [
+  {
+    key: "new-journal-entry",
+    label: "New Journal Entry",
+    icon: "add",
+    to: "/journals/new",
+  },
+  {
+    key: "bulk-import",
+    label: "Bulk Import",
+    icon: "upload_file",
+    onClick: () => {
+      showImportModal.value = true;
+    },
+  },
+];
+
 const entries = ref([]);
 const showImportModal = ref(false);
-const showMoreMenu = ref(false);
-
-const toggleMoreMenu = () => {
-  showMoreMenu.value = !showMoreMenu.value;
-};
-
-const closeMoreMenu = () => {
-  showMoreMenu.value = false;
-};
 const filters = ref({
   reference: "",
   memo: "",
@@ -321,10 +243,5 @@ const nextPage = () => {
 
 onMounted(() => {
   fetchEntries();
-  window.addEventListener("click", closeMoreMenu);
-});
-
-onUnmounted(() => {
-  window.removeEventListener("click", closeMoreMenu);
 });
 </script>

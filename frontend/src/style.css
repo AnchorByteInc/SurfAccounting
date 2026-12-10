@@ -254,6 +254,23 @@ button {
 }
 
 /* Table Styles */
+
+/*
+ * Horizontal scroll region for data tables.
+ *
+ * Tables live inside a `card`, which clips its rounded corners. On a narrow
+ * screen the table is wider than the card, so that same clipping used to cut
+ * off the right-hand action column — including its buttons — and left it
+ * unreachable on touch devices. `TableCard.vue` wraps the table in this region
+ * instead, so the columns can be swiped into view while the card keeps its
+ * rounded corners.
+ */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
 .standard-table {
   /*@apply card;*/
   width: 100%;
@@ -302,29 +319,40 @@ button {
   background-color: rgba(26, 95, 122, 0.08);
 }
 
-/* Modal Styles */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.32);
-  z-index: 1050;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-}
+/* Modal Styles
+ *
+ * Kept in the components layer so a dialog can still override the shared
+ * backdrop/container look with plain utilities (a phone-sized full-screen
+ * dialog, for example) without `!important` on every override.
+ */
+@layer components {
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.32);
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
 
-.modal-container {
-  background-color: var(--color-surface);
-  border-radius: var(--radius-standard);
-  padding: var(--spacing-standard);
-  box-shadow: var(--shadow-elevation-10);
-  width: 100%;
-  max-width: 600px;
-  max-height: 90vh;
-  overflow-y: auto;
-  position: relative;
-  z-index: 1060;
+  .modal-container {
+    background-color: var(--color-surface);
+    border-radius: var(--radius-standard);
+    padding: var(--spacing-standard);
+    box-shadow: var(--shadow-elevation-10);
+    width: 100%;
+    max-width: 600px;
+    /* `dvh` tracks the browser chrome and the on-screen keyboard on mobile, so
+       a dialog never grows taller than the part of the page the user can see. */
+    max-height: 90vh;
+    max-height: 90dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    position: relative;
+    z-index: 1060;
+  }
 }
 
 /* Form Styles */
@@ -533,4 +561,24 @@ input:checked + .slider:before {
 
 .filled-icon {
   font-variation-settings: "FILL" 1;
+}
+
+/* Mobile / touch devices */
+@media (max-width: 767px) {
+  /*
+   * iOS Safari zooms the whole page in when a form control smaller than 16px
+   * receives focus, and never zooms back out. Bumping the control font size on
+   * small screens keeps the layout put while typing.
+   */
+  .form-input,
+  .form-select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Set while the mobile navigation drawer is open, so the page behind it does
+   not scroll (or rubber-band) while the drawer is being swiped. */
+body.nav-open {
+  overflow: hidden;
 }

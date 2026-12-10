@@ -1,20 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <button
-          @click="router.push('/settings/users/new')"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Add User"
-        >
-          <span class="material-icons text-[20px]">person_add</span>
-          <span class="text-sm font-medium">Add User</span>
-        </button>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- Table -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -70,17 +61,26 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableCard>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from "vue";
-import { useRouter } from "vue-router";
 import userService from "../../services/userService";
 import { useAuthStore } from "../../stores/auth";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
 
-const router = useRouter();
+const navActions = [
+  {
+    key: "add-user",
+    label: "Add User",
+    icon: "person_add",
+    to: "/settings/users/new",
+  },
+];
+
 const authStore = useAuthStore();
 const users = ref([]);
 

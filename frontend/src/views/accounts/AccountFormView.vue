@@ -1,7 +1,7 @@
 <template>
   <div class="max-w-2xl mx-auto space-y-6">
     <form @submit.prevent="handleSubmit" class="card space-y-6">
-      <div class="grid grid-cols-2 gap-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div class="form-group">
           <label class="form-label">Code *</label>
           <input
@@ -30,7 +30,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div class="form-group">
           <label class="form-label">Type *</label>
           <select v-model="form.type" required class="form-select">
@@ -70,7 +70,8 @@
         </p>
       </div>
 
-      <div class="flex items-center space-x-8">
+      <!-- Wraps on a phone so the two switches never push each other off-screen. -->
+      <div class="flex flex-wrap items-center gap-x-8 gap-y-3">
         <div class="flex items-center space-x-3">
           <label class="switch">
             <input type="checkbox" v-model="form.is_active" />

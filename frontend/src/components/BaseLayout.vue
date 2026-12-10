@@ -67,53 +67,18 @@
           </div>
         </div>
 
-        <!-- Right: Actions + Account -->
+        <!--
+          Right: view actions. Views teleport a `NavbarActions` element in here;
+          it collapses to the primary action plus a triple-dot menu on narrow
+          screens so the bar never overflows off the viewport.
+        -->
         <div
-          class="fixed top-0 right-0 mr-3 md:mr-4 mt-3 flex gap-2 items-center z-[1000]"
+          class="fixed top-0 right-0 mr-3 md:mr-4 mt-3 flex gap-2 items-center z-[1000] max-w-[calc(100vw-1.5rem)]"
         >
-          <div id="navbar-actions" class="flex items-center gap-2"></div>
-
-          <!-- Account button pill -->
-          <div class="relative">
-            <div class="pill-nav flex">
-              <button
-                class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8"
-                @click.stop="toggleProfileMenu"
-                title="Account"
-              >
-                <span class="material-icons text-[35px] font-[200]"
-                  >account_circle</span
-                >
-              </button>
-            </div>
-
-            <!-- Profile Dropdown -->
-            <div
-              v-if="isProfileMenuOpen"
-              class="absolute right-0 mt-2 w-64 bg-white rounded-[14px] shadow-lg border border-gray-100 overflow-hidden z-[1010]"
-              @click.stop
-            >
-              <div class="p-4 border-b border-gray-100 bg-gray-50/30">
-                <p
-                  class="text-sm font-bold text-[var(--color-on-surface)] truncate"
-                >
-                  {{ profile.username || "User" }}
-                </p>
-                <p class="text-xs text-gray-500 truncate" v-if="profile.email">
-                  {{ profile.email }}
-                </p>
-              </div>
-              <div class="py-1">
-                <button
-                  @click="handleLogout"
-                  class="w-full text-left px-4 py-2 text-sm text-error hover:bg-error/5 flex items-center gap-2 transition-colors"
-                >
-                  <span class="material-icons text-[20px]">logout</span>
-                  Sign out
-                </button>
-              </div>
-            </div>
-          </div>
+          <div
+            id="navbar-actions"
+            class="flex items-center gap-2 min-w-0"
+          ></div>
         </div>
       </div>
     </header>
@@ -137,12 +102,16 @@
       @click="closeMobileNav"
     ></div>
 
-    <!-- Mobile Drawer -->
+    <!--
+      Mobile Drawer. A flex column the height of the visible viewport: the links
+      scroll on their own and the profile section stays pinned to the bottom of
+      the window.
+    -->
     <div
-      class="fixed top-0 left-0 h-full w-[85%] max-w-[300px] bg-white z-[1060] transition-transform duration-300 transform"
+      class="fixed top-0 left-0 h-dvh w-[85%] max-w-[300px] bg-white z-[1060] flex flex-col transition-transform duration-300 transform"
       :class="isMobileNavOpen ? 'translate-x-0' : '-translate-x-full'"
     >
-      <div class="p-4 flex justify-between items-center">
+      <div class="p-4 flex justify-between items-center flex-shrink-0">
         <template v-if="settings?.app_logo_url">
           <img
             :src="getFullImageUrl(settings.app_logo_url)"
@@ -159,11 +128,12 @@
         <button
           @click="closeMobileNav"
           class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8"
+          aria-label="Close navigation"
         >
           <span class="material-icons">close</span>
         </button>
       </div>
-      <nav class="p-2 ps-0">
+      <nav class="p-2 ps-0 flex-1 overflow-y-auto overscroll-contain">
         <RouterLink
           v-for="link in navLinks"
           :key="link.path"
@@ -176,15 +146,24 @@
           {{ link.label }}
         </RouterLink>
       </nav>
+      <div class="flex-shrink-0 pb-[env(safe-area-inset-bottom)]">
+        <SidenavProfile
+          :username="profile.username"
+          :email="profile.email"
+          @logout="handleLogout"
+        />
+      </div>
     </div>
 
     <main class="flex">
-      <!-- Desktop Sidebar -->
+      <!--
+        Desktop Sidebar. Same column layout as the drawer: the links scroll and
+        the profile section sits against the bottom of the browser window.
+      -->
       <div
-        class="sidebar hidden lg:block w-[var(--width-sidenav)] h-[calc(100vh-56px)] overflow-y-auto flex-shrink-0 z-[4] no-print sticky"
-        style="top: 72px"
+        class="sidebar hidden lg:flex flex-col w-[var(--width-sidenav)] h-[calc(100dvh-68px)] flex-shrink-0 z-[4] no-print sticky top-[68px]"
       >
-        <nav class="p-0">
+        <nav class="p-0 flex-1 overflow-y-auto overscroll-contain">
           <RouterLink
             v-for="link in navLinks"
             :key="link.path"
@@ -196,10 +175,17 @@
             {{ link.label }}
           </RouterLink>
         </nav>
+        <div class="flex-shrink-0">
+          <SidenavProfile
+            :username="profile.username"
+            :email="profile.email"
+            @logout="handleLogout"
+          />
+        </div>
       </div>
 
       <!-- Content Area -->
-      <div class="content flex-1 px-3 md:px-4 pb-4 max-w-full overflow-hidden">
+      <div class="content flex-1 min-w-0 px-3 md:px-4 pb-4 max-w-full">
         <RouterView v-if="isMounted" />
       </div>
     </main>
@@ -212,6 +198,7 @@ import { RouterLink, RouterView, useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import settingsService from "../services/settingsService";
 import { getFullImageUrl } from "../utils/imageUtils";
+import SidenavProfile from "./SidenavProfile.vue";
 import defaultLogo from "../assets/logo.svg";
 
 const router = useRouter();
@@ -222,7 +209,6 @@ const profile = computed(() => authStore.user || {});
 const pageTitle = ref("Dashboard");
 const backPath = computed(() => route.meta?.backPath || null);
 const isMobileNavOpen = ref(false);
-const isProfileMenuOpen = ref(false);
 const isMounted = ref(false);
 const settings = ref(null);
 
@@ -251,7 +237,6 @@ const scrollOpacity = computed(() =>
 onMounted(() => {
   isMounted.value = true;
   window.addEventListener("scroll", handleScroll);
-  window.addEventListener("click", closeProfileMenu);
 
   fetchSettings();
 
@@ -273,9 +258,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener("scroll", handleScroll);
-  window.removeEventListener("click", closeProfileMenu);
   document.documentElement.style.removeProperty("--scroll-past-header");
   document.documentElement.style.removeProperty("--scroll-opacity");
+  document.body.classList.remove("nav-open");
 });
 
 const handleLogout = () => {
@@ -291,13 +276,13 @@ const closeMobileNav = () => {
   isMobileNavOpen.value = false;
 };
 
-const toggleProfileMenu = () => {
-  isProfileMenuOpen.value = !isProfileMenuOpen.value;
-};
+// Keep the page behind the drawer from scrolling while it is open.
+watch(isMobileNavOpen, (isOpen) => {
+  document.body.classList.toggle("nav-open", isOpen);
+});
 
-const closeProfileMenu = () => {
-  isProfileMenuOpen.value = false;
-};
+// A link inside the drawer changes the route; the drawer has to go with it.
+watch(() => route.fullPath, closeMobileNav);
 
 watch(
   () => route.meta,

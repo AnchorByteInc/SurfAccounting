@@ -1,5 +1,9 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <form @submit.prevent="saveBill" class="space-y-6">
       <!-- Main Bill Details -->
       <div class="card grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -53,7 +57,9 @@
         <div class="px-6 py-4 border-b border-divider">
           <h3 class="text-lg font-bold text-on-surface">Bill Lines</h3>
         </div>
-        <div class="overflow-x-auto">
+        <!-- The lines table is wider than a phone; it scrolls on its own so the
+             card's rounded corners do not clip the last column. -->
+        <div class="table-scroll">
           <table class="standard-table">
             <thead>
               <tr>
@@ -234,35 +240,6 @@
       </div>
     </form>
 
-    <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center" v-if="bill.id">
-        <button
-          v-if="bill.status === 'draft'"
-          type="button"
-          @click="approveBill"
-          :disabled="isSubmitting"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Approve Bill"
-        >
-          <span class="material-icons text-[20px]">check_circle</span>
-          <span class="text-sm font-medium">Approve</span>
-        </button>
-        <button
-          v-if="
-            (bill.status === 'approved' || bill.status === 'overdue') &&
-            Number(bill.balance) > 0
-          "
-          type="button"
-          @click="isPaymentModalOpen = true"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-green-600"
-          title="Pay Bill"
-        >
-          <span class="material-icons text-[20px]">payments</span>
-          <span class="text-sm font-medium">Pay</span>
-        </button>
-      </div>
-    </Teleport>
-
     <VendorPaymentModal
       :is-open="isPaymentModalOpen"
       :bill="bill"
@@ -274,10 +251,11 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from "vue";
-import { useRoute, useRouter, RouterLink } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import itemService from "../../services/itemService";
 import vendorService from "../../services/vendorService";
 import accountService from "../../services/accountService";
@@ -409,7 +387,9 @@ const handlePaymentSaved = () => {
 };
 
 const approveBill = async () => {
-  if (!bill.id) return;
+  // The navbar action is disabled while approving; this also covers a second
+  // tap landing before the first request settles.
+  if (!bill.id || isSubmitting.value) return;
   try {
     isSubmitting.value = true;
     await billService.updateBill(bill.id, bill);
@@ -507,6 +487,40 @@ const saveBill = async () => {
     isSubmitting.value = false;
   }
 };
+
+// A draft bill can be approved; an approved (or overdue) one with money left on
+// it can be paid. Approving is the inline action on phones, paying joins it.
+const navActions = computed(() => {
+  if (!bill.id) return [];
+
+  const actions = [];
+
+  if (bill.status === "draft") {
+    actions.push({
+      key: "approve",
+      label: "Approve",
+      icon: "check_circle",
+      primary: true,
+      disabled: isSubmitting.value,
+      onClick: approveBill,
+    });
+  }
+
+  if (
+    (bill.status === "approved" || bill.status === "overdue") &&
+    Number(bill.balance) > 0
+  ) {
+    actions.push({
+      key: "pay",
+      label: "Pay",
+      icon: "payments",
+      tone: "success",
+      onClick: () => (isPaymentModalOpen.value = true),
+    });
+  }
+
+  return actions;
+});
 
 onMounted(async () => {
   await Promise.all([

@@ -8,80 +8,19 @@
     </Teleport>
 
     <Teleport to="#navbar-actions">
-      <div
-        v-if="isEdit && invoiceNextAction(invoice)"
-        class="pill-nav flex items-center gap-2"
-      >
-        <InvoiceActionButton
-          :invoice="invoice"
-          @pay="isPaymentModalOpen = true"
-          @updated="fetchInvoice"
-        />
-      </div>
-
-      <div class="pill-nav flex items-center">
-        <button
-          @click="saveInvoice"
-          :disabled="isSubmitting"
-          class="h-[40px] w-[40px] flex items-center justify-center rounded-full hover:bg-primary/8 text-primary"
-          :title="isEdit ? 'Update Invoice' : 'Create Invoice'"
-        >
-          <span class="material-icons text-[20px]">save</span>
-        </button>
-
-        <template v-if="isEdit">
-          <RouterLink
-            :to="`/invoices/${invoice.id}/print`"
-            class="h-[40px] w-[40px] flex items-center justify-center rounded-full hover:bg-primary/8 text-primary"
-            title="Print"
-          >
-            <span class="material-icons text-[20px]">print</span>
-          </RouterLink>
-
-          <div
-            v-if="invoice.status !== 'cancelled' && invoice.status !== 'paid'"
-            class="relative"
-          >
-            <button
-              @click.stop="toggleMoreMenu"
-              class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8 text-primary"
-              title="More Options"
-            >
-              <span class="material-icons">more_vert</span>
-            </button>
-            <div
-              v-if="showMoreMenu"
-              class="absolute right-0 mt-2 w-48 bg-white rounded-[14px] shadow-lg border border-gray-100 py-1 z-50 overflow-hidden"
-              @click.stop
-            >
-              <button
-                v-if="
-                  invoice.status !== 'cancelled' && invoice.status !== 'paid'
-                "
-                @click="
-                  cancelInvoice();
-                  showMoreMenu = false;
-                "
-                class="w-full text-left px-4 py-2 text-sm text-error hover:bg-error/5 flex items-center gap-2 transition-colors"
-              >
-                <span class="material-icons text-[18px]">cancel</span>
-                Cancel Invoice
-              </button>
-              <button
-                v-if="invoice.status === 'draft'"
-                @click="
-                  confirmDelete();
-                  showMoreMenu = false;
-                "
-                class="w-full text-left px-4 py-2 text-sm text-error hover:bg-error/5 flex items-center gap-2 transition-colors"
-              >
-                <span class="material-icons text-[18px]">delete</span>
-                Delete Invoice
-              </button>
-            </div>
-          </div>
+      <NavbarActions :actions="navActions">
+        <!-- The lifecycle step (approve / send / pay) leads the bar and keeps its
+             label on desktop; on phones it shrinks to its icon. -->
+        <template #leading>
+          <InvoiceActionButton
+            v-if="isEdit && invoiceNextAction(invoice)"
+            :invoice="invoice"
+            :compact="!isDesktop"
+            @pay="isPaymentModalOpen = true"
+            @updated="fetchInvoice"
+          />
         </template>
-      </div>
+      </NavbarActions>
     </Teleport>
 
     <form @submit.prevent="saveInvoice" class="space-y-6">
@@ -139,7 +78,9 @@
         <div class="px-6 py-4 border-b border-divider">
           <h3 class="text-lg font-bold text-on-surface">Invoice Lines</h3>
         </div>
-        <div class="overflow-x-auto">
+        <!-- The lines table is wider than a phone; it scrolls on its own so the
+             card's rounded corners do not clip the last column. -->
+        <div class="table-scroll">
           <table class="standard-table">
             <thead>
               <tr>
@@ -317,8 +258,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted } from "vue";
-import { useRoute, useRouter, RouterLink } from "vue-router";
+import { ref, reactive, computed, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import invoiceService from "../../services/invoiceService";
 import itemService from "../../services/itemService";
 import customerService from "../../services/customerService";
@@ -328,11 +269,17 @@ import PaymentModal from "../../components/PaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { invoiceNextAction } from "../../utils/invoiceWorkflow";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
 
 const route = useRoute();
 const router = useRouter();
+
+// Matches the `lg` breakpoint, where the navbar has room for labelled actions
+// again and the lifecycle button can show its text.
+const isDesktop = useMediaQuery("(min-width: 1024px)");
 
 const isEdit = computed(() => !!route.params.id);
 const isSubmitting = ref(false);
@@ -341,7 +288,6 @@ const revenueAccounts = ref([]);
 const availableTaxes = ref([]);
 const availableItems = ref([]);
 const isPaymentModalOpen = ref(false);
-const showMoreMenu = ref(false);
 
 const invoice = reactive({
   customer_id: "",
@@ -541,6 +487,10 @@ const confirmDelete = async () => {
 };
 
 const saveInvoice = async () => {
+  // The navbar action is disabled while saving; the form's own submit button is
+  // not, so guard against a double submit either way.
+  if (isSubmitting.value) return;
+
   // 10.1.4 Frontend form validation
   if (invoice.due_date < invoice.issue_date) {
     alert("Due date cannot be before issue date.");
@@ -576,16 +526,57 @@ const saveInvoice = async () => {
   }
 };
 
-const toggleMoreMenu = () => {
-  showMoreMenu.value = !showMoreMenu.value;
-};
+// The save button is the one action that stays inline on phones; print, cancel
+// and delete collapse into the bar's overflow menu there.
+const navActions = computed(() => {
+  const actions = [
+    {
+      key: "save",
+      label: isEdit.value ? "Update Invoice" : "Create Invoice",
+      icon: "save",
+      iconOnly: true,
+      primary: true,
+      disabled: isSubmitting.value,
+      onClick: saveInvoice,
+    },
+  ];
 
-const closeMoreMenu = () => {
-  showMoreMenu.value = false;
-};
+  if (!isEdit.value) return actions;
+
+  actions.push({
+    key: "print",
+    label: "Print",
+    icon: "print",
+    iconOnly: true,
+    to: `/invoices/${invoice.id}/print`,
+  });
+
+  // Cancelling and deleting are terminal, so they are only offered while the
+  // invoice can still be taken out of the flow.
+  if (invoice.status !== "cancelled" && invoice.status !== "paid") {
+    actions.push({
+      key: "cancel",
+      label: "Cancel Invoice",
+      icon: "cancel",
+      tone: "error",
+      onClick: cancelInvoice,
+    });
+  }
+
+  if (invoice.status === "draft") {
+    actions.push({
+      key: "delete",
+      label: "Delete Invoice",
+      icon: "delete",
+      tone: "error",
+      onClick: confirmDelete,
+    });
+  }
+
+  return actions;
+});
 
 onMounted(async () => {
-  window.addEventListener("click", closeMoreMenu);
   await Promise.all([
     fetchCustomers(),
     fetchAccounts(),
@@ -598,9 +589,5 @@ onMounted(async () => {
   } else if (revenueAccounts.value.length > 0) {
     invoice.lines[0].account_id = revenueAccounts.value[0].id;
   }
-});
-
-onUnmounted(() => {
-  window.removeEventListener("click", closeMoreMenu);
 });
 </script>

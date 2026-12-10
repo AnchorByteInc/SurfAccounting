@@ -1,9 +1,21 @@
 <template>
-  <div v-if="isOpen" class="modal-backdrop" @click="close">
-    <div class="modal-container" @click.stop>
-      <form @submit.prevent="submitPayment">
-        <div>
-          <h2 class="mb-6" id="modal-title">
+  <!--
+    Below 575px the dialog goes effectively full-screen (Design standards §7).
+    The shared `.modal-backdrop` / `.modal-container` rules supply the default
+    look; the phone overrides are plain utilities on top of them.
+  -->
+  <div v-if="isOpen" class="modal-backdrop max-[574px]:p-0" @click="close">
+    <div
+      class="modal-container max-[574px]:h-full max-[574px]:max-h-none max-[574px]:rounded-none"
+      @click.stop
+    >
+      <form
+        class="flex max-h-[calc(90dvh-3rem)] flex-col max-[574px]:h-full max-[574px]:max-h-none"
+        @submit.prevent="submitPayment"
+      >
+        <!-- Only the fields scroll, so the action buttons stay reachable. -->
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <h2 class="mb-6">
             Record Payment for Invoice {{ invoice?.invoice_number }}
           </h2>
           <div class="space-y-4">
@@ -50,7 +62,9 @@
             </div>
           </div>
         </div>
-        <div class="mt-8 flex flex-col sm:flex-row-reverse gap-4">
+        <div
+          class="mt-6 flex shrink-0 flex-col gap-4 border-t border-divider pt-6 sm:flex-row-reverse"
+        >
           <button
             type="submit"
             :disabled="isSubmitting"

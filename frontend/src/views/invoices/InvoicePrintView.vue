@@ -1,27 +1,31 @@
 <template>
   <div
     v-if="invoice"
-    class="p-10 max-w-4xl mx-auto bg-white"
+    class="p-4 sm:p-10 max-w-4xl mx-auto bg-white"
     id="printable-area"
   >
-    <div class="flex justify-between items-start border-b pb-8 mb-8">
-      <div class="flex items-start gap-6">
+    <div
+      class="flex flex-col gap-6 sm:flex-row sm:gap-0 sm:justify-between sm:items-start border-b pb-8 mb-8"
+    >
+      <div class="flex flex-wrap items-start gap-4 sm:gap-6">
         <div class="flex-shrink-0">
           <img
             v-if="settings?.invoice_logo_url"
             :src="getFullImageUrl(settings.invoice_logo_url)"
             :alt="settings.business_name"
-            class="max-h-24 max-w-[200px] object-contain"
+            class="max-h-24 max-w-[160px] sm:max-w-[200px] object-contain"
           />
           <img
             v-else
             :src="defaultLogo"
             alt="Surf Accounting"
-            class="max-h-24 max-w-[200px] object-contain"
+            class="max-h-24 max-w-[160px] sm:max-w-[200px] object-contain"
           />
         </div>
         <div>
-          <h1 class="text-4xl font-bold text-gray-800 uppercase tracking-wide">
+          <h1
+            class="text-3xl sm:text-4xl font-bold text-gray-800 uppercase tracking-wide"
+          >
             Invoice
           </h1>
           <p class="mt-2 text-gray-600 font-medium">
@@ -29,7 +33,7 @@
           </p>
         </div>
       </div>
-      <div class="text-right">
+      <div class="sm:text-right">
         <h2 class="text-xl font-bold text-gray-800">
           {{ settings?.business_name || "Your Business Name" }}
         </h2>
@@ -46,7 +50,7 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-2 gap-8 mb-12">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 mb-12">
       <div>
         <h3 class="text-sm font-bold text-gray-500 uppercase mb-2">Bill To:</h3>
         <p class="text-lg font-bold text-gray-800">
@@ -56,20 +60,20 @@
         <p class="text-gray-600">{{ invoice.customer?.phone }}</p>
         <p class="text-gray-600">{{ invoice.customer?.billing_address }}</p>
       </div>
-      <div class="text-right">
-        <div class="flex justify-end space-x-4">
+      <div class="sm:text-right">
+        <div class="flex gap-4 sm:justify-end">
           <span class="text-gray-500 font-bold uppercase text-xs"
             >Invoice Date:</span
           >
           <span class="text-gray-800">{{ invoice.issue_date }}</span>
         </div>
-        <div class="flex justify-end space-x-4 mt-1">
+        <div class="flex gap-4 sm:justify-end mt-1">
           <span class="text-gray-500 font-bold uppercase text-xs"
             >Due Date:</span
           >
           <span class="text-gray-800">{{ invoice.due_date }}</span>
         </div>
-        <div class="flex justify-end space-x-4 mt-1">
+        <div class="flex gap-4 sm:justify-end mt-1">
           <span class="text-gray-500 font-bold uppercase text-xs">Status:</span>
           <span class="text-gray-800 font-bold">{{
             invoice.status.toUpperCase()
@@ -78,6 +82,8 @@
       </div>
     </div>
 
+    <!-- The column widths shrink on a phone so the description keeps room; the
+         printed page is wide enough for the `sm` sizes. -->
     <table class="w-full mb-12">
       <thead>
         <tr class="border-b-2 border-gray-300">
@@ -85,17 +91,17 @@
             Description
           </th>
           <th
-            class="py-3 text-right font-bold text-gray-700 uppercase text-sm w-24"
+            class="py-3 text-right font-bold text-gray-700 uppercase text-sm w-14 sm:w-24"
           >
             Qty
           </th>
           <th
-            class="py-3 text-right font-bold text-gray-700 uppercase text-sm w-32"
+            class="py-3 text-right font-bold text-gray-700 uppercase text-sm w-16 sm:w-32"
           >
             Price
           </th>
           <th
-            class="py-3 text-right font-bold text-gray-700 uppercase text-sm w-32"
+            class="py-3 text-right font-bold text-gray-700 uppercase text-sm w-16 sm:w-32"
           >
             Total
           </th>
@@ -188,7 +194,7 @@
     </div>
 
     <!-- Print Button (hidden when printing) -->
-    <div class="mt-12 no-print flex justify-center gap-4">
+    <div class="mt-12 no-print flex flex-wrap justify-center gap-4">
       <button @click="printInvoice" class="btn-primary">
         <span class="material-icons">print</span>
         Print / Save as PDF

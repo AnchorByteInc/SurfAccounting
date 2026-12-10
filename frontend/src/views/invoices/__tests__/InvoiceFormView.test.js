@@ -350,7 +350,7 @@ describe("InvoiceFormView.vue", () => {
 
     const approveButton = Array.from(
       document.querySelectorAll("#navbar-actions button"),
-    ).find((button) => button.textContent.includes("Approve"));
+    ).find((button) => button.getAttribute("title") === "Approve Invoice");
     expect(approveButton).toBeTruthy();
     approveButton.click();
     await flushPromises();

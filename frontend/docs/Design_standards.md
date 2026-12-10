@@ -76,9 +76,11 @@ The colors are derived from a custom implementation of Material Design 3 palette
 ### 3.3 Navigation Patterns
 
 - **Sidenav**: Sidebar navigation with `100px` radius on the active state (flush to the left).
+- **Sidenav Profile**: The signed-in user and the sign-out action live at the bottom of the sidenav (`SidenavProfile.vue`), never in the topnav. The sidenav is a full-height column: the links scroll, the profile block stays against the bottom of the browser window whether or not the links overflow.
 - **Topnav**: Floating "Pill-nav" elements for view-specific actions.
+- **Navbar Actions**: Views declare their actions as data and render `NavbarActions.vue` into the topnav. On desktop every action is shown inline with its label; below the sidenav breakpoint only the primary action stays inline (as an icon) and the rest collapse into a triple-dot menu, so the bar never runs off the side of a phone. The `#leading` slot carries custom inline content (e.g. the invoice lifecycle button).
 - **Back Button**: A circular arrow button located in the top left, often within a "Pill-nav" container.
-- **Offcanvas Drawer**: On mobile, navigation and categories move to a slide-out drawer triggered by a "menu" icon.
+- **Offcanvas Drawer**: On mobile, navigation and categories move to a slide-out drawer triggered by a "menu" icon. The drawer mirrors the sidenav: scrolling links, profile pinned to the bottom, page scroll locked while it is open.
 
 ---
 
@@ -107,6 +109,8 @@ The colors are derived from a custom implementation of Material Design 3 palette
 - **Borders**: Subtle `#CFEBFD` border between rows.
 - **Hover State**: Light teal background tint (`rgba(26, 95, 122, 0.08)`).
 - **Background**: Atmospheric gradient (`linear-gradient(180deg, #E0F4FF 0%, #FFFFFF 100%)`).
+- **Scrolling**: A table never gets clipped. Tables sit in a card whose corners are rounded, so the table goes inside a horizontal scroll region (`.table-scroll`, provided by `TableCard.vue`) — swiping reveals the columns that do not fit, including the row action buttons, instead of hiding them.
+- **Pagination**: `TablePagination.vue` renders the footer. Phones get previous/next buttons; wider screens get the page summary and page numbers, shortened with an ellipsis for long result sets.
 
 ### 4.4 Modals / Dialogs
 
@@ -155,9 +159,9 @@ The colors are derived from a custom implementation of Material Design 3 palette
 ## 7. Responsive Guidelines
 
 - **Desktop (> 991px)**: Full Sidenav and Topnav.
-- **Tablet/Mobile (< 991px)**: Sidenav becomes an Offcanvas drawer (Drawer width `85%`, max `300px`).
-- **Small Screens (< 768px)**: Padding reduced from `15px` to `8px` in `container-fluid`.
-- **Modals**: Full-screen on very small devices (`< 575px`).
+- **Tablet/Mobile (< 991px)**: Sidenav becomes an Offcanvas drawer (Drawer width `85%`, max `300px`). Navbar actions collapse to the primary action plus a triple-dot menu.
+- **Small Screens (< 768px)**: Padding reduced from `15px` to `8px` in `container-fluid`. Multi-column form grids stack to a single column, and form controls use a `16px` font so iOS Safari does not zoom in on focus.
+- **Modals**: Full-screen on very small devices (`< 575px`). The dialog body scrolls while the action buttons stay reachable, and its height is capped in `dvh` so the browser chrome and the on-screen keyboard cannot push the buttons off-screen.
 
 ---
 

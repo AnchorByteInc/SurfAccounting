@@ -1,40 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <button
-          @click="router.push('/settings/accounts/new')"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Add Account"
-        >
-          <span class="material-icons text-[20px]">add</span>
-          <span class="text-sm font-medium">Add Account</span>
-        </button>
-        <div class="relative">
-          <button
-            @click.stop="toggleMoreMenu"
-            class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8 text-primary"
-            title="More Options"
-          >
-            <span class="material-icons">more_vert</span>
-          </button>
-          <div
-            v-if="showMoreMenu"
-            class="absolute right-0 mt-1 w-48 bg-white rounded-[14px] shadow-lg border border-gray-100 py-1 z-50"
-          >
-            <button
-              @click="
-                showImportModal = true;
-                showMoreMenu = false;
-              "
-              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-primary/5 flex items-center gap-2"
-            >
-              <span class="material-icons text-[18px]">upload_file</span>
-              Bulk Import
-            </button>
-          </div>
-        </div>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <BulkImportModal
@@ -54,7 +21,7 @@
     />
 
     <!-- Hierarchy View -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -81,29 +48,37 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableCard>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
-import { useRouter } from "vue-router";
+import { ref, computed, onMounted } from "vue";
 import accountService from "../../services/accountService";
 import AccountRow from "./AccountRow.vue";
 import BulkImportModal from "../../components/BulkImportModal.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
 
-const router = useRouter();
+const navActions = [
+  {
+    key: "add-account",
+    label: "Add Account",
+    icon: "add",
+    to: "/settings/accounts/new",
+  },
+  {
+    key: "bulk-import",
+    label: "Bulk Import",
+    icon: "upload_file",
+    onClick: () => {
+      showImportModal.value = true;
+    },
+  },
+];
+
 const accounts = ref([]);
 const showImportModal = ref(false);
-const showMoreMenu = ref(false);
-
-const toggleMoreMenu = () => {
-  showMoreMenu.value = !showMoreMenu.value;
-};
-
-const closeMoreMenu = () => {
-  showMoreMenu.value = false;
-};
 
 const fetchAccounts = async () => {
   try {
@@ -146,10 +121,5 @@ const rootAccounts = computed(() => {
 
 onMounted(() => {
   fetchAccounts();
-  window.addEventListener("click", closeMoreMenu);
-});
-
-onUnmounted(() => {
-  window.removeEventListener("click", closeMoreMenu);
 });
 </script>

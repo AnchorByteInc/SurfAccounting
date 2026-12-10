@@ -1,16 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <button
-          @click="router.push('/bills/new')"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="New Bill"
-        >
-          <span class="material-icons text-[20px]">add</span>
-          <span class="text-sm font-medium">New Bill</span>
-        </button>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- Filters -->
@@ -60,7 +51,7 @@
     </div>
 
     <!-- Table -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -123,57 +114,14 @@
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div
-        v-if="totalPages > 1"
-        class="px-6 py-4 flex items-center justify-between border-t border-divider"
-      >
-        <div class="flex-1 flex justify-between sm:hidden">
-          <button
-            @click="changePage(currentPage - 1)"
-            :disabled="currentPage === 1"
-            class="btn-secondary py-1 px-4"
-          >
-            Previous
-          </button>
-          <button
-            @click="changePage(currentPage + 1)"
-            :disabled="currentPage === totalPages"
-            class="btn-secondary py-1 px-4"
-          >
-            Next
-          </button>
-        </div>
-        <div
-          class="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between"
-        >
-          <div>
-            <p class="text-sm text-muted">
-              Showing page
-              <span class="font-bold text-on-surface">{{ currentPage }}</span>
-              of <span class="font-bold text-on-surface">{{ totalPages }}</span>
-            </p>
-          </div>
-          <div>
-            <nav class="flex gap-2" aria-label="Pagination">
-              <button
-                v-for="p in totalPages"
-                :key="p"
-                @click="changePage(p)"
-                class="w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold transition-colors"
-                :class="
-                  p === currentPage
-                    ? 'bg-primary text-white'
-                    : 'text-muted hover:bg-primary/8'
-                "
-              >
-                {{ p }}
-              </button>
-            </nav>
-          </div>
-        </div>
-      </div>
-    </div>
+      <template #footer>
+        <TablePagination
+          :current-page="currentPage"
+          :total-pages="totalPages"
+          @change="changePage"
+        />
+      </template>
+    </TableCard>
     <VendorPaymentModal
       :is-open="isPaymentModalOpen"
       :bill="selectedBill"
@@ -192,6 +140,9 @@ import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import { billStatusClasses } from "../../utils/statusStyles";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
+import TablePagination from "../../components/TablePagination.vue";
 import {
   ACTIVE_STATUS_FILTER,
   billStatuses,
@@ -213,6 +164,15 @@ const filters = reactive({
 });
 
 const router = useRouter();
+
+const navActions = [
+  {
+    key: "new-bill",
+    label: "New Bill",
+    icon: "add",
+    to: "/bills/new",
+  },
+];
 
 const isPaymentModalOpen = ref(false);
 const selectedBill = ref(null);

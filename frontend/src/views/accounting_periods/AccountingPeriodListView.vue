@@ -34,7 +34,7 @@
     </div>
 
     <!-- List of Periods -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -94,7 +94,7 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableCard>
   </div>
 </template>
 
@@ -102,6 +102,7 @@
 import { ref, onMounted } from "vue";
 import { accountingPeriodService } from "../../services/accountingPeriodService";
 import DateInput from "../../components/DateInput.vue";
+import TableCard from "../../components/TableCard.vue";
 
 const periods = ref([]);
 const loading = ref(false);

@@ -70,7 +70,7 @@ const handleResetPassword = async () => {
   >
     <!-- Branding Section -->
     <div
-      class="md:w-1/3 lg:w-2/5 bg-[var(--bg-deep-wave)] flex flex-col items-center justify-center p-8 text-primary relative overflow-hidden"
+      class="md:w-1/3 lg:w-2/5 bg-[var(--bg-deep-wave)] flex flex-col items-center justify-center p-6 md:p-8 text-primary relative overflow-hidden"
     >
       <!-- Decorative background elements -->
       <div
@@ -84,10 +84,10 @@ const handleResetPassword = async () => {
         <img
           :src="logo"
           alt="Surf Accounting Logo"
-          class="h-24 w-24 md:h-32 md:w-32 mb-8"
+          class="h-16 w-16 md:h-32 md:w-32 mb-4 md:mb-8"
         />
         <h1
-          class="text-4xl md:text-5xl lg:text-6xl font-black tracking-tight mb-2 drop-shadow-md"
+          class="text-3xl md:text-5xl lg:text-6xl font-black tracking-tight mb-2 drop-shadow-md"
         >
           Surf Accounting
         </h1>

@@ -1,15 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center no-print">
-        <button
-          @click="exportPDF"
-          class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8"
-          title="Export PDF"
-        >
-          <span class="material-icons">download</span>
-        </button>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- Filters -->
@@ -176,6 +168,7 @@
 import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
 import DateInput from "../../components/DateInput.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -215,6 +208,16 @@ const exportPDF = () => {
     `Cash-Flow-${filters.startDate}-to-${filters.endDate}.pdf`,
   );
 };
+
+const navActions = [
+  {
+    key: "export-pdf",
+    label: "Export PDF",
+    icon: "download",
+    iconOnly: true,
+    onClick: exportPDF,
+  },
+];
 
 onMounted(() => {
   fetchReport();

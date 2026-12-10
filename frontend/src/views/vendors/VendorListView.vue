@@ -1,40 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <button
-          @click="router.push('/vendors/new')"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Add Vendor"
-        >
-          <span class="material-icons text-[20px]">add</span>
-          <span class="text-sm font-medium">Add Vendor</span>
-        </button>
-        <div class="relative">
-          <button
-            @click.stop="toggleMoreMenu"
-            class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8 text-primary"
-            title="More Options"
-          >
-            <span class="material-icons">more_vert</span>
-          </button>
-          <div
-            v-if="showMoreMenu"
-            class="absolute right-0 mt-1 w-48 bg-white rounded-[14px] shadow-lg border border-gray-100 py-1 z-50"
-          >
-            <button
-              @click="
-                showImportModal = true;
-                showMoreMenu = false;
-              "
-              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-primary/5 flex items-center gap-2"
-            >
-              <span class="material-icons text-[18px]">upload_file</span>
-              Bulk Import
-            </button>
-          </div>
-        </div>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <BulkImportModal
@@ -53,8 +20,8 @@
     />
 
     <!-- Filters -->
-    <div class="card flex gap-6">
-      <div class="flex-1 max-w-sm">
+    <div class="card grid grid-cols-1 sm:grid-cols-2 gap-6">
+      <div class="mb-0">
         <label class="form-label">Search by Name</label>
         <input
           v-model="filters.name"
@@ -64,7 +31,7 @@
           class="form-input"
         />
       </div>
-      <div class="flex-1 max-w-sm">
+      <div class="mb-0">
         <label class="form-label">Search by Email</label>
         <input
           v-model="filters.email"
@@ -77,7 +44,7 @@
     </div>
 
     <!-- Table -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -131,65 +98,25 @@
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div
-        v-if="totalPages > 1"
-        class="px-6 py-4 flex items-center justify-between border-t border-divider"
-      >
-        <div class="flex-1 flex justify-between sm:hidden">
-          <button
-            @click="changePage(currentPage - 1)"
-            :disabled="currentPage === 1"
-            class="btn-secondary py-1 px-4"
-          >
-            Previous
-          </button>
-          <button
-            @click="changePage(currentPage + 1)"
-            :disabled="currentPage === totalPages"
-            class="btn-secondary py-1 px-4"
-          >
-            Next
-          </button>
-        </div>
-        <div
-          class="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between"
-        >
-          <div>
-            <p class="text-sm text-muted">
-              Showing page
-              <span class="font-bold text-on-surface">{{ currentPage }}</span>
-              of <span class="font-bold text-on-surface">{{ totalPages }}</span>
-            </p>
-          </div>
-          <div>
-            <nav class="flex gap-2" aria-label="Pagination">
-              <button
-                v-for="p in totalPages"
-                :key="p"
-                @click="changePage(p)"
-                class="w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold transition-colors"
-                :class="
-                  p === currentPage
-                    ? 'bg-primary text-white'
-                    : 'text-muted hover:bg-primary/8'
-                "
-              >
-                {{ p }}
-              </button>
-            </nav>
-          </div>
-        </div>
-      </div>
-    </div>
+      <template #footer>
+        <TablePagination
+          :current-page="currentPage"
+          :total-pages="totalPages"
+          @change="changePage"
+        />
+      </template>
+    </TableCard>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from "vue";
+import { ref, reactive, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import vendorService from "../../services/vendorService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
+import TablePagination from "../../components/TablePagination.vue";
 
 const router = useRouter();
 
@@ -197,15 +124,24 @@ const vendors = ref([]);
 const currentPage = ref(1);
 const totalPages = ref(1);
 const showImportModal = ref(false);
-const showMoreMenu = ref(false);
 
-const toggleMoreMenu = () => {
-  showMoreMenu.value = !showMoreMenu.value;
-};
+const navActions = [
+  {
+    key: "add-vendor",
+    label: "Add Vendor",
+    icon: "add",
+    to: "/vendors/new",
+  },
+  {
+    key: "bulk-import",
+    label: "Bulk Import",
+    icon: "upload_file",
+    onClick: () => {
+      showImportModal.value = true;
+    },
+  },
+];
 
-const closeMoreMenu = () => {
-  showMoreMenu.value = false;
-};
 const filters = reactive({
   name: "",
   email: "",
@@ -260,10 +196,5 @@ const confirmDelete = async (vendor) => {
 
 onMounted(() => {
   fetchVendors();
-  window.addEventListener("click", closeMoreMenu);
-});
-
-onUnmounted(() => {
-  window.removeEventListener("click", closeMoreMenu);
 });
 </script>

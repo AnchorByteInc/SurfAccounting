@@ -1,20 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center">
-        <button
-          @click="router.push('/settings/taxes/new')"
-          class="h-[40px] px-4 flex items-center justify-center rounded-full hover:bg-primary/8 gap-2 text-primary"
-          title="Add Tax"
-        >
-          <span class="material-icons text-[20px]">add</span>
-          <span class="text-sm font-medium">Add Tax</span>
-        </button>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- Table -->
-    <div class="card p-0 overflow-hidden">
+    <TableCard>
       <table class="standard-table">
         <thead>
           <tr>
@@ -73,37 +64,14 @@
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div
-        v-if="totalPages > 1"
-        class="px-6 py-4 flex items-center justify-between border-t border-divider"
-      >
-        <div>
-          <p class="text-sm text-muted">
-            Showing page
-            <span class="font-bold text-on-surface">{{ currentPage }}</span> of
-            <span class="font-bold text-on-surface">{{ totalPages }}</span>
-          </p>
-        </div>
-        <div>
-          <nav class="flex gap-2" aria-label="Pagination">
-            <button
-              v-for="p in totalPages"
-              :key="p"
-              @click="changePage(p)"
-              class="w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold transition-colors"
-              :class="
-                p === currentPage
-                  ? 'bg-primary text-white'
-                  : 'text-muted hover:bg-primary/8'
-              "
-            >
-              {{ p }}
-            </button>
-          </nav>
-        </div>
-      </div>
-    </div>
+      <template #footer>
+        <TablePagination
+          :current-page="currentPage"
+          :total-pages="totalPages"
+          @change="changePage"
+        />
+      </template>
+    </TableCard>
   </div>
 </template>
 
@@ -111,8 +79,21 @@
 import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import taxService from "../../services/taxService";
+import NavbarActions from "../../components/NavbarActions.vue";
+import TableCard from "../../components/TableCard.vue";
+import TablePagination from "../../components/TablePagination.vue";
 
 const router = useRouter();
+
+const navActions = [
+  {
+    key: "add-tax",
+    label: "Add Tax",
+    icon: "add",
+    to: "/settings/taxes/new",
+  },
+];
+
 const taxes = ref([]);
 const currentPage = ref(1);
 const totalPages = ref(1);

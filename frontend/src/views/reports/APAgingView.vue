@@ -1,15 +1,7 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <div class="pill-nav flex items-center no-print">
-        <button
-          @click="exportPDF"
-          class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8"
-          title="Export PDF"
-        >
-          <span class="material-icons">download</span>
-        </button>
-      </div>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- Report Content -->
@@ -27,7 +19,7 @@
         ></div>
       </div>
 
-      <div v-else-if="reportData" class="overflow-x-auto">
+      <div v-else-if="reportData" class="table-scroll">
         <table class="standard-table">
           <thead>
             <tr class="uppercase text-[10px] tracking-widest">
@@ -99,6 +91,7 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
+import NavbarActions from "../../components/NavbarActions.vue";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -126,6 +119,16 @@ const formatCurrency = (value) => {
 const exportPDF = () => {
   reportService.exportToPDF("report-content", `AP-Aging-${today}.pdf`);
 };
+
+const navActions = [
+  {
+    key: "export-pdf",
+    label: "Export PDF",
+    icon: "download",
+    iconOnly: true,
+    onClick: exportPDF,
+  },
+];
 
 onMounted(() => {
   fetchReport();
