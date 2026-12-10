@@ -6,7 +6,6 @@ from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
 from backend.models.logo import Logo
-from backend.models.settings import Settings
 from backend.settings import MAX_LOGO_BYTES
 
 UPLOAD_URL = '/api/settings/upload-logo'
