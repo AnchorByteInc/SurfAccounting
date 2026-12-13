@@ -6,6 +6,10 @@ from sqlalchemy import event
 from ..extensions import db
 from .base import BaseModel
 
+#: Session-info key under which `before_flush` stashes the invoices it is about
+#: to insert, so their ledger entry can be written once they have an id.
+NEW_INVOICES_INFO_KEY = 'invoices_pending_gl_sync'
+
 
 class Invoice(db.Model, BaseModel):
     __tablename__ = 'invoices'
@@ -175,6 +179,12 @@ class InvoiceLine(db.Model, BaseModel):
 # 3.2.3 Auto-update invoice totals on line changes
 @event.listens_for(db.session, 'before_flush')
 def before_flush(session, flush_context, instances):
+    # Invoices inserted by this flush still have no primary key, which their
+    # journal entry needs as `source_id`; `after_flush_postexec` finishes the job.
+    session.info.setdefault(NEW_INVOICES_INFO_KEY, set()).update(
+        obj for obj in session.new if isinstance(obj, Invoice)
+    )
+
     invoices_to_update = set()
     customers_to_update = set()
 
@@ -286,8 +296,9 @@ def before_flush(session, flush_context, instances):
             if customer:
                 customers_to_update.add(customer)
             
-            # Sync GL transactions if not draft and NOT a new invoice
-            # New invoices are handled in after_insert to ensure they have an ID
+            # Sync GL transactions for invoices that already have an id.
+            # New invoices are posted in `after_flush_postexec`, once the flush
+            # has given them one.
             if invoice.id:
                 with session.no_autoflush:
                     from ..services.invoice_service import sync_invoice_journal
@@ -312,8 +323,30 @@ def before_flush(session, flush_context, instances):
                 total_balance = sum(inv.balance for inv in invoices if inv.status != 'cancelled' and inv not in session.deleted)
                 customer.balance = total_balance
 
-@event.listens_for(Invoice, 'after_insert')
-def after_invoice_insert(mapper, connection, target):
-    """Ensure GL transaction is created for new non-draft invoices"""
+@event.listens_for(db.session, 'after_flush_postexec')
+def after_flush_postexec(session, flush_context):
+    """Create the ledger entry for the invoices the flush just inserted.
+
+    A journal entry references its invoice through `source_id`, so it can only be
+    built once the invoice has an id. `after_flush_postexec` is the point where
+    the flush is complete and the session may still be changed: the entries added
+    here are written by the next flush, and `Session.commit()` repeats the flush
+    until the session is clean, so they land in the same transaction.
+
+    This deliberately does not use the `after_insert` mapper event, which fires
+    while the flush is still executing statements — a stage where adding objects
+    to the session is unsupported and SQLAlchemy warns that the results may be
+    inconsistent.
+    """
+    new_invoices = session.info.pop(NEW_INVOICES_INFO_KEY, None)
+    if not new_invoices:
+        return
+
     from ..services.invoice_service import sync_invoice_journal
-    sync_invoice_journal(target)
+
+    for invoice in new_invoices:
+        # A rolled-back insert leaves the instance transient (and id-less), and an
+        # invoice dropped in the same flush must not be posted to the ledger.
+        if invoice.id is None or invoice in session.deleted:
+            continue
+        sync_invoice_journal(invoice)
