@@ -8,6 +8,7 @@ from backend.config import Config
 from backend.extensions import db
 from backend.models.account import Account
 from backend.models.bill import Bill, BillLine
+from backend.models.item import Item
 from backend.models.journal import JournalEntry
 from backend.models.vendor import Vendor
 from backend.services.bill_service import post_bill
@@ -164,3 +165,24 @@ def test_post_bill(app):
         # Check vendor balance
         db.session.refresh(vendor)
         assert vendor.balance == Decimal('1000.00')
+
+
+def test_bill_line_is_filled_from_its_item(app):
+    """A line left blank takes its description, cost and expense account from the item."""
+    with app.app_context():
+        vendor = Vendor.query.first()
+        expense_account = Account.query.filter_by(code="5300").first()
+
+        item = Item(name="Rent", description="Monthly rent", price=Decimal('750.00'),
+                    expense_account_id=expense_account.id)
+        bill = Bill(vendor_id=vendor.id, bill_number="BILL-PREFILL",
+                    issue_date=date.today(), due_date=date.today(), status='draft')
+        line = BillLine(bill=bill, item=item, quantity=Decimal('1.00'),
+                        account_id=expense_account.id)
+        db.session.add_all([item, bill, line])
+        db.session.flush()
+
+        assert line.description == "Monthly rent"
+        assert line.unit_cost == Decimal('750.00')
+        assert line.line_total == Decimal('750.00')
+        assert bill.total == Decimal('750.00')

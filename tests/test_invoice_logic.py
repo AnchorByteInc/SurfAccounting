@@ -294,3 +294,35 @@ def test_send_invoice_rejects_an_invoice_that_was_already_sent(app):
 
         with pytest.raises(ValueError, match="Only an approved invoice can be sent"):
             send_invoice(invoice.id)
+
+
+def test_invoice_numbers_are_generated_sequentially(app):
+    """An invoice saved without a number continues the INV-nnnn series."""
+    with app.app_context():
+        customer = Customer.query.first()
+
+        def new_invoice(**kwargs):
+            return Invoice(customer_id=customer.id, issue_date=date.today(),
+                           due_date=date.today(), **kwargs)
+
+        first = new_invoice()
+        db.session.add(first)
+        db.session.commit()
+        assert first.invoice_number == "INV-0001"
+
+        # Invoices numbered in the same flush must not collide.
+        batch = [new_invoice() for _ in range(2)]
+        db.session.add_all(batch)
+        db.session.commit()
+        assert [invoice.invoice_number for invoice in batch] == ["INV-0002", "INV-0003"]
+
+        # A caller-supplied number is kept and becomes the new high-water mark.
+        explicit = new_invoice(invoice_number="INV-0042")
+        db.session.add(explicit)
+        db.session.commit()
+        assert explicit.invoice_number == "INV-0042"
+
+        following = new_invoice()
+        db.session.add(following)
+        db.session.commit()
+        assert following.invoice_number == "INV-0043"
