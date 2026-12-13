@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -8,6 +9,7 @@ from backend.extensions import db
 from backend.models.account import Account
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice, InvoiceLine
+from backend.models.journal import JournalEntry
 from backend.models.settings import Settings
 
 
@@ -185,3 +187,71 @@ def test_create_invoice_line_invalid_account(client, auth_headers, setup_data):
     response = client.post('/api/invoice_lines', json=data, headers=auth_headers)
     assert response.status_code == 400
     # Integrity error or validation error should occur
+
+
+@pytest.fixture
+def posted_invoice(app):
+    """An approved invoice, i.e. one that already owns a ledger entry."""
+    with app.app_context():
+        customer = Customer(name="Posted Customer", email="posted@example.com")
+        revenue = Account(name="Sales", code="4000", type="Revenue")
+        receivable = Account(name="Accounts Receivable", code="1200", type="Asset",
+                             subtype="Accounts Receivable")
+        db.session.add_all([customer, revenue, receivable])
+        db.session.commit()
+
+        invoice = Invoice(customer_id=customer.id, invoice_number="INV-900",
+                          issue_date=date(2023, 1, 1), due_date=date(2023, 1, 31),
+                          status="approved")
+        invoice.lines = [
+            InvoiceLine(quantity=1, unit_price=80, account_id=revenue.id,
+                        description="kept"),
+            InvoiceLine(quantity=2, unit_price=10, account_id=revenue.id,
+                        description="dropped"),
+        ]
+        db.session.add(invoice)
+        db.session.commit()
+
+        return {
+            "invoice_id": invoice.id,
+            "line_id": invoice.lines[1].id,
+            "revenue_id": revenue.id,
+        }
+
+
+def assert_ledger_balanced(invoice_id, expected_debits):
+    """The invoice's ledger entry must stay balanced and follow its lines."""
+    entry = JournalEntry.query.filter_by(source_module="INV", source_id=invoice_id).one()
+    debits = sum(line.debit for line in entry.lines)
+    credits = sum(line.credit for line in entry.lines)
+    assert debits == credits, f"journal entry is not balanced: {debits} != {credits}"
+    assert debits == Decimal(expected_debits)
+
+
+def test_add_line_to_posted_invoice_keeps_ledger_balanced(client, auth_headers,
+                                                          posted_invoice, app):
+    """A line added after approval has to reach the ledger, not just the total."""
+    response = client.post('/api/invoice_lines', json={
+        "invoice_id": posted_invoice["invoice_id"],
+        "account_id": posted_invoice["revenue_id"],
+        "description": "added after approval",
+        "quantity": 1,
+        "unit_price": 40.0
+    }, headers=auth_headers)
+    assert response.status_code == 201
+
+    with app.app_context():
+        # The 80 and 2 x 10 lines already posted, plus the new 40.
+        assert_ledger_balanced(posted_invoice["invoice_id"], '140.00')
+
+
+def test_delete_line_from_posted_invoice_keeps_ledger_balanced(client, auth_headers,
+                                                               posted_invoice, app):
+    """A deleted line must stop being credited, or the entry no longer balances."""
+    response = client.delete(f'/api/invoice_lines/{posted_invoice["line_id"]}',
+                             headers=auth_headers)
+    assert response.status_code == 200
+
+    with app.app_context():
+        # Only the 80 line is left.
+        assert_ledger_balanced(posted_invoice["invoice_id"], '80.00')

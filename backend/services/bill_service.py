@@ -28,10 +28,10 @@ def post_bill(bill_id):
     # 10.1.1 Validation edge cases
     validate_date_order(bill.issue_date, bill.due_date)
     
-    if not bill.lines:
+    if not bill.all_lines():
         raise ValueError("Cannot post a bill with no lines.")
         
-    for line in bill.lines:
+    for line in bill.all_lines():
         validate_positive_amount(line.quantity, f"Line '{line.description}' quantity")
         validate_non_negative_amount(line.unit_cost, f"Line '{line.description}' unit cost")
 
@@ -66,7 +66,7 @@ def sync_bill_gl(bill_id):
 
     with db.session.no_autoflush:
         # Only sync for approved/paid/overdue status
-        if bill.status not in ['approved', 'paid', 'overdue'] or not bill.lines:
+        if bill.status not in ['approved', 'paid', 'overdue'] or not bill.all_lines():
             existing_je = JournalEntry.query.filter_by(source_module="BILL", source_id=bill.id).first()
             if existing_je:
                 db.session.delete(existing_je)
@@ -121,8 +121,10 @@ def sync_bill_gl(bill_id):
         )
         journal_entry.lines.append(ap_line)
         
-        # Debit Expense (or asset) for each line
-        for line in bill.lines:
+        # Debit Expense (or asset) for each line. `all_lines` is the same view the
+        # totals are calculated from, so lines added or removed in this flush are
+        # debited (or no longer debited) and the entry stays balanced.
+        for line in bill.all_lines():
             expense_line = JournalEntryLine(
                 account_id=line.account_id,
                 debit=to_decimal(line.line_total),

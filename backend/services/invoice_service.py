@@ -28,7 +28,7 @@ def sync_invoice_journal(invoice, delete=False):
         # journal rules reject everywhere else.
         valid_statuses = ['approved', 'sent', 'paid', 'overdue']
         has_value = to_decimal(invoice.total or 0) > 0
-        if delete or invoice.status not in valid_statuses or not invoice.lines or not has_value:
+        if delete or invoice.status not in valid_statuses or not invoice.all_lines() or not has_value:
             # If a journal entry exists, delete it
             if invoice.id:
                 existing_journal = JournalEntry.query.filter_by(source_module="INV", source_id=invoice.id).first()
@@ -85,8 +85,10 @@ def sync_invoice_journal(invoice, delete=False):
         )
         journal_entry.lines.append(ar_line)
         
-        # Credit Revenue for each line
-        for line in invoice.lines:
+        # Credit Revenue for each line. `all_lines` is the same view the totals
+        # are calculated from, so lines added or removed in this flush are
+        # credited (or no longer credited) and the entry stays balanced.
+        for line in invoice.all_lines():
             revenue_line = JournalEntryLine(
                 account_id=line.account_id,
                 debit=zero(),
