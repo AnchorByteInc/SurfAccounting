@@ -1,0 +1,14 @@
+# MCP server routes when RUN_MCP is disabled (rendered by docker/entrypoint.py
+# and included inside the `server` block of nginx.conf).
+#
+# Answering 404 is deliberate: there is no upstream to proxy to, and falling
+# through to the SPA catch-all would return index.html with a 200, which reads
+# like a broken client rather than a disabled feature.
+
+location ~ ^/mcp(/|$) {
+    return 404;
+}
+
+location ^~ /.well-known/mcp/ {
+    return 404;
+}

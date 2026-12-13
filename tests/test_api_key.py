@@ -54,6 +54,22 @@ class TestApiKeyModel:
         _, _, hash2 = ApiKey.generate_key()
         assert hash1 != hash2
 
+    def test_extract_bearer_token(self):
+        assert ApiKey.extract_bearer_token("Bearer sk_abc") == "sk_abc"
+        assert ApiKey.extract_bearer_token("bearer sk_abc") == "sk_abc"
+        assert ApiKey.extract_bearer_token("Bearer   sk_abc  ") == "sk_abc"
+        assert ApiKey.extract_bearer_token("Basic sk_abc") is None
+        assert ApiKey.extract_bearer_token("Bearer") is None
+        assert ApiKey.extract_bearer_token("") is None
+        assert ApiKey.extract_bearer_token(None) is None
+
+    def test_looks_like_key(self):
+        assert ApiKey.looks_like_key("sk_abc") is True
+        # A JWT must not be mistaken for an API key.
+        assert ApiKey.looks_like_key("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig") is False
+        assert ApiKey.looks_like_key("") is False
+        assert ApiKey.looks_like_key(None) is False
+
 
 class TestApiKeyRoutes:
     def test_create_api_key(self, client, auth_headers):
@@ -109,12 +125,22 @@ class TestApiKeyAuth:
     def test_api_key_auth_grants_access(self, client, auth_headers):
         create_resp = client.post('/api/api-keys', json={"name": "Auth Test"}, headers=auth_headers)
         raw_key = create_resp.get_json()["key"]
-        # Use API key to access a protected endpoint
+        # API keys are bearer credentials, like a JWT.
+        response = client.get('/api/customers', headers={"Authorization": f"Bearer {raw_key}"})
+        assert response.status_code == 200
+
+    def test_legacy_api_key_header_still_grants_access(self, client, auth_headers):
+        create_resp = client.post('/api/api-keys', json={"name": "Legacy Test"}, headers=auth_headers)
+        raw_key = create_resp.get_json()["key"]
         response = client.get('/api/customers', headers={"X-API-Key": raw_key})
         assert response.status_code == 200
 
     def test_invalid_api_key_rejected(self, client):
         response = client.get('/api/customers', headers={"X-API-Key": "sk_invalid"})
+        assert response.status_code == 401
+
+    def test_invalid_bearer_api_key_rejected(self, client):
+        response = client.get('/api/customers', headers={"Authorization": "Bearer sk_invalid"})
         assert response.status_code == 401
 
     def test_revoked_api_key_rejected(self, client, auth_headers):
@@ -124,7 +150,7 @@ class TestApiKeyAuth:
         # Revoke it
         client.delete(f'/api/api-keys/{key_id}', headers=auth_headers)
         # Try using the revoked key
-        response = client.get('/api/customers', headers={"X-API-Key": raw_key})
+        response = client.get('/api/customers', headers={"Authorization": f"Bearer {raw_key}"})
         assert response.status_code == 401
 
     def test_api_key_updates_last_used(self, client, auth_headers):
@@ -132,12 +158,16 @@ class TestApiKeyAuth:
         raw_key = create_resp.get_json()["key"]
         key_id = create_resp.get_json()["id"]
         # Use the key
-        client.get('/api/customers', headers={"X-API-Key": raw_key})
+        client.get('/api/customers', headers={"Authorization": f"Bearer {raw_key}"})
         # Check last_used_at is set
         list_resp = client.get('/api/api-keys', headers=auth_headers)
         keys = list_resp.get_json()
         used_key = next(k for k in keys if k["id"] == key_id)
         assert used_key["last_used_at"] is not None
+
+    def test_jwt_access_token_still_accepted(self, client, auth_headers):
+        response = client.get('/api/customers', headers=auth_headers)
+        assert response.status_code == 200
 
     def test_no_auth_rejected(self, client):
         response = client.get('/api/customers')

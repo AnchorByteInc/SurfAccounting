@@ -11,6 +11,19 @@ The default development base URL is: `http://localhost:5001/api`
 Most endpoints require a JWT token in the `Authorization` header:
 `Authorization: Bearer <your_token>`
 
+### API keys
+
+API keys created under Settings → API Keys are bearer credentials too, so they
+can be used on the same header:
+
+```
+Authorization: Bearer sk_...
+```
+
+The API tells the two apart by the `sk_` prefix. The legacy `X-API-Key: sk_...`
+header is still accepted for existing integrations; new clients should use the
+`Authorization` header.
+
 ### Auth Endpoints
 
 - `POST /auth/login`: Authenticate a user and receive a JWT token.

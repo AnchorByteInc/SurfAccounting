@@ -1,0 +1,45 @@
+# MCP server routes (rendered by docker/entrypoint.py and included inside the
+# `server` block of nginx.conf).
+#
+# The MCP process listens on loopback only (MCP_HOST/MCP_PORT), so this proxy is
+# the single entry point for MCP clients.  Authentication is not nginx's job:
+# every tool call must present an Authorization: Bearer <API key> header, which
+# the FastMCP middleware validates against the api_keys table
+# (mcp_server/middleware.py).  The header is forwarded untouched.
+
+# A regex rather than a bare `/mcp` prefix so that only the documented endpoint
+# (and its trailing-slash redirect) reaches the tool server; a prefix location
+# would also proxy unrelated paths such as /mcpanything.
+location ~ ^/mcp(/|$) {
+    proxy_pass http://surf_mcp;
+    proxy_http_version 1.1;
+    # Streamable HTTP responses are long lived and must not be buffered, and a
+    # tool call can legitimately take minutes on a large ledger.
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    # $http_host keeps the port the client actually used, so the server card
+    # advertises a reachable URL even without MCP_PUBLIC_URL being set.
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+}
+
+# The server card is what an MCP client fetches before connecting.  It lives
+# under a dotfile path, which the `location ~ /\.` rule in nginx.conf denies, so
+# the `^~` prefix is required to win over that regex.
+location ^~ /.well-known/mcp/ {
+    proxy_pass http://surf_mcp;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+}

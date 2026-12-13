@@ -122,22 +122,31 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
 
 Surf Accounting includes an MCP (Model Context Protocol) server that allows AI agents to interact with your accounting data securely.
 
-To start the MCP server:
+To start the MCP server on its own (HTTP transport, loopback only):
 
 ```bash
 python3 -m mcp_server.server
 ```
 
+It listens on `http://127.0.0.1:8000/mcp` and advertises itself at
+`/.well-known/mcp/server-card.json`. Every tool call must carry an
+`Authorization: Bearer <key>` header holding a key created in the application;
+the server validates it against the `api_keys` table.
+
+`MCP_HOST`, `MCP_PORT` and `MCP_PUBLIC_URL` override the bind address, the port
+and the origin advertised in the server card.
+
 For more detailed information on setup and usage, see the [mcp_server/README.md](mcp_server/README.md).
 
-> The MCP server is a separate process and is **not** part of the Docker image;
-> run it alongside the container (it talks to the same database).
+> In the Docker image the MCP server runs as a supervised process inside the
+> same container and is published at `/mcp` through nginx — see
+> [Running with Docker](#running-with-docker).
 
 ## Running with Docker
 
 The image serves the whole application: nginx on port 80 delivers the built Vue
-SPA and proxies `/api` and `/health` to gunicorn, which runs the Flask API in the
-same container.
+SPA and proxies `/api` and `/health` to gunicorn (the Flask API) and `/mcp` plus
+`/.well-known/mcp/` to the MCP server, all in the same container.
 
 The image is built on [Docker Hardened Images](https://docs.docker.com/dhi/)
 (`dhi.io/*`, pinned by digest) and ships these hardened defaults:
@@ -153,8 +162,12 @@ The image is built on [Docker Hardened Images](https://docs.docker.com/dhi/)
   back to development keys.
 - **Reproducible dependencies**: Python packages are installed from `uv.lock`
   with hash verification, `npm ci` builds the SPA from the lockfile.
-- **Health**: the bundled `HEALTHCHECK` calls `/health` through nginx, so it
-  covers the web tier and the API together.
+- **Single published port**: only nginx listens on a non-loopback address; the
+  API (`127.0.0.1:5001`) and the MCP server (`127.0.0.1:8000`) are reachable
+  through it and nowhere else.
+- **Health**: the bundled `HEALTHCHECK` calls `/health` through nginx and, when
+  the MCP server is enabled, its server card — so it covers the web tier, the API
+  and the MCP tools together.
 
 ### Quick start (Docker Compose)
 
@@ -204,9 +217,25 @@ sudo chown -R 65532:65532 ./data
 | `GUNICORN_WORKERS`             | CPU based, max 4             | Number of API worker processes.                                |
 | `RUN_MIGRATIONS`               | `true`                       | Run `flask db upgrade` on start; set to `false` for extra replicas. |
 | `SEED_DATABASE`                | `true`                       | Seed the default chart of accounts/admin user when the DB is empty. |
+| `RUN_MCP`                      | `true`                       | Run the MCP server; `false` makes `/mcp` answer `404`.         |
+| `MCP_HOST`, `MCP_PORT`         | `127.0.0.1`, `8000`          | Loopback address of the MCP server. Never bind it to `0.0.0.0`; nginx is the public entry point. |
+| `MCP_PUBLIC_URL`               | derived from the request     | Canonical origin advertised in the MCP server card, e.g. `https://accounting.example.com`. Set it when a TLS terminator sits in front of the container. |
 
-Database migrations and seeding run once at container start, before nginx and
-gunicorn accept traffic.
+Database migrations and seeding run once at container start, before the MCP
+server is started and before nginx and gunicorn accept traffic.
+
+### Connecting an MCP client
+
+The container publishes the MCP server on the same origin as the application:
+
+- endpoint: `https://<your-host>/mcp` (streamable HTTP)
+- server card: `https://<your-host>/.well-known/mcp/server-card.json`
+- header: `Authorization: Bearer <key created in the app under Settings → API Keys>`
+
+Because it shares the application origin, it inherits the same TLS certificate
+and reverse-proxy rules — no second port needs to be exposed. Clients that
+discover servers from the server card follow `MCP_PUBLIC_URL`; without it the
+card falls back to the scheme and host of the incoming request.
 
 ## Administrative Utilities
 

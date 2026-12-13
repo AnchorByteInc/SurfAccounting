@@ -8,7 +8,8 @@ shell nor a package manager.  This script therefore replaces the former
 1. renders the nginx configuration into ``/tmp`` so the container can run with a
    read-only root filesystem,
 2. applies database migrations and seeds bootstrap data,
-3. starts nginx and gunicorn and forwards termination signals to both.
+3. starts the MCP server and waits for it to answer, then
+4. starts nginx and gunicorn and forwards termination signals to all of them.
 
 Everything is configured through environment variables, so no environment
 specific configuration is baked into the image:
@@ -19,6 +20,12 @@ specific configuration is baked into the image:
                              (default: ``GUNICORN_BIND``).
 ``RUN_MIGRATIONS``           ``flask db upgrade`` on start (default on).
 ``SEED_DATABASE``            Seed bootstrap data on start (default on).
+``RUN_MCP``                  Supervise the MCP server (default on).  When
+                             disabled, nginx answers ``/mcp`` with 404.
+``MCP_HOST``, ``MCP_PORT``   Loopback address of the MCP server
+                             (default ``127.0.0.1:8000``).
+``MCP_PUBLIC_URL``           Public origin advertised in the MCP server
+                             card (default: derived from nginx headers).
 ``NGINX_RUNTIME_DIR``        Writable directory for the rendered nginx
                              configuration (default ``/tmp/nginx``).
 ===========================  ===========================================
@@ -28,29 +35,35 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from probes import fetch, flag, mcp_url
 
 APP_DIR = Path(os.environ.get("APP_DIR", "/app"))
 NGINX_BINARY = os.environ.get("NGINX_BINARY", "/usr/sbin/nginx")
 NGINX_TEMPLATE = APP_DIR / "docker" / "nginx.conf.template"
+NGINX_MCP_TEMPLATE = APP_DIR / "docker" / "nginx-mcp.conf.template"
+NGINX_MCP_DISABLED_TEMPLATE = APP_DIR / "docker" / "nginx-mcp-disabled.conf.template"
 GUNICORN_CONFIG = APP_DIR / "docker" / "gunicorn.conf.py"
 RUNTIME_DIR = Path(os.environ.get("NGINX_RUNTIME_DIR", "/tmp/nginx"))
 
+# How long the MCP server gets to answer its server card before the container is
+# declared broken.  Generous enough for a cold start on a slow volume, short
+# enough that a crash-looping deploy fails visibly instead of hanging.
+MCP_STARTUP_TIMEOUT = 30.0
+
 # Signals used for a graceful shutdown, per service.
-STOP_SIGNALS = {"nginx": signal.SIGQUIT, "gunicorn": signal.SIGTERM}
+STOP_SIGNALS = {
+    "nginx": signal.SIGQUIT,
+    "gunicorn": signal.SIGTERM,
+    "mcp": signal.SIGTERM,
+}
 
 
 def log(message):
     """Write a prefixed, unbuffered line to the container log."""
     print(f"[entrypoint] {message}", flush=True)
-
-
-def flag(name, default=True):
-    """Read a boolean environment flag (``1/true/yes/on``)."""
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def run_step(description, command):
@@ -75,15 +88,42 @@ def prepare_database():
         )
 
 
+def mcp_upstream():
+    """Return the ``host:port`` the MCP server listens on."""
+    host = os.environ.get("MCP_HOST", "127.0.0.1")
+    port = os.environ.get("MCP_PORT", "8000")
+    return f"{host}:{port}"
+
+
+def render_mcp_include():
+    """Render the MCP route file that nginx includes inside its server block."""
+    template = NGINX_MCP_TEMPLATE if flag("RUN_MCP") else NGINX_MCP_DISABLED_TEMPLATE
+    path = RUNTIME_DIR / "mcp.conf"
+    # Renderable on its own, not only via render_nginx_config().
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        template.read_text(encoding="utf-8").replace("__MCP_UPSTREAM__", mcp_upstream()),
+        encoding="utf-8",
+    )
+    return path
+
+
 def render_nginx_config():
-    """Render the nginx template into a writable directory and return its path."""
+    """Render the nginx templates into a writable directory and return the path."""
     template = NGINX_TEMPLATE.read_text(encoding="utf-8")
     port = os.environ.get("PORT", "80")
     upstream = os.environ.get("API_UPSTREAM") or os.environ.get("GUNICORN_BIND", "127.0.0.1:5001")
 
-    rendered = template.replace("__LISTEN_PORT__", port).replace("__API_UPSTREAM__", upstream)
-
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    mcp_include = render_mcp_include()
+
+    rendered = (
+        template.replace("__LISTEN_PORT__", port)
+        .replace("__API_UPSTREAM__", upstream)
+        .replace("__MCP_UPSTREAM__", mcp_upstream())
+        .replace("__MCP_INCLUDE__", str(mcp_include))
+    )
+
     config_path = RUNTIME_DIR / "nginx.conf"
     config_path.write_text(rendered, encoding="utf-8")
     log(f"Rendered nginx configuration for port {port} in {config_path}")
@@ -97,28 +137,67 @@ def gunicorn_command():
     return [*executable, "--config", str(GUNICORN_CONFIG), "backend.app:create_app()"]
 
 
-def start_services():
-    """Start nginx and gunicorn and return the running processes by name."""
-    nginx_config = render_nginx_config()
-    commands = {
-        # `-e /dev/stderr` also routes the startup error log to the container log;
-        # without it nginx tries the unwritable compiled-in default path first.
-        "nginx": [NGINX_BINARY, "-c", str(nginx_config), "-e", "/dev/stderr", "-g", "daemon off;"],
-        "gunicorn": gunicorn_command(),
-    }
+def mcp_command():
+    """Return the MCP server invocation (HTTP transport on the loopback address)."""
+    return [sys.executable, "-m", "mcp_server.server"]
 
+
+def start_process(name, command):
+    """Start one supervised process and return its handle."""
+    log(f"Starting {name}...")
+    return subprocess.Popen(command, cwd=str(APP_DIR))
+
+
+def start_mcp():
+    """Start the MCP server and block until it answers its server card.
+
+    nginx starts proxying ``/mcp`` as soon as it is up, so a cold MCP process
+    would answer 502 to the first clients.  A process that dies during startup is
+    reported immediately with its exit code; one that simply never answers is cut
+    off after ``MCP_STARTUP_TIMEOUT``.  Failing fast beats serving a container in
+    which half of the tools are missing.
+    """
+    process = start_process("mcp", mcp_command())
+    url = mcp_url()
+    deadline = time.monotonic() + MCP_STARTUP_TIMEOUT
+
+    while time.monotonic() < deadline:
+        exit_code = process.poll()
+        if exit_code is not None:
+            raise SystemExit(f"[entrypoint] MCP server exited during startup (exit {exit_code})")
+        if fetch(url, timeout=1.0):
+            log(f"MCP server is ready ({url})")
+            return process
+        time.sleep(0.2)
+
+    raise SystemExit(
+        f"[entrypoint] MCP server did not answer {url} within {MCP_STARTUP_TIMEOUT:.0f}s"
+    )
+
+
+def start_services():
+    """Start the supervised processes in dependency order and return them by name."""
     services = {}
-    for name, command in commands.items():
-        log(f"Starting {name}...")
-        services[name] = subprocess.Popen(command, cwd=str(APP_DIR))
+    if flag("RUN_MCP"):
+        services["mcp"] = start_mcp()
+
+    nginx_config = render_nginx_config()
+    # `-e /dev/stderr` also routes the startup error log to the container log;
+    # without it nginx tries the unwritable compiled-in default path first.
+    services["nginx"] = start_process(
+        "nginx",
+        [NGINX_BINARY, "-c", str(nginx_config), "-e", "/dev/stderr", "-g", "daemon off;"],
+    )
+    services["gunicorn"] = start_process("gunicorn", gunicorn_command())
     return services
 
 
 def supervise(services):
     """Reap children as PID 1 and forward shutdown signals to every service.
 
-    A container stops as soon as one of the two processes dies: serving the API
-    without the web tier (or the reverse) is never a valid state.
+    A container stops as soon as one supervised process dies: serving the web
+    tier without the API, or the API without its MCP tools, is never a valid
+    state, and a silent half-up container is harder to notice than a restart.
     """
     names_by_pid = {process.pid: name for name, process in services.items()}
     running = set(services)

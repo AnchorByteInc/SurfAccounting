@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import Middleware
@@ -10,26 +8,30 @@ from mcp_server.utils.db import app as flask_app
 
 
 class ApiKeyAuthMiddleware(Middleware):
-    """Middleware that validates API key on every MCP tool call."""
+    """Middleware that validates the API key on every MCP tool call.
+
+    API keys are bearer credentials: clients send ``Authorization: Bearer
+    sk_...``, the same header a JWT access token travels in on the REST API, so
+    one credential type and one challenge cover every Surf endpoint.
+    """
 
     async def on_call_tool(self, context, call_next):
         try:
             http_request = get_http_request()
-            api_key_header = http_request.headers.get("x-api-key")
+            authorization = http_request.headers.get("authorization")
         except RuntimeError:
-            api_key_header = None
+            authorization = None
 
-        if not api_key_header:
-            raise ToolError("Missing X-API-Key header. Provide a valid API key.")
+        raw_key = ApiKey.extract_bearer_token(authorization)
+        if not raw_key:
+            raise ToolError(
+                "Missing bearer token. Send 'Authorization: Bearer <API key>' with a "
+                "key created under Settings > API Keys."
+            )
 
         with flask_app.app_context():
-            key_hash = ApiKey.hash_key(api_key_header)
-            api_key = ApiKey.query.filter_by(key_hash=key_hash).first()
-
-            if not api_key or not api_key.is_valid:
+            if ApiKey.authenticate(raw_key) is None:
                 raise ToolError("Invalid or expired API key.")
-
-            api_key.last_used_at = datetime.utcnow()
             db.session.commit()
 
         return await call_next(context)

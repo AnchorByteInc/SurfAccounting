@@ -1,5 +1,4 @@
 import os
-from datetime import datetime
 
 import jwt as pyjwt
 from flask import Flask, g, jsonify, request
@@ -52,14 +51,19 @@ def create_app(config_class=Config):
         if request.endpoint in public_endpoints or request.method == 'OPTIONS':
             return
 
-        # Check for API key authentication (X-API-Key header)
-        api_key_header = request.headers.get('X-API-Key')
-        if api_key_header:
-            from .models.api_key import ApiKey
-            key_hash = ApiKey.hash_key(api_key_header)
-            api_key = ApiKey.query.filter_by(key_hash=key_hash).first()
-            if api_key and api_key.is_valid:
-                api_key.last_used_at = datetime.utcnow()
+        # API keys are bearer credentials, so they are accepted in the
+        # Authorization header exactly like a JWT. X-API-Key stays supported for
+        # integrations written against the previous header.
+        from .models.api_key import ApiKey
+        raw_key = request.headers.get('X-API-Key')
+        if not raw_key:
+            bearer_token = ApiKey.extract_bearer_token(request.headers.get('Authorization'))
+            if ApiKey.looks_like_key(bearer_token):
+                raw_key = bearer_token
+
+        if raw_key:
+            api_key = ApiKey.authenticate(raw_key)
+            if api_key:
                 db.session.commit()
                 g.api_key_auth = True
                 g.api_key_user_id = api_key.created_by

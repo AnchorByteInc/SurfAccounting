@@ -3,6 +3,11 @@
 # ---------------------------------------------------------------------------
 # Surf Accounting container image
 #
+# The image serves the whole application: nginx delivers the built Vue SPA,
+# proxies /api and /health to gunicorn (the Flask API) and /mcp to the MCP
+# server, all inside this one container and all on the loopback interface except
+# nginx itself.
+#
 # Every stage is based on a Docker Hardened Image (dhi.io/...): a minimal,
 # continuously patched userland with (near) zero known CVEs that ships without a
 # shell or a package manager. Consequences for this file:
@@ -106,6 +111,7 @@ COPY --from=python-deps --chown=65532:65532 /app/data /app/data
 # /app with uid 65532, which keeps the default SQLite database writable without
 # a chown (the runtime image has no shell to run one).
 COPY --chown=65532:65532 backend/ /app/backend/
+COPY --chown=65532:65532 mcp_server/ /app/mcp_server/
 COPY --chown=65532:65532 migrations/ /app/migrations/
 COPY --chown=65532:65532 scripts/ /app/scripts/
 COPY --chown=65532:65532 docker/ /app/docker/
@@ -123,18 +129,26 @@ ENV PYTHONUNBUFFERED=1 \
     FLASK_ENV="production" \
     DATABASE_URL="sqlite:////app/data.sqlite" \
     PORT="80" \
-    GUNICORN_BIND="127.0.0.1:5001"
+    GUNICORN_BIND="127.0.0.1:5001" \
+    RUN_MCP="true" \
+    MCP_HOST="127.0.0.1" \
+    MCP_PORT="8000"
 
 # Unprivileged user of the Docker Hardened Images (user "nonroot").
 USER 65532:65532
 
+# Only nginx is reachable from outside the container. The API (5001) and the MCP
+# server (8000) bind to loopback and are reached through nginx, so they are
+# deliberately not published.
 EXPOSE 80
 STOPSIGNAL SIGTERM
 
-# The health endpoint is served through nginx, so this verifies the web tier and
-# the API together. Python is used because the image ships no curl/wget.
+# The healthcheck is served through nginx, so this verifies the web tier and the
+# API together, plus the MCP server's server card when RUN_MCP is enabled. The
+# probe is a Python script because the image ships no curl/wget.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["/usr/bin/python3", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '80'), timeout=3).read()"]
+    CMD ["/opt/venv/bin/python3", "/app/docker/healthcheck.py"]
 
-# entrypoint.py migrates the database and supervises nginx + gunicorn as PID 1.
+# entrypoint.py migrates the database, waits for the MCP server, then supervises
+# nginx + gunicorn + the MCP server as PID 1.
 ENTRYPOINT ["/opt/venv/bin/python3", "/app/docker/entrypoint.py"]

@@ -1,12 +1,15 @@
 # nginx configuration for the Surf Accounting container image.
 #
-# This file is a template: docker/entrypoint.py substitutes the two placeholders
+# This file is a template: docker/entrypoint.py substitutes the placeholders
 # below and writes the result to /tmp/nginx/nginx.conf before nginx starts, so
 # the image never needs a writable /etc and can run with a read-only root
 # filesystem.
 #
 #   __LISTEN_PORT__   TCP port nginx listens on (env PORT, default 80)
 #   __API_UPSTREAM__  host:port of the gunicorn API (env API_UPSTREAM)
+#   __MCP_UPSTREAM__  host:port of the MCP server (env MCP_HOST/MCP_PORT)
+#   __MCP_INCLUDE__   path of the rendered MCP routes, which are the proxy
+#                     routes when RUN_MCP is on and 404s when it is off
 #
 # The container runs as an unprivileged user (uid 65532), so every writable path
 # lives under /tmp and all logs go to the container's stdout/stderr.
@@ -61,6 +64,12 @@ http {
         keepalive 16;
     }
 
+    # The MCP server binds to loopback; see the included route file below.
+    upstream surf_mcp {
+        server __MCP_UPSTREAM__;
+        keepalive 16;
+    }
+
     server {
         listen __LISTEN_PORT__;
         server_name _;
@@ -101,6 +110,11 @@ http {
             proxy_set_header Connection "";
             proxy_set_header Host $host;
         }
+
+        # MCP server routes: the streamable-HTTP endpoint and its server card.
+        # Rendered separately so RUN_MCP=false turns them into plain 404s
+        # instead of proxying to a process that is not running.
+        include __MCP_INCLUDE__;
 
         # Client-side routes fall back to the SPA entry point.
         location / {

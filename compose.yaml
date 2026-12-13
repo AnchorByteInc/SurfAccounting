@@ -32,6 +32,14 @@ services:
       MAILGUN_SEND_FROM_ADDRESS: ${MAILGUN_SEND_FROM_ADDRESS:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      # MCP server: reachable at /mcp through nginx, bound to loopback only.
+      # Set RUN_MCP=false to turn the endpoint into a plain 404 instead.
+      RUN_MCP: ${RUN_MCP:-true}
+      MCP_PORT: ${MCP_PORT:-8000}
+      # Canonical origin advertised in the MCP server card. Set it when a TLS
+      # terminator or ingress sits in front of this container, so clients are
+      # pointed at the https URL instead of the internal http one.
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
     volumes:
       # Named volumes inherit the image ownership (uid 65532), so the
       # unprivileged user can write to them without any chown on the host.
@@ -46,7 +54,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # The bundled healthcheck already exercises nginx and the API together.
+    # The bundled healthcheck already exercises nginx, the API and the MCP
+    # server together.
 
 volumes:
   surf-data:
