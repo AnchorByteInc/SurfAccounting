@@ -31,7 +31,7 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
 - **Build Tool**: [Vite](https://vitejs.dev/)
 - **State Management**: [Pinia](https://pinia.vuejs.org/)
 - **Styling**: [Tailwind CSS 4](https://tailwindcss.com/)
-- **Components**: [Material Web Components](https://github.com/material-components/material-web)
+- **Components**: In-house components in [`frontend/src/components`](frontend/src/components), built from the shared design tokens and classes in `frontend/src/style.css`
 - **HTTP Client**: [Axios](https://axios-http.com/)
 - **Charts**: [Chart.js](https://www.chartjs.org/)
 
