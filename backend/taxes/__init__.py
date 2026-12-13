@@ -62,12 +62,12 @@ def get_all_taxes():
 
 @taxes_bp.route('/taxes/<int:id>', methods=['GET'])
 def get_tax(id):
-    tax = Tax.query.get_or_404(id)
+    tax = db.get_or_404(Tax, id)
     return tax_schema.jsonify(tax), 200
 
 @taxes_bp.route('/taxes/<int:id>', methods=['PUT'])
 def update_tax(id):
-    tax = Tax.query.get_or_404(id)
+    tax = db.get_or_404(Tax, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -81,7 +81,7 @@ def update_tax(id):
 
 @taxes_bp.route('/taxes/<int:id>', methods=['DELETE'])
 def delete_tax(id):
-    tax = Tax.query.get_or_404(id)
+    tax = db.get_or_404(Tax, id)
     db.session.delete(tax)
     db.session.commit()
     return jsonify({"message": "Tax deleted"}), 200

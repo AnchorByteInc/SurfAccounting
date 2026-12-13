@@ -67,12 +67,12 @@ def get_vendors():
 
 @vendors_bp.route('/vendors/<int:id>', methods=['GET'])
 def get_vendor(id):
-    vendor = Vendor.query.get_or_404(id)
+    vendor = db.get_or_404(Vendor, id)
     return vendor_schema.jsonify(vendor), 200
 
 @vendors_bp.route('/vendors/<int:id>', methods=['PUT'])
 def update_vendor(id):
-    vendor = Vendor.query.get_or_404(id)
+    vendor = db.get_or_404(Vendor, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -89,7 +89,7 @@ def update_vendor(id):
 
 @vendors_bp.route('/vendors/<int:id>', methods=['DELETE'])
 def delete_vendor(id):
-    vendor = Vendor.query.get_or_404(id)
+    vendor = db.get_or_404(Vendor, id)
     db.session.delete(vendor)
     db.session.commit()
     return jsonify({"message": "Vendor deleted"}), 200

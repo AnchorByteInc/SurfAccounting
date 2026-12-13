@@ -92,13 +92,13 @@ def get_journal_entries():
 
 @journals_bp.route('/journal_entries/<int:id>', methods=['GET'])
 def get_journal_entry(id):
-    entry = JournalEntry.query.get_or_404(id)
+    entry = db.get_or_404(JournalEntry, id)
     return journal_entry_schema.jsonify(entry), 200
 
 
 @journals_bp.route('/journal_entries/<int:id>', methods=['PUT'])
 def update_journal_entry(id):
-    entry = JournalEntry.query.get_or_404(id)
+    entry = db.get_or_404(JournalEntry, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -118,7 +118,7 @@ def update_journal_entry(id):
 
 @journals_bp.route('/journal_entries/<int:id>', methods=['DELETE'])
 def delete_journal_entry(id):
-    entry = JournalEntry.query.get_or_404(id)
+    entry = db.get_or_404(JournalEntry, id)
     db.session.delete(entry)
     db.session.commit()
     return jsonify({"message": "Journal entry deleted"}), 200
@@ -338,13 +338,13 @@ def get_journal_entry_lines():
 
 @journals_bp.route('/journal_entry_lines/<int:id>', methods=['GET'])
 def get_journal_entry_line(id):
-    line = JournalEntryLine.query.get_or_404(id)
+    line = db.get_or_404(JournalEntryLine, id)
     return journal_entry_line_schema.jsonify(line), 200
 
 
 @journals_bp.route('/journal_entry_lines/<int:id>', methods=['PUT'])
 def update_journal_entry_line(id):
-    line = JournalEntryLine.query.get_or_404(id)
+    line = db.get_or_404(JournalEntryLine, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -359,7 +359,7 @@ def update_journal_entry_line(id):
 
 @journals_bp.route('/journal_entry_lines/<int:id>', methods=['DELETE'])
 def delete_journal_entry_line(id):
-    line = JournalEntryLine.query.get_or_404(id)
+    line = db.get_or_404(JournalEntryLine, id)
     db.session.delete(line)
     db.session.commit()
     return jsonify({"message": "Journal entry line deleted"}), 200

@@ -67,12 +67,12 @@ def get_customers():
 
 @customers_bp.route('/customers/<int:id>', methods=['GET'])
 def get_customer(id):
-    customer = Customer.query.get_or_404(id)
+    customer = db.get_or_404(Customer, id)
     return customer_schema.jsonify(customer), 200
 
 @customers_bp.route('/customers/<int:id>', methods=['PUT'])
 def update_customer(id):
-    customer = Customer.query.get_or_404(id)
+    customer = db.get_or_404(Customer, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -89,7 +89,7 @@ def update_customer(id):
 
 @customers_bp.route('/customers/<int:id>', methods=['DELETE'])
 def delete_customer(id):
-    customer = Customer.query.get_or_404(id)
+    customer = db.get_or_404(Customer, id)
     db.session.delete(customer)
     db.session.commit()
     return jsonify({"message": "Customer deleted"}), 200

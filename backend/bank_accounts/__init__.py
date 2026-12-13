@@ -67,12 +67,12 @@ def get_bank_accounts():
 
 @bank_accounts_bp.route('/bank_accounts/<int:id>', methods=['GET'])
 def get_bank_account(id):
-    item = BankAccount.query.get_or_404(id)
+    item = db.get_or_404(BankAccount, id)
     return bank_account_schema.jsonify(item), 200
 
 @bank_accounts_bp.route('/bank_accounts/<int:id>', methods=['PUT'])
 def update_bank_account(id):
-    item = BankAccount.query.get_or_404(id)
+    item = db.get_or_404(BankAccount, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -89,7 +89,7 @@ def update_bank_account(id):
 
 @bank_accounts_bp.route('/bank_accounts/<int:id>', methods=['DELETE'])
 def delete_bank_account(id):
-    item = BankAccount.query.get_or_404(id)
+    item = db.get_or_404(BankAccount, id)
     db.session.delete(item)
     db.session.commit()
     return jsonify({"message": "BankAccount deleted"}), 200

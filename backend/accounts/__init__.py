@@ -99,12 +99,12 @@ def get_accounts():
 
 @accounts_bp.route('/accounts/<int:id>', methods=['GET'])
 def get_account(id):
-    account = Account.query.get_or_404(id)
+    account = db.get_or_404(Account, id)
     return account_schema.jsonify(account), 200
 
 @accounts_bp.route('/accounts/<int:id>', methods=['PUT'])
 def update_account(id):
-    account = Account.query.get_or_404(id)
+    account = db.get_or_404(Account, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -121,7 +121,7 @@ def update_account(id):
 
 @accounts_bp.route('/accounts/<int:id>', methods=['DELETE'])
 def delete_account(id):
-    account = Account.query.get_or_404(id)
+    account = db.get_or_404(Account, id)
     if account.is_system:
         return jsonify({"message": "Cannot delete system account"}), 400
     db.session.delete(account)

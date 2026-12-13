@@ -65,12 +65,12 @@ def get_all_items():
 
 @items_bp.route('/items/<int:id>', methods=['GET'])
 def get_item(id):
-    item = Item.query.get_or_404(id)
+    item = db.get_or_404(Item, id)
     return item_schema.jsonify(item), 200
 
 @items_bp.route('/items/<int:id>', methods=['PUT'])
 def update_item(id):
-    item = Item.query.get_or_404(id)
+    item = db.get_or_404(Item, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -84,7 +84,7 @@ def update_item(id):
 
 @items_bp.route('/items/<int:id>', methods=['DELETE'])
 def delete_item(id):
-    item = Item.query.get_or_404(id)
+    item = db.get_or_404(Item, id)
     db.session.delete(item)
     db.session.commit()
     return jsonify({"message": "Item deleted"}), 200

@@ -55,7 +55,7 @@ def create_user():
 
 @settings_bp.route('/users/<int:id>', methods=['DELETE'])
 def delete_user(id):
-    user = User.query.get_or_404(id)
+    user = db.get_or_404(User, id)
     # Don't allow deleting the last admin or yourself? 
     # For now, just allow deleting.
     db.session.delete(user)
@@ -115,12 +115,12 @@ def get_all_settings():
 
 @settings_bp.route('/settings/<int:id>', methods=['GET'])
 def get_settings(id):
-    settings = Settings.query.get_or_404(id)
+    settings = db.get_or_404(Settings, id)
     return settings_schema.jsonify(settings), 200
 
 @settings_bp.route('/settings/<int:id>', methods=['PUT'])
 def update_settings(id):
-    settings = Settings.query.get_or_404(id)
+    settings = db.get_or_404(Settings, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -134,7 +134,7 @@ def update_settings(id):
 
 @settings_bp.route('/settings/<int:id>', methods=['DELETE'])
 def delete_settings(id):
-    settings = Settings.query.get_or_404(id)
+    settings = db.get_or_404(Settings, id)
     db.session.delete(settings)
     db.session.commit()
     return jsonify({"message": "Settings deleted"}), 200

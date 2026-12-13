@@ -33,7 +33,7 @@ class AccountSchema(ma.SQLAlchemyAutoSchema):
             return
         if value == getattr(self.instance, "id", None):
             raise ValidationError("parent_id cannot be the same as the account id")
-        if not Account.query.get(value):
+        if not db.session.get(Account, value):
             raise ValidationError("parent_id does not reference an existing account")
 
 

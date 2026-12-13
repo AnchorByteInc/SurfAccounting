@@ -68,7 +68,7 @@ def create_api_key():
 
 @api_keys_bp.route('/api-keys/<int:id>', methods=['DELETE'])
 def revoke_api_key(id):
-    api_key = ApiKey.query.get_or_404(id)
+    api_key = db.get_or_404(ApiKey, id)
     api_key.is_active = False
     db.session.commit()
     return jsonify({"message": "API key revoked"}), 200

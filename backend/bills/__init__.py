@@ -80,12 +80,12 @@ def get_bills():
 
 @bills_bp.route('/bills/<int:id>', methods=['GET'])
 def get_bill(id):
-    bill = Bill.query.get_or_404(id)
+    bill = db.get_or_404(Bill, id)
     return bill_schema.jsonify(bill), 200
 
 @bills_bp.route('/bills/<int:id>', methods=['PUT'])
 def update_bill(id):
-    bill = Bill.query.get_or_404(id)
+    bill = db.get_or_404(Bill, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -108,7 +108,7 @@ def update_bill(id):
 
 @bills_bp.route('/bills/<int:id>', methods=['DELETE'])
 def delete_bill(id):
-    bill = Bill.query.get_or_404(id)
+    bill = db.get_or_404(Bill, id)
     db.session.delete(bill)
     db.session.commit()
     return jsonify({"message": "Bill deleted"}), 200
@@ -197,12 +197,12 @@ def get_bill_lines():
 
 @bills_bp.route('/bill_lines/<int:id>', methods=['GET'])
 def get_bill_line(id):
-    line = BillLine.query.get_or_404(id)
+    line = db.get_or_404(BillLine, id)
     return bill_line_schema.jsonify(line), 200
 
 @bills_bp.route('/bill_lines/<int:id>', methods=['PUT'])
 def update_bill_line(id):
-    line = BillLine.query.get_or_404(id)
+    line = db.get_or_404(BillLine, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -224,7 +224,7 @@ def update_bill_line(id):
 
 @bills_bp.route('/bill_lines/<int:id>', methods=['DELETE'])
 def delete_bill_line(id):
-    line = BillLine.query.get_or_404(id)
+    line = db.get_or_404(BillLine, id)
     bill_id = line.bill_id
     bill_status = line.bill.status if line.bill else None
     

@@ -28,14 +28,14 @@ def create_accounting_period():
 
 @accounting_periods_bp.route('/accounting_periods/<int:id>/close', methods=['POST'])
 def close_accounting_period(id):
-    period = AccountingPeriod.query.get_or_404(id)
+    period = db.get_or_404(AccountingPeriod, id)
     period.is_closed = True
     db.session.commit()
     return accounting_period_schema.jsonify(period), 200
 
 @accounting_periods_bp.route('/accounting_periods/<int:id>', methods=['DELETE'])
 def delete_accounting_period(id):
-    period = AccountingPeriod.query.get_or_404(id)
+    period = db.get_or_404(AccountingPeriod, id)
     if period.is_closed:
         return jsonify({"message": "Cannot delete a closed accounting period"}), 400
     

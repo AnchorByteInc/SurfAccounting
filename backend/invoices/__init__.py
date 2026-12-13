@@ -80,12 +80,12 @@ def get_invoices():
 
 @invoices_bp.route('/invoices/<int:id>', methods=['GET'])
 def get_invoice(id):
-    invoice = Invoice.query.get_or_404(id)
+    invoice = db.get_or_404(Invoice, id)
     return invoice_schema.jsonify(invoice), 200
 
 @invoices_bp.route('/invoices/<int:id>', methods=['PUT'])
 def update_invoice(id):
-    invoice = Invoice.query.get_or_404(id)
+    invoice = db.get_or_404(Invoice, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -103,7 +103,7 @@ def update_invoice(id):
 
 @invoices_bp.route('/invoices/<int:id>', methods=['DELETE'])
 def delete_invoice(id):
-    invoice = Invoice.query.get_or_404(id)
+    invoice = db.get_or_404(Invoice, id)
     db.session.delete(invoice)
     db.session.commit()
     return jsonify({"message": "Invoice deleted"}), 200
@@ -215,12 +215,12 @@ def get_invoice_lines():
 
 @invoices_bp.route('/invoice_lines/<int:id>', methods=['GET'])
 def get_invoice_line(id):
-    line = InvoiceLine.query.get_or_404(id)
+    line = db.get_or_404(InvoiceLine, id)
     return invoice_line_schema.jsonify(line), 200
 
 @invoices_bp.route('/invoice_lines/<int:id>', methods=['PUT'])
 def update_invoice_line(id):
-    line = InvoiceLine.query.get_or_404(id)
+    line = db.get_or_404(InvoiceLine, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -237,7 +237,7 @@ def update_invoice_line(id):
 
 @invoices_bp.route('/invoice_lines/<int:id>', methods=['DELETE'])
 def delete_invoice_line(id):
-    line = InvoiceLine.query.get_or_404(id)
+    line = db.get_or_404(InvoiceLine, id)
     db.session.delete(line)
     db.session.commit()
     return jsonify({"message": "Invoice line deleted"}), 200

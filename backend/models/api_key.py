@@ -1,8 +1,8 @@
 import hashlib
 import secrets
-from datetime import datetime
 
 from backend.extensions import db
+from backend.utils.clock import utcnow
 
 from .base import BaseModel
 
@@ -72,14 +72,14 @@ class ApiKey(db.Model, BaseModel):
         api_key = cls.query.filter_by(key_hash=cls.hash_key(raw_key)).first()
         if api_key is None or not api_key.is_valid:
             return None
-        api_key.last_used_at = datetime.utcnow()
+        api_key.last_used_at = utcnow()
         return api_key
 
     @property
     def is_expired(self):
         if self.expires_at is None:
             return False
-        return datetime.utcnow() > self.expires_at
+        return utcnow() > self.expires_at
 
     @property
     def is_valid(self):

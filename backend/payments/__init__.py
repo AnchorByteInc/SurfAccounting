@@ -97,12 +97,12 @@ def get_payments():
 
 @payments_bp.route('/payments/<int:id>', methods=['GET'])
 def get_payment(id):
-    payment = Payment.query.get_or_404(id)
+    payment = db.get_or_404(Payment, id)
     return payment_schema.jsonify(payment), 200
 
 @payments_bp.route('/payments/<int:id>', methods=['PUT'])
 def update_payment(id):
-    payment = Payment.query.get_or_404(id)
+    payment = db.get_or_404(Payment, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -119,7 +119,7 @@ def update_payment(id):
 
 @payments_bp.route('/payments/<int:id>', methods=['DELETE'])
 def delete_payment(id):
-    payment = Payment.query.get_or_404(id)
+    payment = db.get_or_404(Payment, id)
     db.session.delete(payment)
     db.session.commit()
     return jsonify({"message": "Payment deleted"}), 200
@@ -203,12 +203,12 @@ def get_vendor_payments():
 
 @payments_bp.route('/vendor_payments/<int:id>', methods=['GET'])
 def get_vendor_payment(id):
-    payment = VendorPayment.query.get_or_404(id)
+    payment = db.get_or_404(VendorPayment, id)
     return vendor_payment_schema.jsonify(payment), 200
 
 @payments_bp.route('/vendor_payments/<int:id>', methods=['PUT'])
 def update_vendor_payment(id):
-    payment = VendorPayment.query.get_or_404(id)
+    payment = db.get_or_404(VendorPayment, id)
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
@@ -225,7 +225,7 @@ def update_vendor_payment(id):
 
 @payments_bp.route('/vendor_payments/<int:id>', methods=['DELETE'])
 def delete_vendor_payment(id):
-    payment = VendorPayment.query.get_or_404(id)
+    payment = db.get_or_404(VendorPayment, id)
     db.session.delete(payment)
     db.session.commit()
     return jsonify({"message": "Vendor payment deleted"}), 200

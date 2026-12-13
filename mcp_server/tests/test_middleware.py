@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fastmcp.exceptions import ToolError
@@ -9,6 +9,7 @@ from starlette.requests import Request
 import mcp_server.middleware as middleware_module
 from backend.extensions import db
 from backend.models.api_key import ApiKey
+from backend.utils.clock import utcnow
 from mcp_server.middleware import ApiKeyAuthMiddleware
 
 
@@ -123,7 +124,7 @@ class TestBearerAuthentication:
                 key_prefix=prefix,
                 key_hash=key_hash,
                 created_by=1,
-                expires_at=datetime.utcnow() - timedelta(minutes=1),
+                expires_at=utcnow() - timedelta(minutes=1),
             ))
             db.session.commit()
 
