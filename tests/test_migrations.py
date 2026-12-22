@@ -130,6 +130,32 @@ def test_multi_currency_columns_exist_after_migrating(migrated_sqlite):
     assert {"settlement_amount", "reference"} <= vendor_payments
 
 
+def test_voiding_a_document_and_numbering_it_have_the_schema_they_need(migrated_sqlite):
+    """A void records its own date, and numbers come from a counter, not the rows."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        invoices = _columns(connection, "invoices")
+        bills = _columns(connection, "bills")
+        sequences = _columns(connection, "document_sequences")
+
+    assert "cancelled_date" in invoices
+    assert "cancelled_date" in bills
+    assert {"document_type", "last_number"} <= sequences
+
+
+def test_a_document_type_has_exactly_one_counter_row(migrated_sqlite):
+    """Two counters for one document type would hand out the same number twice."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into document_sequences (document_type, last_number) values ('INV', 7)"
+        )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "insert into document_sequences (document_type, last_number)"
+                " values ('INV', 8)"
+            )
+
+
 def test_existing_bills_are_backfilled_in_the_ledger_currency(legacy_sqlite):
     """Rows that predate the migration must behave exactly as they did before."""
     with sqlite3.connect(legacy_sqlite) as connection:

@@ -1,6 +1,6 @@
 from backend.extensions import db
 from backend.models import Bill, BillLine, Tax, Vendor
-from backend.services.bill_service import post_bill, sync_bill_gl, update_vendor_balance
+from backend.services import bill_service
 from mcp_server.instance import mcp
 from mcp_server.schemas import BillCreateSchema
 from mcp_server.utils.db import get_db_session
@@ -118,9 +118,13 @@ def create_bill(bill_data: BillCreateSchema) -> str:
         return f"Error creating bill: {e!s}"
 
 @mcp.tool()
-def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None = None, issue_date: str | None = None, due_date: str | None = None, status: str | None = None) -> str:
+def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None = None, issue_date: str | None = None, due_date: str | None = None) -> str:
     """
     Update a draft bill. Only draft bills can be updated.
+
+    The status is not settable here: approve_bill and void_bill are the only ways
+    a bill moves, and each of them validates the change and keeps the ledger in
+    step.
     """
     from datetime import datetime
     try:
@@ -130,7 +134,7 @@ def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None =
                 return f"Bill with ID {id} not found."
             
             if bill.status != 'draft':
-                return f"Cannot update bill {bill.bill_number} because it is in '{bill.status}' status (only 'draft' invoices can be updated)."
+                return f"Cannot update bill {bill.bill_number} because it is in '{bill.status}' status (only 'draft' bills can be updated)."
             
             updated_count = 0
             if vendor_id is not None:
@@ -151,9 +155,6 @@ def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None =
                     updated_count += 1
                 except ValueError:
                     return "Error: Invalid due_date format. Use YYYY-MM-DD."
-            if status is not None:
-                bill.status = status
-                updated_count += 1
                 
             if updated_count == 0:
                 return "No valid fields provided for update."
@@ -166,19 +167,20 @@ def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None =
 @mcp.tool()
 def delete_bill(id: int) -> str:
     """
-    Delete a draft bill. Only draft or unposted bills can be deleted.
+    Delete a draft bill. A posted bill has to be voided instead, so that its
+    ledger entry survives.
     """
     try:
         with get_db_session():
             bill = db.session.get(Bill, id)
             if not bill:
                 return f"Bill with ID {id} not found."
-            
-            if bill.status != 'draft':
-                return f"Cannot delete bill {bill.bill_number} because it is in '{bill.status}' status (only 'draft' bills can be deleted)."
-            
-            db.session.delete(bill)
-            return f"Successfully deleted draft bill {bill.bill_number} (ID: {id})."
+
+            number = bill.bill_number
+            bill_service.delete_bill(bill)
+            return f"Successfully deleted draft bill {number} (ID: {id})."
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error deleting bill: {e!s}"
 
@@ -191,7 +193,7 @@ def approve_bill(id: int) -> str:
     """
     try:
         with get_db_session():
-            bill = post_bill(id)
+            bill = bill_service.post_bill(id)
             return f"Successfully approved and posted bill '{bill.bill_number}' (ID: {bill.id}). Total: {bill.total}"
     except ValueError as e:
         return f"Validation Error: {e!s}"
@@ -201,22 +203,18 @@ def approve_bill(id: int) -> str:
 @mcp.tool()
 def void_bill(id: int) -> str:
     """
-    Void a bill to reverse accounting entries.
+    Void a bill, keeping it and reversing its ledger entry.
+
+    The bill, its number and the entry it posted all stay in place; a reversal is
+    posted against them so the payable nets to zero. A bill with payments recorded
+    has to have them deleted first.
     """
     try:
         with get_db_session():
-            bill = db.session.get(Bill, id)
-            if not bill:
-                return f"Bill with ID {id} not found."
-            
-            if bill.status == 'cancelled':
-                return f"Bill {bill.bill_number} is already voided."
-            
-            bill.status = 'cancelled'
-            sync_bill_gl(bill.id)
-            update_vendor_balance(bill.vendor_id)
-            
-            return f"Successfully voided bill {bill.bill_number} (ID: {id}). Accounting entries reversed."
+            bill = bill_service.void_bill(id)
+            return f"Successfully voided bill {bill.bill_number} (ID: {id}). Its ledger entry was reversed, not deleted."
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error voiding bill: {e!s}"
 

@@ -250,6 +250,77 @@
           All journal entries are balanced.
         </div>
       </div>
+
+      <!-- Orphaned Entries Card: an entry whose invoice, bill or payment is gone -->
+      <div class="card card-hover md:col-span-2 p-0 overflow-hidden">
+        <div class="p-6">
+          <div class="flex items-center justify-between mb-6">
+            <h3 class="text-lg font-bold text-on-surface">
+              Orphaned Ledger Entries
+            </h3>
+            <span
+              :class="
+                reportData.orphaned_entries.status === 'pass'
+                  ? 'bg-green-100 text-green-800'
+                  : 'badge-primary'
+              "
+              class="badge"
+            >
+              {{ reportData.orphaned_entries.status }}
+            </span>
+          </div>
+          <p class="text-sm text-muted">
+            Checks if any journal entry still refers to an invoice, bill or
+            payment that no longer exists. Deleting a record removes the entry
+            it posted, so this should always be empty.
+          </p>
+        </div>
+
+        <div
+          v-if="reportData.orphaned_entries.count > 0"
+          class="border-t border-divider"
+        >
+          <h4 class="text-sm font-bold text-error p-6 mb-0">
+            Orphaned Entries Found: {{ reportData.orphaned_entries.count }}
+          </h4>
+          <div class="table-scroll">
+            <table class="standard-table">
+              <thead>
+                <tr class="uppercase text-[10px] tracking-widest">
+                  <th>ID</th>
+                  <th>Date</th>
+                  <th>Reference</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="entry in reportData.orphaned_entries.details"
+                  :key="entry.id"
+                >
+                  <td class="whitespace-nowrap text-muted">{{ entry.id }}</td>
+                  <td class="whitespace-nowrap text-muted">
+                    {{ entry.date }}
+                  </td>
+                  <td class="whitespace-nowrap text-on-surface font-medium">
+                    {{ entry.reference }}
+                  </td>
+                  <td class="whitespace-nowrap text-muted">
+                    {{ entry.source_module }} #{{ entry.source_id }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div
+          v-else
+          class="text-center py-8 text-primary font-bold border-t border-divider"
+        >
+          <span class="material-icons text-4xl block mb-2">check_circle</span>
+          Every ledger entry has its source record.
+        </div>
+      </div>
     </div>
   </div>
 </template>

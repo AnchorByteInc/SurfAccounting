@@ -2,8 +2,33 @@ from decimal import Decimal
 
 from ..extensions import db
 from ..models.bank import BankAccount
+from ..models.bill import Bill
+from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
+from ..models.payment import Payment, VendorPayment
 from .money import to_decimal, zero
+from .validation import validate_date_is_open
+
+#: `JournalEntry.source_module` of the records the ledger is built from. The
+#: `R`-suffixed pairs are the reversals a void posts against the original, so
+#: each entry is found again on the next sync instead of being duplicated.
+INVOICE_MODULE = 'INV'
+INVOICE_REVERSAL_MODULE = 'INVR'
+BILL_MODULE = 'BILL'
+BILL_REVERSAL_MODULE = 'BILLR'
+PAYMENT_MODULE = 'PAY'
+VENDOR_PAYMENT_MODULE = 'VPAY'
+
+#: Module -> the model holding the records that module refers to. Used to find
+#: entries whose source has gone.
+SOURCE_MODELS = {
+    INVOICE_MODULE: Invoice,
+    INVOICE_REVERSAL_MODULE: Invoice,
+    BILL_MODULE: Bill,
+    BILL_REVERSAL_MODULE: Bill,
+    PAYMENT_MODULE: Payment,
+    VENDOR_PAYMENT_MODULE: VendorPayment,
+}
 
 
 def get_account_balance(account_id: int) -> Decimal:
@@ -18,7 +43,10 @@ def find_source_journal(source_module: str, source_id: int | None):
     """The ledger entry a source record (invoice, bill, payment) posted, if any.
 
     The session is searched before the database because a sync may be running
-    inside a flush, where the entry it is about to rewrite is still pending.
+    inside a flush, where the entry it is about to rewrite is still pending. An
+    entry that this transaction has already deleted is not returned: it no longer
+    stands for the record, and handing it back would let a later sync rewrite a
+    row that is about to disappear.
     """
     for obj in db.session.new | db.session.dirty:
         if (
@@ -30,9 +58,13 @@ def find_source_journal(source_module: str, source_id: int | None):
 
     if source_id is None:
         return None
-    return JournalEntry.query.filter_by(
+
+    entry = JournalEntry.query.filter_by(
         source_module=source_module, source_id=source_id
     ).first()
+    if entry is None or entry in db.session.deleted:
+        return None
+    return entry
 
 
 def delete_source_journal(source_module: str, source_id: int) -> bool:
@@ -49,6 +81,103 @@ def delete_source_journal(source_module: str, source_id: int) -> bool:
 
     db.session.delete(entry)
     return True
+
+
+def reverse_source_journal(source_module, reversal_module, source_id, reversal_date, memo,
+                           reference):
+    """Post the mirror image of an entry, leaving the original where it is.
+
+    Voiding a posted document must not erase what was already reported: the
+    original entry keeps its place in its own period, and a reversal is posted
+    against it on `reversal_date` — the date the document was voided — so the
+    void lands in the period that is still open. `source_module` /
+    `reversal_module` keep the two entries apart, so each is found again on the
+    next sync instead of being duplicated.
+
+    Returns the reversal entry, or `None` when nothing was posted to reverse
+    (a draft, or a document issued with no value).
+    """
+    original = find_source_journal(source_module, source_id)
+    if original is None:
+        delete_source_journal(reversal_module, source_id)
+        return None
+
+    entry = find_source_journal(reversal_module, source_id)
+    if entry is None:
+        entry = JournalEntry(
+            source_module=reversal_module,
+            source_id=source_id,
+            transaction_type='Reversal',
+        )
+        db.session.add(entry)
+    elif entry.date == reversal_date and entry.lines:
+        # Already reversed on this date; re-deriving it would only rewrite the
+        # same lines, and would fail the closed-period check below for no reason.
+        return entry
+
+    # A reversal is a new posting, so its date has to be in a period that is
+    # still open: putting it in a closed one would restate a signed-off month.
+    validate_date_is_open(reversal_date)
+
+    entry.date = reversal_date
+    entry.memo = memo
+    entry.reference = reference
+    entry.customer_id = original.customer_id
+    entry.vendor_id = original.vendor_id
+    entry.lines = [
+        JournalEntryLine(
+            account_id=line.account_id,
+            debit=to_decimal(line.credit or 0),
+            credit=to_decimal(line.debit or 0),
+            description=f"Reversal: {line.description}" if line.description else "Reversal",
+        )
+        for line in original.lines
+    ]
+    return entry
+
+
+def orphaned_journal_entries():
+    """Ledger entries whose source record no longer exists.
+
+    Every path that deletes a record the ledger was built from removes the entry
+    it posted, so this should always be empty. It is reported anyway: a control
+    that can be checked is what turns "nothing is orphaned" from an assumption
+    into something the integrity check can confirm.
+    """
+    orphans = []
+
+    with db.session.no_autoflush:
+        for module, model in SOURCE_MODELS.items():
+            entries = JournalEntry.query.filter_by(source_module=module).all()
+            if not entries:
+                continue
+
+            claimed = {
+                entry.source_id for entry in entries if entry.source_id is not None
+            }
+            alive = set()
+            if claimed:
+                alive = {
+                    row[0]
+                    for row in db.session.query(model.id)
+                    .filter(model.id.in_(claimed))
+                    .all()
+                }
+
+            orphans.extend(
+                {
+                    'id': entry.id,
+                    'date': entry.date.isoformat() if entry.date else None,
+                    'reference': entry.reference,
+                    'memo': entry.memo,
+                    'source_module': module,
+                    'source_id': entry.source_id,
+                }
+                for entry in entries
+                if entry.source_id not in alive
+            )
+
+    return orphans
 
 
 def ensure_sufficient_cash(account, outflow):

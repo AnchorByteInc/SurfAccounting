@@ -45,7 +45,11 @@ const isZeroValue = (invoice) => Number(invoice?.total || 0) === 0;
 
 /**
  * Resolve the next lifecycle step for an invoice, or `null` when it is closed
- * (paid, cancelled) or has no balance left to settle.
+ * (paid, cancelled) or has nothing left for the user to do.
+ *
+ * Completing an invoice is the payment's job, so `mark-paid` is only offered for
+ * a document issued with no value at all: the API refuses it for an invoice that
+ * has an amount, however its balance reads.
  */
 export const invoiceNextAction = (invoice) => {
   if (!invoice || !invoice.id) return null;
@@ -57,7 +61,8 @@ export const invoiceNextAction = (invoice) => {
       return "send";
     case "sent":
     case "overdue":
-      return Number(invoice.balance) > 0 ? "pay" : "mark-paid";
+      if (Number(invoice.balance) > 0) return "pay";
+      return isZeroValue(invoice) ? "mark-paid" : null;
     default:
       return null;
   }

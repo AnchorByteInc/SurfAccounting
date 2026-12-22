@@ -4,8 +4,16 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.bill import Bill, BillLine
-from ..services.bill_service import post_bill, sync_bill_gl
+from ..services.bill_service import (
+    delete_bill as delete_bill_service,
+)
+from ..services.bill_service import (
+    post_bill,
+    validate_bill_update,
+    void_bill,
+)
 from ..utils.query import document_number_order, parse_status_filter
+from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import bill_line_schema, bill_lines_schema, bill_schema, bills_schema
 
 bills_bp = Blueprint('bills', __name__)
@@ -91,27 +99,52 @@ def update_bill(id):
         return jsonify({"message": "No input data provided"}), 400
     
     try:
+        # The status belongs to the lifecycle endpoints, and a posted bill is
+        # frozen because its lines are already in the ledger (F-02, F-08).
+        validate_bill_update(bill, json_data)
         # load(instance=bill) will update the existing object
         updated_bill = bill_schema.load(json_data, instance=bill, partial=True)
-        
-        # If the bill is approved, sync GL
-        if updated_bill.status in ['approved', 'paid', 'overdue']:
-            sync_bill_gl(updated_bill.id)
-            
         db.session.commit()
         return bill_schema.jsonify(updated_bill), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
     except IntegrityError:
         db.session.rollback()
         return jsonify({"message": "Bill number already exists"}), 400
 
 @bills_bp.route('/bills/<int:id>', methods=['DELETE'])
 def delete_bill(id):
+    """Delete a draft bill. A posted one has to be voided instead (F-04)."""
     bill = db.get_or_404(Bill, id)
-    db.session.delete(bill)
-    db.session.commit()
-    return jsonify({"message": "Bill deleted"}), 200
+    try:
+        delete_bill_service(bill)
+        db.session.commit()
+        return jsonify({"message": "Bill deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
+
+@bills_bp.route('/bills/<int:id>/void', methods=['POST'])
+def void_bill_endpoint(id):
+    """Void a bill, keeping it and reversing its ledger entry (F-04, F-05).
+
+    An optional `{"date": "YYYY-MM-DD"}` in the body records when the void was
+    decided; it defaults to today and must fall in an open accounting period.
+    """
+    payload = request.get_json(silent=True) or {}
+    try:
+        bill = void_bill(id, parse_date(payload.get('date'), "Void date"))
+        db.session.commit()
+        return bill_schema.jsonify(bill), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
+    except IntegrityError as e:
+        db.session.rollback()
+        return jsonify({"message": "Integrity error", "details": str(e)}), 400
 
 @bills_bp.route('/bills/<int:id>/post', methods=['POST'])
 def post_bill_endpoint(id):
@@ -140,17 +173,20 @@ def create_bill_line():
         return jsonify({"message": "No input data provided"}), 400
     
     try:
+        # A line of a posted bill would change what that bill already reported,
+        # so lines are only added while it is a draft (F-08).
+        validate_document_is_editable(
+            db.session.get(Bill, json_data.get('bill_id')), "Bill"
+        )
         new_line = bill_line_schema.load(json_data)
         db.session.add(new_line)
-        
-        # If the bill is approved, sync GL
-        if new_line.bill and new_line.bill.status in ['approved', 'paid', 'overdue']:
-            sync_bill_gl(new_line.bill.id)
-            
         db.session.commit()
         return bill_line_schema.jsonify(new_line), 201
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
     except IntegrityError as e:
         db.session.rollback()
         return jsonify({"message": "Integrity error", "details": str(e)}), 400
@@ -208,16 +244,15 @@ def update_bill_line(id):
         return jsonify({"message": "No input data provided"}), 400
     
     try:
+        validate_document_is_editable(line.bill, "Bill")
         updated_line = bill_line_schema.load(json_data, instance=line, partial=True)
-        
-        # If the bill is approved, sync GL
-        if updated_line.bill and updated_line.bill.status in ['approved', 'paid', 'overdue']:
-            sync_bill_gl(updated_line.bill.id)
-            
         db.session.commit()
         return bill_line_schema.jsonify(updated_line), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
     except IntegrityError:
         db.session.rollback()
         return jsonify({"message": "Integrity error"}), 400
@@ -225,14 +260,11 @@ def update_bill_line(id):
 @bills_bp.route('/bill_lines/<int:id>', methods=['DELETE'])
 def delete_bill_line(id):
     line = db.get_or_404(BillLine, id)
-    bill_id = line.bill_id
-    bill_status = line.bill.status if line.bill else None
-    
-    db.session.delete(line)
-    
-    # If the bill is approved, sync GL
-    if bill_id and bill_status in ['approved', 'paid', 'overdue']:
-        sync_bill_gl(bill_id)
-        
-    db.session.commit()
-    return jsonify({"message": "Bill line deleted"}), 200
+    try:
+        validate_document_is_editable(line.bill, "Bill")
+        db.session.delete(line)
+        db.session.commit()
+        return jsonify({"message": "Bill line deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400

@@ -51,8 +51,14 @@ class InvoiceLineSchema(ma.SQLAlchemyAutoSchema):
 
 class InvoiceSchema(ma.SQLAlchemyAutoSchema):
     invoice_number = fields.String(required=False, allow_none=True, validate=validate.Length(max=50))
-    status = fields.String(validate=validate.OneOf(['draft', 'approved', 'sent', 'paid', 'overdue', 'cancelled']))
+    #: Owned by the lifecycle endpoints (`/post`, `/send`, `/mark-paid`, `/void`),
+    #: which validate the change and keep the ledger in step. Loadable here, a
+    #: `PUT {"status": "approved"}` would post an invoice with no date, line or
+    #: payment validation at all (F-02).
+    status = fields.String(dump_only=True)
     notes = fields.String(required=False, allow_none=True)
+    #: Set by the void endpoint, which is what dates the reversing entry.
+    cancelled_date = fields.Date(dump_only=True)
     subtotal = fields.Decimal(dump_only=True)
     tax = fields.Decimal(dump_only=True)
     tax_breakdown = fields.List(fields.Dict(), dump_only=True)

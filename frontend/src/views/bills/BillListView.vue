@@ -149,6 +149,12 @@ import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import { billStatusClasses } from "../../utils/statusStyles";
 import { formatMoney } from "../../utils/currencies";
+import { apiErrorMessage } from "../../utils/apiErrors";
+import {
+  canDelete,
+  canVoid,
+  voidConfirmation,
+} from "../../utils/documentWorkflow";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
@@ -208,15 +214,32 @@ const fetchBills = async () => {
 };
 
 // Row actions live behind the row's "more" menu; the row itself already opens
-// the bill, so no separate edit affordance is needed.
-const rowActions = (bill) => [
-  {
-    label: "Delete",
-    icon: "delete",
-    tone: "error",
-    onClick: () => confirmDelete(bill),
-  },
-];
+// the bill, so no separate edit affordance is needed. Only a draft can be
+// deleted — a posted bill has to be voided, which keeps it and reverses its
+// ledger entry.
+const rowActions = (bill) => {
+  const actions = [];
+
+  if (canVoid(bill)) {
+    actions.push({
+      label: "Void",
+      icon: "block",
+      tone: "error",
+      onClick: () => voidBill(bill),
+    });
+  }
+
+  if (canDelete(bill)) {
+    actions.push({
+      label: "Delete",
+      icon: "delete",
+      tone: "error",
+      onClick: () => confirmDelete(bill),
+    });
+  }
+
+  return actions;
+};
 
 const editBill = (id) => {
   router.push(`/bills/${id}/edit`);
@@ -240,12 +263,22 @@ const confirmDelete = async (bill) => {
       fetchBills();
     } catch (error) {
       console.error("Failed to delete bill:", error);
-      const message =
-        error.response?.data?.message ||
-        error.response?.data?.msg ||
-        "Failed to delete bill.";
-      alert(message);
+      alert(apiErrorMessage(error, "Failed to delete bill."));
     }
+  }
+};
+
+const voidBill = async (bill) => {
+  if (!confirm(voidConfirmation("bill", bill.bill_number))) return;
+
+  try {
+    await billService.voidBill(bill.id);
+    fetchBills();
+  } catch (error) {
+    // The API refuses a bill that still has payments recorded against it, and
+    // its message says so — repeat that instead of a generic failure.
+    console.error("Failed to void bill:", error);
+    alert(apiErrorMessage(error, "Failed to void bill."));
   }
 };
 

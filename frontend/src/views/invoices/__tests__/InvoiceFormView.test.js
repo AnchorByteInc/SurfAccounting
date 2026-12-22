@@ -26,6 +26,35 @@ vi.mock("../../../services/accountService");
 vi.mock("../../../services/taxService");
 vi.mock("../../../services/itemService");
 
+// `NavbarActions` collapses every action but the primary one into the overflow
+// menu on phones, so the tests below pin the viewport to a desktop width and
+// read the actions straight off the bar.
+const originalMatchMedia = window.matchMedia;
+
+const setDesktopViewport = () => {
+  window.matchMedia = vi.fn((query) => ({
+    matches: true,
+    media: query,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+};
+
+// Titles of the actions in the navbar bar.
+const navbarTitles = () =>
+  Array.from(document.querySelectorAll("#navbar-actions button")).map(
+    (button) => button.getAttribute("title"),
+  );
+
+const clickNavbarAction = async (title) => {
+  const button = Array.from(
+    document.querySelectorAll("#navbar-actions button"),
+  ).find((candidate) => candidate.getAttribute("title") === title);
+  expect(button).toBeTruthy();
+  button.click();
+  await flushPromises();
+};
+
 describe("InvoiceFormView.vue", () => {
   const mockCustomers = [
     { id: 1, name: "Customer A" },
@@ -77,6 +106,7 @@ describe("InvoiceFormView.vue", () => {
   });
 
   afterEach(() => {
+    window.matchMedia = originalMatchMedia;
     ["navbar-actions", "navbar-title"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
@@ -455,5 +485,129 @@ describe("InvoiceFormView.vue", () => {
     ).map((button) => button.getAttribute("title"));
     expect(titles).toContain("Record Payment");
     expect(titles).not.toContain("Mark as Paid (nothing outstanding)");
+  });
+
+  // The API owns the lifecycle: a status is set by /post, /send, /mark-paid and
+  // /void, a posted invoice is frozen, and only a draft can be deleted. These
+  // tests pin the form to that contract.
+
+  const invoiceWith = (overrides = {}) => ({
+    id: 1,
+    invoice_number: "INV-0001",
+    status: "draft",
+    issue_date: "2026-01-01",
+    due_date: "2026-01-31",
+    total: "100.00",
+    balance: "100.00",
+    lines: [
+      {
+        id: 1,
+        description: "Consulting",
+        quantity: 1,
+        unit_price: 100,
+        line_total: 100,
+        account_id: 1,
+        taxes: [],
+      },
+    ],
+    ...overrides,
+  });
+
+  const mountEdit = async (invoiceData) => {
+    useRoute.mockReturnValue({ params: { id: String(invoiceData.id) } });
+    invoiceService.getInvoice.mockResolvedValue({ data: invoiceData });
+    const wrapper = mount(InvoiceFormView, {
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+      },
+    });
+    await flushPromises();
+    return wrapper;
+  };
+
+  it("offers Save and Delete, and no Void, while the invoice is a draft", async () => {
+    setDesktopViewport();
+    const wrapper = await mountEdit(invoiceWith());
+
+    expect(navbarTitles()).toContain("Update Invoice");
+    expect(navbarTitles()).toContain("Delete Invoice");
+    expect(navbarTitles()).not.toContain("Void Invoice");
+
+    // A draft is the one status whose amounts are not in the ledger yet, so it
+    // is the only one the form may still edit.
+    expect(wrapper.find("fieldset").element.disabled).toBe(false);
+    expect(wrapper.text()).not.toContain("can no longer be edited");
+  });
+
+  it("offers Void instead of Save and Delete once the invoice is posted", async () => {
+    setDesktopViewport();
+    const wrapper = await mountEdit(invoiceWith({ status: "approved" }));
+
+    expect(navbarTitles()).toContain("Void Invoice");
+    expect(navbarTitles()).not.toContain("Update Invoice");
+    expect(navbarTitles()).not.toContain("Delete Invoice");
+
+    // The form is read-only: the API refuses a rewrite of a posted invoice.
+    expect(wrapper.find("fieldset").element.disabled).toBe(true);
+    expect(wrapper.text()).toContain("can no longer be edited");
+  });
+
+  it("voids a posted invoice instead of rewriting its status", async () => {
+    setDesktopViewport();
+    invoiceService.voidInvoice.mockResolvedValue({
+      data: invoiceWith({ status: "cancelled" }),
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    await mountEdit(invoiceWith({ status: "approved" }));
+    await clickNavbarAction("Void Invoice");
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining("reversing entry"),
+    );
+    expect(invoiceService.voidInvoice).toHaveBeenCalledWith("1");
+    // The status is owned by the lifecycle endpoints; a PUT carrying it is
+    // refused, so the form must never send one.
+    expect(invoiceService.updateInvoice).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it("shows the API's message when a void is refused", async () => {
+    setDesktopViewport();
+    const message =
+      "Invoice INV-0001 has 1 payment(s) recorded against it. Delete them " +
+      "before voiding the invoice, so the cash and the receivable are both " +
+      "taken back.";
+    invoiceService.voidInvoice.mockRejectedValue({
+      response: { status: 400, data: { message } },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    await mountEdit(invoiceWith({ status: "approved" }));
+    await clickNavbarAction("Void Invoice");
+
+    expect(alertSpy).toHaveBeenCalledWith(message);
+    alertSpy.mockRestore();
+    confirmSpy.mockRestore();
+  });
+
+  it("shows the API's message when a delete is refused", async () => {
+    setDesktopViewport();
+    const message =
+      "Invoice INV-0001 is sent, so it cannot be deleted. Void it instead: " +
+      "that keeps the document and its ledger entry and posts a reversal.";
+    invoiceService.deleteInvoice.mockRejectedValue({
+      response: { status: 400, data: { msg: message } },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    await mountEdit(invoiceWith());
+    await clickNavbarAction("Delete Invoice");
+
+    expect(alertSpy).toHaveBeenCalledWith(message);
+    alertSpy.mockRestore();
+    confirmSpy.mockRestore();
   });
 });

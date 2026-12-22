@@ -1,0 +1,1168 @@
+# Issues & Missing Features — Review TODO
+
+A review of the whole application from two angles: **financial integrity** (does the
+ledger stay true?) and **security** (who can do what, and what happens if they
+shouldn't). Everything below is a finding with a suggested fix, ordered so that the
+first items are the ones that can silently lose or misstate money.
+
+- **Reviewed:** `backend/` (Flask API, models, services, utils), `mcp_server/`
+  (MCP tool server), `frontend/` (Vue SPA), `docker/` + `Dockerfile` +
+  `compose.yaml` (deployment), `migrations/`, `tests/`.
+- **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
+  `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
+  defects below are covered by it.
+- **Since then:** 338 backend and 143 frontend tests pass, the migration head is
+  `c3a1f7b20d84` (void dates and the number counter), and
+  [A.1](#a1-payments) and [A.2](#a2-documents-invoices-and-bills) are fixed in
+  full — see [Done since this review](#suggested-sequencing).
+- **Method:** static reading of every module plus targeted runtime reproduction
+  against an in-memory SQLite app. Findings marked **[verified]** were reproduced
+  with the snippets in [Appendix A](#appendix-a--reproduction-recipes); the rest
+  are established by reading the code (file:line given).
+
+Severity legend:
+
+| Severity | Meaning |
+| --- | --- |
+| **P0 — Critical** | Silently corrupts the ledger, destroys audit history, or grants unauthorised access. Fix before any real data is entered. |
+| **P1 — High** | Produces wrong financial statements/reports, or a realistic privilege/session compromise. |
+| **P2 — Medium** | Weakens controls, degrades data quality, or blocks a normal workflow. |
+| **P3 — Low** | Correctness nits, hardening, developer-experience. |
+
+---
+
+## Executive summary — the ten things to fix first
+
+1. **`POST /api/payments` records a payment twice and posts nothing to the ledger**
+   when the invoice is not payable. The route catches the service's `ValueError`
+   and falls back to a "plain CRUD save" *after* the service already flushed the
+   first row. `[verified]` → [F-01](#f-01) · ✅ **Fixed**
+2. **`status` is client-writable on invoices and bills.** One `PUT` approves a
+   draft inside a *closed* accounting period (no date check, no line validation),
+   or marks an invoice `paid` with **zero** cash received. `[verified]` →
+   [F-02](#f-02) · ✅ **Fixed**
+3. **Double entry is not enforced on journal *lines*.** `POST/PUT/DELETE
+   /api/journal_entry_lines` bypasses the balance check entirely; editing one line
+   of a posted entry leaves the trial balance permanently non-zero. `[verified]` →
+   [F-03](#f-03)
+4. **Deleting a posted invoice/bill hard-deletes the document *and* its ledger
+   entry.** The audit trail and the invoice-number history disappear together.
+   `[verified]` → [F-04](#f-04) · ✅ **Fixed**
+5. **Voiding a partially paid bill erases the bill's entry but keeps the payment's**
+   — A/P GL and vendor balance then disagree forever. `[verified]` → [F-05](#f-05) · ✅ **Fixed**
+6. **Deleting a payment leaves its journal entry behind**, so cash and A/R stay
+   overstated. `[verified]` → [F-06](#f-06) · ✅ **Fixed**
+7. **Draft invoices/bills are counted in customer/vendor balances and in the A/R /
+   A/P aging reports**, so the subsidiary ledger never matches the GL whenever a
+   draft exists — and the built-in integrity check therefore always fails.
+   `[verified]` → [F-07](#f-07) · ✅ **Fixed**
+8. **A default `admin` / `admin123` user is seeded and the container seeds by
+   default.** → [S-01](#s-01)
+9. **There is no authorisation model.** `is_admin` is never checked anywhere: any
+   authenticated user (or any API key) can create other users *including admins*,
+   mint and revoke API keys, and rewrite settings. `[verified]` → [S-02](#s-02)
+10. **API keys are unscoped master keys, and the MCP server exposes write tools.**
+    A key minted for read-only AI assistance can approve, void and pay invoices.
+    → [S-07](#s-07), [S-08](#s-08)
+
+---
+
+## Part A — Financial integrity
+
+The ledger is the product. Every issue in this part either breaks the
+`Assets = Liabilities + Equity` invariant, desynchronises the general ledger from
+its subsidiary ledgers (customer/vendor balances, document balances), or destroys
+the evidence needed to reconstruct what happened.
+
+### A.1 Payments
+
+**Status:** all five findings in this section are fixed — [F-01](#f-01),
+[F-10](#f-10), [F-11](#f-11), [F-12](#f-12), [F-13](#f-13). Each item's
+**Fixed** note says what changed and which test pins it down.
+
+<a id="f-01"></a>
+#### F-01 — A rejected payment is still persisted, and the API then saves a second one `[verified]` · **P0** · ✅ **Fixed**
+
+- **Where:** `backend/payments/__init__.py:36-44` (and `:145-161` for vendor
+  payments), `backend/services/payment_service.py:30-40` + `:43-50`,
+  `:132-154`.
+- **What happens:** `apply_payment()` creates the `Payment`, calls
+  `db.session.add()` and `db.session.flush()` *before* it validates that the
+  invoice is payable. When the invoice is a draft it raises `ValueError`. The
+  route's `except ValueError:` branch then loads the JSON payload **again** and
+  commits it as a second, unposted payment.
+- **Observed:** paying a draft invoice returns `201` with `2` `payments` rows,
+  `0` `PAY` journal entries, invoice `balance = 0.00`, invoice status still
+  `draft`.
+- **Why it matters:** the customer balance, the payment register and the cash
+  account disagree three ways; the money never reaches the GL; and the caller is
+  told the write succeeded. The same path swallows the "Insufficient cash
+  balance" and "closed accounting period" refusals, i.e. **every deliberate
+  guard in the payment service can be bypassed by triggering it.**
+- **Fix:** delete the fallback branch. Let the service own the write, catch
+  `ValueError` → `400` with the message, and never re-load the payload. Validate
+  *before* mutating the session (or wrap the whole service call in
+  `db.session.begin_nested()` and roll back on error).
+- **Done when:** a test asserts `POST /api/payments` against a draft invoice
+  returns `400`, leaves `Payment.query.count() == 0` and creates no journal entry.
+- **Fixed:** the fallback branch is gone. `backend/payments/__init__.py` now loads
+  the payload, hands it to `payment_service.apply_payment()` /
+  `apply_vendor_payment()` and turns the service's `ValueError` into a `400`
+  without re-reading the JSON. The service validates *before* it creates the row —
+  open period, positive amount, document payable, ownership, overpayment — so a
+  refusal leaves no `payments` row and no journal entry behind. Covered by
+  `tests/test_payment_controls.py`:
+  `test_a_payment_against_a_draft_invoice_is_refused_and_not_persisted`,
+  `test_a_payment_to_a_draft_bill_is_refused_and_not_persisted`,
+  `test_a_payment_in_a_closed_period_is_refused_and_not_persisted` and
+  `test_a_posted_payment_writes_exactly_one_row_and_one_entry`.
+
+<a id="f-10"></a>
+#### F-10 — Overpayments are silently swallowed · **P1** · ✅ **Fixed**
+
+- **Where:** `backend/models/document.py:233-245` (`balance = max(total - total_paid, 0)`),
+  `backend/services/payment_service.py:18-107`, `:109-237`.
+- **What happens:** nothing checks `amount <= document.balance`. A 500 payment on
+  a 100 invoice credits A/R (or debits A/P) with 500 while the document balance
+  clamps to 0. The excess is not recorded as a customer credit, prepayment or
+  vendor credit anywhere.
+- **Why it matters:** A/R goes negative in the GL with no explanation, the
+  customer's statement shows 0, and the integrity check reports a subsidiary
+  mismatch. In practice the user's only recovery is a manual journal entry.
+- **Fix:** reject `amount > balance` with a clear message, and model unapplied
+  cash explicitly (a `CustomerCredit`/prepayment account) if partial overpayment
+  is a legitimate case.
+- **Fixed:** `apply_payment()` / `apply_vendor_payment()` refuse an amount above
+  what the document still owes, before anything is written. The outstanding
+  amount is summed from the document's payments
+  (`payment_service._outstanding`) rather than read from the `balance` column,
+  which is only as fresh as the last flush. Unapplied cash is still not modelled,
+  so the message tells the user to record the excess as a separate receipt;
+  a prepayment account remains **M-05**. Covered by
+  `test_a_payment_larger_than_the_outstanding_balance_is_refused`,
+  `test_payments_may_clear_a_document_exactly_but_never_beyond_it` and
+  `test_a_vendor_payment_larger_than_the_outstanding_balance_is_refused`.
+
+<a id="f-11"></a>
+#### F-11 — A payment can be applied to another party's document · **P1** · ✅ **Fixed**
+
+- **Where:** `backend/services/payment_service.py:43-50` (invoice),
+  `:147-154` (bill), `backend/payments/schemas.py:43-48`, `:102-107`.
+- **What happens:** the schema only checks that the invoice/bill *exists*; the
+  service never compares `invoice.customer_id` with the `customer_id` on the
+  payment. `{"customer_id": 1, "invoice_id": 99}` (invoice 99 belonging to
+  customer 2) is accepted and reduces customer 2's invoice while crediting
+  customer 1's A/R.
+- **Fix:** validate ownership in the service (single place), not in the schema.
+- **Fixed:** ownership is checked in `payment_service._invoice_to_pay()` and
+  `_bill_to_pay()`, the one place both sides of the payment are in hand: the
+  document's `customer_id`/`vendor_id` must equal the payment's, and the message
+  names both parties. The schema keeps only the existence check that produces a
+  field-level error. Covered by
+  `test_a_payment_cannot_settle_another_customers_invoice` and
+  `test_a_vendor_payment_cannot_settle_another_vendors_bill`.
+
+<a id="f-12"></a>
+#### F-12 — Editing or deleting a payment does not touch the ledger · **P1** · ✅ **Fixed**
+
+- **Where:** `backend/payments/__init__.py:103-125` (`PUT`, `DELETE`),
+  `:220-242` (vendor equivalents).
+- **What happens:** `PUT` can change `amount`, `date`, `invoice_id`,
+  `account_id` on an existing payment; the `PAY-<id>` journal entry is never
+  re-derived. `DELETE` removes the payment and leaves the journal entry
+  `[verified]` ([F-06](#f-06)).
+- **Fix:** make payments immutable-after-posting (void + re-enter, as most
+  bookkeeping systems do), or re-derive the entry from the payment on every
+  change and delete it on removal. Add a closed-period check on both.
+- **Fixed:** payments are immutable after posting. `PUT /api/payments/<id>` and
+  `PUT /api/vendor_payments/<id>` accept `method` (and `reference` on a vendor
+  payment) and refuse `amount`, `date`, `account_id`, `customer_id`/`vendor_id`,
+  `invoice_id`/`bill_id` and `settlement_amount` with a message pointing at
+  delete-and-re-enter. A descriptive edit re-derives the `PAY`/`VPAY` entry so
+  its descriptions stay in step. `DELETE` removes the entry through the shared
+  `utils/ledger.delete_source_journal()` and recalculates the document, putting
+  an invoice or bill back from `paid` to `approved` when the removed payment
+  leaves a balance owing. Both refuse a payment dated inside a closed period.
+  Covered by
+  `test_deleting_a_payment_removes_its_journal_entry_and_reopens_the_invoice`,
+  `test_deleting_a_vendor_payment_removes_its_journal_entry`,
+  `test_the_amount_of_a_posted_payment_cannot_be_edited`,
+  `test_a_descriptive_edit_keeps_the_entry_in_step` and
+  `test_a_payment_in_a_closed_period_cannot_be_deleted`.
+
+<a id="f-13"></a>
+#### F-13 — Negative-cash protection is asymmetric · **P2** · ✅ **Fixed**
+
+- **Where:** `backend/services/payment_service.py:188-195` (vendor payment checks
+  the linked bank balance) vs `:18-107` (customer payment does not).
+- **What happens:** paying a vendor is blocked when it would overdraw the linked
+  bank account; receiving a customer payment that *increases* cash is checked
+  while a customer *refund* (which decreases it) is not. There is also no
+  equivalent guard on journal entries that debit a bank account.
+- **Fix:** move the check into one helper used by every path that credits a bank
+  or cash account, or drop it entirely and rely on reporting (a half-applied
+  control is worse than none).
+- **Fixed:** the check now lives in one helper,
+  `utils/ledger.ensure_sufficient_cash()`, and every path that credits a bank,
+  cash or card account calls it — today that is the vendor payment, which is the
+  only outflow in the payment API. A customer payment debits cash, so it is an
+  inflow and is correctly not checked; a future refund path must call the same
+  helper rather than growing a second rule. Manual journal entries are
+  deliberately left unguarded: they are the escape hatch for adjustments, and
+  blocking them would only push the same entry through a different door, so the
+  control is applied where money actually moves rather than half-applied
+  everywhere. Covered by
+  `test_a_vendor_payment_cannot_overdraw_the_linked_bank_account` and
+  `test_cash_received_is_not_blocked_by_the_outflow_guard`.
+
+### A.2 Documents (invoices and bills)
+
+**Status:** all eight findings in this section are fixed — [F-02](#f-02),
+[F-04](#f-04), [F-05](#f-05), [F-06](#f-06), [F-07](#f-07), [F-08](#f-08),
+[F-19](#f-19), [F-22](#f-22). Each item's **Fixed** note says what changed and
+which test pins it down. The through-line is one rule: a document's status is the
+ledger's view of it, so only a `draft` may be edited or deleted, every other
+status is reached through a function that validates, and leaving the flow is a
+*void* — which keeps the document and posts a reversing entry — rather than a
+delete.
+
+<a id="f-02"></a>
+#### F-02 — `status` is mass-assignable, bypassing the whole posting pipeline `[verified]` · **P0** · ✅ **Fixed**
+
+- **Where:** `backend/invoices/schemas.py:54`, `backend/bills/schemas.py:48`
+  (both loadable), reached via `backend/invoices/__init__.py:86-102` and
+  `backend/bills/__init__.py:86-107`.
+- **What happens:** `PUT /api/invoices/<id> {"status": "approved"}` writes a
+  journal entry through `sync_invoice_journal()` — which performs **no**
+  `validate_date_is_open`, no `validate_date_order` and no line validation.
+  `PUT {"status": "paid"}` sets `balance` to `0` with no payment at all.
+  `PUT {"status": "cancelled"}` voids a paid invoice.
+- **Observed:** a draft invoice dated `2024-01-15` was approved via `PUT` while
+  the 2024 accounting period was **closed**, and a GL entry dated `2024-01-15`
+  was created. A second `PUT {"status": "paid"}` returned `200` with
+  `balance = 0.00` and `payments = 0`.
+- **Why it matters:** the closed-period lock, the posting validations and the
+  payment requirement are all optional. This is the single most direct route to
+  a falsified ledger.
+- **Fix:** mark `status` (and `invoice_number` / `bill_number`) `dump_only` in
+  both schemas; expose status changes only through the lifecycle endpoints
+  (`/post`, `/send`, `/mark-paid`, `/void`), each of which validates. Add a
+  `validate_date_is_open()` call inside `sync_invoice_journal()` /
+  `sync_bill_gl()` as a second line of defence.
+- **Fixed:** `status` is `dump_only` in both schemas, so the loader cannot set it
+  at all, and `validate_invoice_update()` / `validate_bill_update()` refuse an
+  update that *changes* it or the document number — echoing the value back
+  unchanged, which is what a form that loads a document and saves it does, is
+  still accepted. Every status now moves through a lifecycle function that
+  validates it (`/post`, `/send`, `/mark-paid` and the new `/void`), and
+  `sync_invoice_journal()` / `sync_bill_gl()` call `validate_date_is_open()`
+  themselves whenever they create an entry or change its date, so no caller can
+  post into a closed period even by bypassing the services. The MCP tools lost
+  their `status` parameter for the same reason. Covered by
+  `test_approving_an_invoice_through_an_update_is_refused`,
+  `test_marking_an_invoice_paid_through_an_update_is_refused`,
+  `test_the_invoice_number_cannot_be_rewritten`,
+  `test_the_ledger_sync_refuses_a_posting_into_a_closed_period` and
+  `test_status_cannot_be_set_through_an_update` (invoices and bills).
+
+<a id="f-08"></a>
+#### F-08 — Posted documents stay fully editable and silently rewrite their ledger entry · **P0** · ✅ **Fixed**
+
+- **Where:** `backend/invoices/__init__.py:86-102`, `:221-243`,
+  `backend/bills/__init__.py:86-107`, `:203-238`,
+  `backend/models/document.py:291-343`, `backend/services/invoice_service.py:15-125`,
+  `backend/services/bill_service.py:67-177`.
+- **What happens:** `prepare_documents()` recalculates totals and calls
+  `sync_ledger()` for every touched document. `sync_invoice_journal()` then
+  **deletes and rebuilds** the entry's lines. So editing a line description on a
+  `paid` invoice in a closed month silently restates that month's revenue and
+  A/R, with no re-approval, no closed-period check, no reversal and no record of
+  what changed.
+- **Fix:** freeze posted documents (`approved`/`sent`/`paid`) at the API layer —
+  edits must go through an explicit "amend"/"credit note" flow that posts a
+  reversal plus a corrected entry, and is refused for closed periods.
+- **Fixed:** a posted document is frozen. `PUT /api/invoices/<id>` and
+  `PUT /api/bills/<id>` refuse every change once the status has left `draft`, and
+  so do the line endpoints (`POST`/`PUT`/`DELETE` on `/api/invoice_lines` and
+  `/api/bill_lines`), so the entry cannot be rewritten from any direction. The
+  correction path is the void below — it reverses the posting and the user enters
+  a corrected document, which leaves what was reported and what changed side by
+  side instead of overwriting one with the other; a dedicated amend/credit-note
+  flow remains **M-03**. The SPA turns the form read-only and replaces Save with
+  Void once a document is posted. Covered by
+  `test_a_posted_invoice_cannot_be_updated`,
+  `test_a_posted_bill_cannot_be_updated`,
+  `test_a_line_of_a_posted_bill_cannot_be_edited`,
+  `test_a_line_cannot_be_added_to_a_posted_invoice`,
+  `test_a_line_cannot_be_deleted_from_a_posted_invoice` and
+  `test_a_draft_invoice_can_still_be_updated`.
+
+<a id="f-04"></a>
+#### F-04 — Deleting a posted document destroys the ledger entry and the numbering history `[verified]` · **P0** · ✅ **Fixed**
+
+- **Where:** `backend/invoices/__init__.py:104-109`,
+  `backend/bills/__init__.py:109-114`, `backend/models/document.py:325-328`
+  (`sync_ledger(delete=True)`), `backend/services/invoice_service.py:31-37`.
+- **What happens:** `DELETE /api/invoices/<id>` is unconditional. The ORM cascade
+  removes the lines, the `before_flush` hook removes the journal entry, and the
+  invoice number is freed for reuse by the `max(number)+1` generator.
+- **Observed:** deleting an approved invoice returned `200`; the invoice and its
+  GL entry both ceased to exist.
+- **Why it matters:** in most jurisdictions a posted sales document must be
+  retained and cancelled, never erased; and reused document numbers are a
+  classic audit finding. The MCP server is stricter here (`delete_invoice`
+  refuses non-drafts) — the REST API is not, and the frontend offers "Delete" on
+  every row (`frontend/src/views/invoices/InvoiceListView.vue:201-209`).
+- **Fix:** allow deletion of drafts only; for anything else require
+  `void`/`cancel`, which sets `status='cancelled'` and posts a **reversing**
+  entry instead of deleting the original.
+- **Fixed:** `DELETE` is drafts-only (`delete_invoice()` / `delete_bill()`, both
+  refusing a voided document as well). Anything posted is voided instead:
+  `POST /api/invoices/<id>/void` and `POST /api/bills/<id>/void` set
+  `status='cancelled'`, record `cancelled_date`, and post a *reversing* entry
+  (`source_module` `INVR` / `BILLR`) dated on the day of the void — which must
+  fall in an open period — leaving the original entry, the document and its
+  number exactly where they were. The number is no longer reusable either
+  ([F-19](#f-19)). The SPA offers Delete only on a draft and Void on a posted
+  document. Covered by `test_a_posted_invoice_cannot_be_deleted`,
+  `test_a_posted_bill_cannot_be_deleted`,
+  `test_deleting_a_draft_invoice_leaves_no_ledger_entry_behind`,
+  `test_voiding_an_invoice_keeps_it_and_reverses_its_entry`,
+  `test_voiding_a_bill_keeps_it_and_reverses_its_entry`,
+  `test_an_invoice_cannot_be_voided_into_a_closed_period`,
+  `test_cancelling_a_bill_through_the_model_still_reverses_its_entry` and
+  `test_invoice_cancellation`.
+
+<a id="f-05"></a>
+#### F-05 — Voiding a partially paid bill leaves the payment posted `[verified]` · **P0** · ✅ **Fixed**
+
+- **Where:** `backend/services/bill_service.py:195-221`.
+- **What happens:** `void_bill()` refuses only `status == 'paid'`. A bill with a
+  50 payment against a 200 total is `approved` with `balance = 150`, so it can be
+  voided: the bill's journal entry is deleted, the `VPAY` payment entry survives,
+  and the vendor balance is recalculated to 0.
+- **Observed:** after voiding, `vendor.balance = 0.00` while the A/P GL balance
+  (credit − debit) was `-50.00`, with one orphaned `VPAY` entry.
+- **Fix:** refuse to void a bill with any payments, or reverse the bill entry
+  *and* every payment entry in the same operation, leaving both visible.
+- **Fixed:** `void_bill()` refuses a bill that has any payments recorded and tells
+  the user to delete them first — deleting a payment removes its `VPAY` entry
+  ([F-12](#f-12)), so the cash and the payable are taken back together and the
+  A/P control account keeps agreeing with the vendor balance. Voiding then posts
+  a reversal of the bill's own entry rather than deleting it. The same rule
+  guards an invoice. Covered by `test_a_partly_paid_bill_cannot_be_voided` and
+  `test_an_invoice_with_payments_cannot_be_voided`.
+
+<a id="f-06"></a>
+#### F-06 — Deleting a payment orphans its journal entry `[verified]` · **P0** · ✅ **Fixed**
+
+- **Where:** `backend/payments/__init__.py:120-125`, `:237-242`. Nothing anywhere
+  deletes entries with `source_module in ('PAY', 'VPAY')` (grep confirms only
+  `INV` and `BILL` are ever cleaned up).
+- **Observed:** one `PAY` journal entry before `DELETE`, still one after.
+- **Fix:** a single `delete_source_journal(module, id)` helper called from every
+  delete path, plus a periodic consistency check that reports entries whose
+  source no longer exists.
+- **Fixed:** fixed with [F-12](#f-12) — every delete path calls
+  `utils/ledger.delete_source_journal()`, which is what removes the `PAY` /
+  `VPAY` entry, and `backend/utils/ledger.py` now owns the module names in one
+  place (`SOURCE_MODELS`). The consistency check the finding also asks for now
+  exists: `get_integrity_check()` reports `orphaned_entries` — entries whose
+  `source_module`/`source_id` no longer resolve — and the integrity view shows
+  them as a card of their own. Covered by
+  `test_the_integrity_check_reports_an_entry_whose_source_is_gone`,
+  `test_deleting_a_payment_leaves_no_orphaned_entry`,
+  `test_deleting_a_payment_removes_its_journal_entry_and_reopens_the_invoice` and
+  `test_deleting_a_vendor_payment_removes_its_journal_entry`.
+
+<a id="f-07"></a>
+#### F-07 — Drafts are counted as receivables/payables, so the subsidiary ledger never matches the GL `[verified]` · **P1** · ✅ **Fixed**
+
+- **Where:** `backend/models/document.py:236-245` (a draft's `balance` = its
+  total), `:370-391` (`_recalculate_balance` excludes only `cancelled`),
+  `backend/services/invoice_service.py:229-243`,
+  `backend/services/bill_service.py:178-193`,
+  `backend/services/report_service.py:416-420` and `:476-480` (aging filters
+  exclude only `cancelled`).
+- **Observed:** a 100.00 draft invoice gives `customer.balance = 100.00` while the
+  A/R GL balance is `0`.
+- **Why it matters:** (a) the A/R and A/P aging reports overstate what is owed;
+  (b) `get_integrity_check()` compares `sum(Customer.balance)` against the A/R
+  account, so **it reports "fail" on any installation that has a draft** — which
+  trains users to ignore the one control that would catch F-03/F-05/F-06.
+- **Fix:** treat a draft's open amount as zero for balances and aging (report
+  drafts separately as "not yet issued"), or restrict the subsidiary balance to
+  posted statuses (`approved`/`sent`/`overdue`/`paid`).
+- **Fixed:** `LEDGER_STATUSES` (`approved`/`sent`/`paid`/`overdue`, in
+  `backend/models/document.py`) is now the single filter for everything that
+  derives a number from documents: the customer and vendor balances
+  (`_recalculate_balance`, `update_customer_balance`, `update_vendor_balance`)
+  and both aging reports. A draft is still listed as a document, just not as
+  money owed, and the integrity check now passes on an installation that has
+  drafts. Covered by `test_a_draft_invoice_is_not_a_receivable`,
+  `test_a_draft_bill_is_not_a_payable`,
+  `test_posting_a_draft_moves_it_into_the_balance` and the draft row added to
+  `test_aging_reports`.
+
+<a id="f-19"></a>
+#### F-19 — Document numbering is not a sequence · **P2** · ✅ **Fixed**
+
+- **Where:** `backend/models/invoice.py:49-74`.
+- **What happens:** the next number is `max(INV-####) + 1` read from the most
+  recently *inserted* row, inside a flush. Concurrent creates race (the unique
+  constraint turns the loser into a `400`), deletions leave gaps, and `PUT`
+  allows `invoice_number` to be rewritten at will (also mass-assignable).
+- **Fix:** a per-year sequence table (or a database sequence) with the number
+  assigned on first save and immutable afterwards; refuse gaps in a "finalised"
+  state.
+- **Fixed:** numbers now come from `document_sequences`
+  (`backend/models/document_sequence.py`), a per-document-type counter advanced
+  by a single `UPDATE` — so the row lock, not a re-read of the documents,
+  decides the next number — that never moves backwards, so a deleted invoice's
+  number is never handed out again. The counter is seeded from the numbers
+  already in the table the first time it is used, and a document that arrives
+  pre-numbered (an import, or a hand-entered number) *reserves* its number so the
+  next one cannot collide with it. `invoice_number` is refused on update. Per-year
+  numbering would change the printed format, so it is left as a deliberate
+  decision rather than folded in here. Covered by
+  `test_a_deleted_invoice_number_is_not_handed_out_again`,
+  `test_an_explicitly_numbered_invoice_moves_the_counter_past_it`,
+  `test_invoice_numbers_are_generated_sequentially` and the schema guard in
+  `tests/test_migrations.py`.
+
+<a id="f-22"></a>
+#### F-22 — Documents can be `paid` with no cash · **P2** · ✅ **Fixed**
+
+- **Where:** `backend/models/document.py:244-245`
+  (`if balance <= 0 and total > 0 and status != 'draft': status = 'paid'`),
+  `backend/services/invoice_service.py:196-227` (`mark_invoice_paid`).
+- **What happens:** `mark-paid` is a legitimate operation for zero-value
+  invoices, but the same code path lets any user complete a document whose
+  balance was zeroed by an overpayment, a status `PUT`, or a line edit. Combined
+  with [F-02](#f-02) it is a one-request write-off.
+- **Fix:** derive `paid` only from recorded payments summing to the total; keep
+  `mark-paid` for zero-total documents only.
+- **Fixed:** `calculate_totals()` derives `paid` only when the recorded payments
+  cover the total, and `mark_invoice_paid()` is now for a document issued with no
+  value at all — an invoice that has a value is completed by recording a payment,
+  and the message says so. A balance that reads zero because of a line edit, an
+  overpayment or a status `PUT` can therefore no longer stand in for cash that
+  never arrived. The SPA only offers "Mark as Paid" when the total is zero.
+  Covered by `test_a_valued_invoice_cannot_be_marked_paid`,
+  `test_a_zero_value_invoice_can_still_be_completed`,
+  `test_a_document_is_only_paid_by_payments_that_cover_it` and
+  `test_valued_invoice_cannot_be_completed_without_a_payment`.
+
+### A.3 Journal entries and the general ledger
+
+<a id="f-03"></a>
+#### F-03 — The balance invariant is enforced on entries but not on lines `[verified]` · **P0**
+
+- **Where:** `backend/models/journal.py:36-43` (the `before_insert`/`before_update`
+  listener is registered on `JournalEntry`, never on `JournalEntryLine`),
+  `backend/journals/__init__.py:277-293` (create line), `:345-357` (update line),
+  `:360-365` (delete line).
+- **What happens:** all three line endpoints write straight through. Nothing
+  re-validates the parent entry.
+- **Observed:** create a balanced entry (D 100 / C 100), then `PUT` one line's
+  debit to 500 → `is_balanced() == False` and the trial-balance sum is `400.00`.
+- **Why it matters:** the entire reporting layer trusts this invariant. Once it
+  is broken, the balance sheet no longer balances and no report can be trusted.
+- **Fix:** (a) add `before_insert/before_update/before_delete` listeners on
+  `JournalEntryLine` that validate the *parent* entry (and that the parent's date
+  is in an open period); (b) as defence in depth, add a database-level check or a
+  `REPORT`-style reconciliation query in CI; (c) treat journal entries as
+  immutable once posted — corrections are reversing entries.
+
+<a id="f-21"></a>
+#### F-21 — CSV journal import bypasses the controls it should exercise · **P2**
+
+- **Where:** `backend/journals/__init__.py:131-272`.
+- **What happens:** no `validate_date_is_open()` (closed periods are writable
+  through import), `int(row.get('source_id'))` at `:195-197` is outside the
+  per-row `try` so one bad cell aborts the whole request with a `500`, `source_module`/
+  `source_id` are taken from the file (so an import can masquerade as the ledger
+  entry of an invoice), and the final `db.session.commit()` at `:264` commits the
+  rows that succeeded while reporting the rest as "errors" — a partial import
+  with no way to tell which half landed.
+- **Fix:** one transaction per entry with explicit success/failure reporting, a
+  dry-run mode, date-open validation, and server-assigned provenance fields.
+
+<a id="f-18"></a>
+#### F-18 — Reports: what is right, and what is missing · **P1**
+
+Working: `IncomeStatement`, `BalanceSheet`, `CashFlow`, `AR/AP aging`,
+`integrity-check` (`backend/reports/__init__.py`, `backend/services/report_service.py`).
+
+Gaps that make the reports unusable as a book of record:
+
+- **No trial balance** and **no general-ledger detail** (no "show me the activity
+  behind this account balance"). `IntegrityCheckView` shows one net sum; that is
+  the only ledger visibility in the product.
+- **No sales-tax / VAT return.** Taxes are modelled
+  (`backend/models/tax.py`) with a liability account per tax, but nothing
+  aggregates a period's tax collected vs paid.
+- **No customer or vendor statement.**
+- **No year-end close** and no retained-earnings rollover; the balance sheet's
+  equity line is "all-time net income" (`report_service.py:152-180`), so there is
+  no way to distinguish current-year from prior-year earnings and no way to
+  zero the revenue/expense accounts.
+- **Inactive accounts are included** in every report (no `is_active` filter), and
+  accounts with children are not subtotalled — there is no account hierarchy
+  roll-up despite `Account.parent_id` existing.
+- **All money is cast to `float` for output** (`report_service.py` throughout), so
+  large totals lose precision at the JSON boundary.
+
+<a id="f-15"></a>
+#### F-15 — The cash-flow statement cannot reconcile · **P1**
+
+- **Where:** `backend/services/report_service.py:192-409`.
+- **What happens:** cash accounts are found by matching `Account.subtype` against
+  literal strings (`'Bank'`, `'Cash%'`, `'Savings'`, …), operating/investing/
+  financing categories are matched the same way, and equity, tax payable and any
+  user-created subtype are not categorised at all. The dashboard uses a *third*
+  matching rule (`Account.subtype.in_(['Bank','Cash'])`,
+  `backend/dashboard/__init__.py:49-52`).
+- **Why it matters:** `net_operating + net_investing + net_financing` will not
+  equal `net_change_in_cash`, and the ending cash balance can differ from the
+  dashboard's "cash balance" for the same date. A statement of cash flows that
+  does not reconcile is worse than no statement.
+- **Fix:** add an explicit cash-flow category to `Account` (or a
+  `CashFlowCategory` mapping table) and assert the reconciliation in a test.
+
+### A.4 Posting rules, taxes and currency
+
+<a id="f-16"></a>
+#### F-16 — Tax rates are mutable with no effective date, and restate history · **P1**
+
+- **Where:** `backend/models/tax.py:16-30`, `backend/taxes/__init__.py:68-80`,
+  `backend/models/document.py:71-81`, `:249-273`.
+- **What happens:** line tax is **recomputed** from `tax.rate` every time a
+  document is recalculated (`calculate_totals()` → `base_totals()` →
+  `tax_amounts()`), and `calculate_totals()` runs on any flush that touches the
+  document. So changing a rate from 5 % to 7 % and then editing the description
+  of a line on a *posted* invoice silently re-posts it at 7 %. There is no
+  effective-dated rate and no snapshot of the rate used.
+- **Also:** `rate` is `Numeric(10, 4)`, so a rate such as 8.875 % cannot be
+  represented (stored as `0.0888`), and the UI round-trips it through a percent
+  float (`frontend/src/views/settings/TaxFormView.vue:129-134`).
+- **Fix:** store the applied rate/amount **on the line** at posting time
+  (`InvoiceLine.tax_rate`, `tax_amount`), make rates effective-dated and
+  immutable once used, and widen the column to `Numeric(10, 6)`.
+
+<a id="f-17"></a>
+#### F-17 — An account's `type` can be changed after postings, restating every report · **P1**
+
+- **Where:** `backend/accounts/schemas.py:18` (validated on the API),
+  `backend/accounts/__init__.py:105-120` (`PUT`), `:199-206` (bulk import builds
+  `Account(...)` directly, bypassing the schema entirely).
+- **What happens:** changing "Sales" from `Revenue` to `Asset` moves its whole
+  history from the P&L to the balance sheet. There is no guard, no warning and no
+  audit entry. The CSV importer also accepts any `type` string, which then
+  silently falls out of every report filter (`Account.type == 'Revenue'`).
+- **Fix:** refuse `type` changes once the account has journal lines (require a
+  new account + a reclassification entry), and validate CSV rows through
+  `account_schema` instead of constructing models by hand.
+
+<a id="f-20"></a>
+#### F-20 — Rounding and minor-unit assumptions · **P2**
+
+- **Where:** `backend/utils/money.py:6-15` (hard-coded 2 dp),
+  `backend/models/document.py:65-84`.
+- **Issues:**
+  - `tax_amounts()` computes tax on the **unrounded** `quantity × price`, while
+    `calculate_line_total()` stores the rounded line total. Tax on a line can
+    therefore be computed from a sub-cent base that the document never shows.
+  - Every amount is quantised to 2 dp globally, so 0-decimal (JPY) and
+    3-decimal (BHD, KWD) currencies are mis-stated by construction. Multi-currency
+    bills are supported (`backend/models/bill.py`), so this is reachable.
+  - The frontend computes its own totals in JS floats and never quantises per
+    line (`frontend/src/views/invoices/InvoiceFormView.vue:313-345`), so the
+    number on screen before saving can differ by cents from what is posted.
+
+<a id="f-14"></a>
+#### F-14 — The dashboard contradicts the financial statements `[verified]` · **P1**
+
+- **Where:** `backend/dashboard/__init__.py:21-45`, `:64-90`.
+- **What happens:**
+  - "Revenue" = `SUM(invoices.total)` for the month, including **draft** invoices
+    and **sales tax collected**. "Expenses" is the same for bills. "Net income" is
+    the difference of those two numbers, which is not net income under any
+    definition. The P&L for the same period will disagree.
+  - "Outstanding A/R/A/P" includes drafts ([F-07](#f-07); the aging reports no
+    longer do, but these tiles still sum `Invoice.balance` / `Bill.balance`
+    directly, which is what is left of this finding here).
+  - "Cash balance" matches `Account.subtype IN ('Bank','Cash')` exactly, while the
+    cash-flow report uses `ILIKE` patterns — the two can differ.
+  - The 6-month chart steps back in **30-day** increments
+    (`first_day_current_month - timedelta(days=i*30)`). `[verified]` For a period
+    starting in March 2026 the labels are `2025-10, 2025-11, 2025-12, 2025-12,
+    2026-01, 2026-03` — December appears twice and **February is missing**.
+- **Fix:** derive every dashboard figure from the same functions the reports use
+  (`get_income_statement`, `get_account_balance`), and compute month boundaries
+  with a real calendar helper.
+
+### A.5 Periods, FX and controls
+
+<a id="f-24"></a>
+#### F-24 — Accounting periods are barely a control · **P2**
+
+- **Where:** `backend/accounting_periods/__init__.py`, `backend/models/accounting_period.py`.
+- **Issues:** no overlap validation (two closed periods may cover the same date);
+  no `start_date <= end_date` validation; **no reopen** (a mistaken close can only
+  be fixed by deleting the period, which the API allows for any *open* period and
+  which leaves the ledger unprotected); no check that a period being closed is
+  internally consistent; `close` does not record who/when.
+- **Also:** the lock is only consulted by `validate_date_is_open()`, which is
+  called from the posting services — not from the line endpoints or the CSV
+  import (see [F-08](#f-08), [F-21](#f-21)). The ledger-sync helpers
+  (`sync_invoice_journal`, `sync_bill_gl`) now validate the date themselves as of
+  [F-02](#f-02), so posting a document or voiding one can no longer skip the
+  lock; the line endpoints and the CSV import still can.
+- **Fix:** validate ranges/overlaps on create, add `reopen` (audited), and call
+  `validate_date_is_open()` inside the ledger-sync helpers so no path can skip it.
+
+<a id="f-25"></a>
+#### F-25 — Foreign exchange is only realised on payment · **P2**
+
+- **Where:** `backend/services/fx_service.py`, `backend/services/payment_service.py:207-222`.
+- **What happens:** a foreign bill is translated once at its recorded rate and the
+  realised difference is booked when it is paid. Open foreign balances are never
+  revalued at period end, so A/P and expenses are understated/overstated until
+  settlement. Foreign *invoices* have no currency at all (`Invoice` has no
+  `currency`/`exchange_rate` columns, unlike `Bill`), so a foreign-currency sale
+  cannot be recorded correctly.
+- **Fix:** add currency/rate to invoices (symmetry with bills) and a period-end
+  revaluation routine that posts unrealised FX to the existing FX gain/loss
+  accounts.
+
+<a id="f-09"></a>
+#### F-09 — SQLite foreign keys are never enabled, so integrity is ORM-only · **P2**
+
+- **Where:** no `PRAGMA foreign_keys=ON` anywhere in the codebase (grep), and no
+  SQLAlchemy `connect` event to set it; `backend/config.py:46` defaults to SQLite.
+- **What happens:** the FK constraints in the models are decorative on the default
+  deployment. Some accidental protection exists because SQLAlchemy nullifies
+  children on delete and several FKs are `NOT NULL` (e.g. deleting a customer with
+  invoices raises `IntegrityError`, which is why the odd
+  `"NOT NULL constraint failed: invoices.customer_id"` mapping exists in
+  `backend/app.py:126-127`) — but every **nullable** FK is silently orphaned.
+  Deleting a `Tax` leaves dangling rows in `invoice_line_taxes` /
+  `bill_line_taxes` / `item_taxes`, after which an invoice's tax breakdown quietly
+  loses that tax and its posted total no longer reconciles.
+- **Fix:** enable `PRAGMA foreign_keys=ON` for SQLite (via a `connect` event), add
+  `ondelete` semantics where appropriate, and add a delete guard on `Tax`,
+  `Account` and `Item` when referenced by posted documents.
+
+---
+
+## Part B — Security
+
+### B.1 Authentication and authorisation
+
+<a id="s-01"></a>
+#### S-01 — A default `admin` / `admin123` account is seeded, and the container seeds by default · **P0**
+
+- **Where:** `backend/seed.py:21-29`; `docker/entrypoint.py:84-88`
+  (`SEED_DATABASE` defaults on); `compose.yaml` does not disable it.
+- **What happens:** any fresh deployment (`docker compose up`) starts with
+  `admin` / `admin123`, and nothing forces a change on first login.
+- **Fix:** generate a random password at seed time and print it once to the logs;
+  or require `ADMIN_PASSWORD` and refuse to seed without it; or force a password
+  change on first login. Set `SEED_DATABASE=false` in `compose.yaml` once an
+  instance is initialised.
+
+<a id="s-02"></a>
+#### S-02 — There is no authorisation model at all `[verified]` · **P0**
+
+- **Where:** `backend/app.py:36-77` (the only gate is "has a valid credential"),
+  `backend/models/user.py:15` (`is_admin` exists), and **no** use of `is_admin`
+  anywhere in `backend/` outside the seed and the bootstrap login.
+- **Observed:** a user with `is_admin = False` successfully created a new user
+  with `is_admin: true` (`201`), and could attempt to delete the admin account
+  (blocked only incidentally by an FK, not by a permission check).
+- **Also exposed to every authenticated user:** `GET/POST/DELETE /api/users`,
+  `GET/POST/DELETE /api/api-keys` (any key can list all keys), all settings
+  writes, and every financial write.
+- **Fix:** add a `role` on `User` (or enforce `is_admin`), a `@requires_admin`
+  decorator (or a `before_request` map of method+endpoint → required role), and
+  apply it to user management, API keys, settings and period close. The frontend
+  must gate the same routes (`frontend/src/router/index.js:228-253` currently
+  exposes `/settings/users` and `/settings/api-keys` to everyone).
+
+<a id="s-04"></a>
+#### S-04 — No brute-force protection `[verified]` · **P1**
+
+- **Where:** `backend/auth/__init__.py:13-34`.
+- **Observed:** 20 consecutive bad logins all returned `401`; there is no lockout,
+  no delay, no captcha and no `429`. There is also no rate limit in
+  `docker/nginx.conf.template` for `/api/auth/`.
+- **Fix:** per-IP and per-account throttling (`flask-limiter` or nginx
+  `limit_req`), exponential backoff, and an audit record of failed attempts.
+
+<a id="s-05"></a>
+#### S-05 — Password reset is weak in four ways · **P1**
+
+- **Where:** `backend/auth/__init__.py:36-74`.
+- **Issues:**
+  1. The token is stored **in plaintext** in `users.reset_token` and compared with
+     `==` (not constant-time, and readable by anyone with DB access).
+  2. It travels in a **URL query string** (`?token=…`), so it lands in browser
+     history, the `Referer` of any outbound link, and the gunicorn/nginx access
+     log (`access_log_format` logs the full request line,
+     `docker/gunicorn.conf.py:35`).
+  3. There is **no password policy**: `set_password('')` is accepted, so a reset
+     can set an empty password (`backend/models/user.py:21-25`).
+  4. Existing JWTs are not invalidated on reset (see [S-06](#s-06)), and the token
+     stays valid in the DB if unused until it expires.
+- **Fix:** store a hash of the token, consume it on first use, deliver it in the
+  fragment or a POST body rather than the query string, enforce a minimum length
+  (and ideally a breached-password check), and add a `token_version` claim to
+  JWTs so a reset invalidates every session.
+
+<a id="s-06"></a>
+#### S-06 — JWT lifecycle is minimal · **P1**
+
+- **Where:** `backend/auth/__init__.py:23`, `backend/config.py:57`,
+  `backend/app.py:73-76`, `frontend/src/stores/auth.js:25`,
+  `frontend/src/services/api.js:12`.
+- **Issues:** no revocation/denylist (a stolen token is valid for its full hour);
+  no refresh token, so the SPA simply hard-redirects to `/login` on any `401`
+  (which also fires on a *wrong password*, hiding the error message); `is_active`
+  is checked at login but never again, so disabling a user does not lock them
+  out; no `jti`, `aud` or `iss`; and the token lives in `localStorage`, readable
+  by any script on the origin (see [S-09](#s-09)).
+- **Fix:** add `jti` + a short-lived access token with a rotating refresh token,
+  re-check `is_active` (and a `token_version`) per request, and consider an
+  `HttpOnly` cookie + CSRF token instead of `localStorage`.
+
+<a id="s-07"></a>
+#### S-07 — API keys are unscoped master credentials · **P1**
+
+- **Where:** `backend/models/api_key.py`, `backend/app.py:57-71`,
+  `backend/api_keys/__init__.py`.
+- **Issues:** a key grants every permission its creator has (and there is no
+  permission model — [S-02](#s-02)); no scopes/read-only flag; no rotation, no
+  expiry requirement, no per-key rate limit; `last_used_at` is the only usage
+  record; keys are not tied to an identity for auditing (only `created_by`); and
+  `GET /api/api-keys` returns **all** keys to any caller, including via a key
+  itself `[verified]`.
+- **Also:** creating a key through an API key raises a `RuntimeError`
+  (`get_jwt_identity()` without `verify_jwt_in_request()`), which the generic
+  handler turns into a `500` `[verified]` — so the behaviour differs depending on
+  which credential you used.
+- **Fix:** add `scopes` (e.g. `read`, `write:invoices`, `write:payments`) and
+  enforce them in the same place as RBAC; restrict key management to admins and
+  JWTs; require an expiry; log `key_id` on every write for attribution.
+
+<a id="s-08"></a>
+#### S-08 — The MCP server is a write API, not a read-only assistant · **P1**
+
+- **Where:** `mcp_server/tools/invoices.py:68-174`, `:178-247` (create, update,
+  delete, approve, send, mark-paid, **void**), plus the bill/payment/customer
+  tools; `mcp_server/middleware.py:18-36` (validates the key, nothing else).
+- **What happens:** `mcp_server/README.md` describes the server as query-focused,
+  but it exposes full write tools. `update_invoice` accepted an arbitrary `status`
+  (same hole as [F-02](#f-02)) and `void_invoice` cancelled a **paid** invoice
+  and deleted its journal entry. Nothing records *which* agent or key made the
+  change, and there is no confirmation/approval step.
+- **Fix:** split the tool surface into read-only and write tools; require a key
+  with a write scope for the latter; forbid status/void operations that bypass the
+  service layer; log every write with the key id and tool name.
+- **Partly fixed:** the tools no longer bypass the services — `update_invoice` /
+  `update_bill` lost their `status` parameter, and `void_invoice` / `void_bill` /
+  `delete_invoice` / `delete_bill` now call the same lifecycle functions as the
+  REST API, so they refuse exactly what it refuses (a void keeps the entry and
+  reverses it; a delete is drafts-only). The read/write split, the key scopes and
+  the write audit remain open — they are [S-07](#s-07)'s scope model.
+
+<a id="s-03"></a>
+#### S-03 — CORS is wide open · **P1**
+
+- **Where:** `backend/extensions.py:10` (`cors = CORS()`), `backend/app.py:32`
+  (`cors.init_app(app)` — no origins configured).
+- **What happens:** every origin is allowed. There are no cookies, so this is not
+  classic CSRF, but any site a logged-in user visits can drive the API with a
+  token read from `localStorage` (via any XSS — see [S-09](#s-09)) or simply
+  prompt a logged-in user's browser to make authenticated state-changing requests
+  if a token ever moves to a cookie.
+- **Fix:** restrict `CORS_ORIGINS` to the deployment's own origin (the Docker
+  image serves the SPA same-origin, so production needs no CORS at all), and only
+  allow it in development.
+
+<a id="s-13"></a>
+#### S-13 — The bootstrap login path mints tokens for a non-existent identity · **P2**
+
+- **Where:** `backend/auth/__init__.py:26-32`.
+- **What happens:** when `User.query.count() == 0` and `AUTH_USER`/`AUTH_PASS` are
+  set, a token is issued for a username with no `User` row, and the password is
+  compared with `==` (no constant-time compare). `create_api_key` then silently
+  creates a placeholder user with an **empty password hash**
+  (`backend/api_keys/__init__.py:28-39`).
+- **Fix:** seed the bootstrap user once, properly hashed, and drop the runtime
+  fallback; compare with `hmac.compare_digest` if it is kept.
+
+<a id="s-14"></a>
+#### S-14 — No password policy, and internal errors are returned to clients · **P2**
+
+- **Where:** `backend/settings/__init__.py:34-54` (`create_user`, and
+  `except Exception as e: return jsonify({"message": str(e)}), 400`),
+  `backend/customers/__init__.py:151-153`, `backend/accounts/__init__.py:218-220`,
+  `backend/journals/__init__.py:270-272`.
+- **What happens:** any string (including empty) is accepted as a password, and
+  raw exception text — including database messages — is returned to the caller.
+- **Fix:** a shared password validator (length ≥ 12, not the username, not a
+  common password) and a generic message for unexpected failures, with the detail
+  going to the log only.
+
+<a id="s-15"></a>
+#### S-15 — Credentials end up in URLs and therefore in logs · **P1**
+
+- **Where:** `frontend/src/views/settings/ApiKeyFormView.vue:76-79` pushes the
+  freshly created key as `?newKey=…`; `frontend/src/views/LoginView.vue:21-27`
+  reads the reset token from `?token=…`; the access-log format
+  (`docker/gunicorn.conf.py:35`) records the full request line.
+- **What happens:** a full API key and a password-reset token are written to
+  browser history, any proxy/CDN log and any `Referer`. An API key is a
+  long-lived credential, so a log reader gains durable API access.
+- **Fix:** pass the new key through Pinia/in-memory state (a one-shot store or
+  `history.replaceState`), strip the reset token from the URL after use, and
+  redact query strings in the access log.
+
+<a id="s-09"></a>
+#### S-09 — SVG logo uploads are served inline from the app origin · **P2**
+
+- **Where:** `backend/settings/__init__.py:18-24` (`svg → image/svg+xml`),
+  `:206-226` (public endpoint, `Content-Disposition: inline`),
+  `frontend/src/components/LogoUploadField.vue:7` (`accept="image/*"`).
+- **What happens:** an SVG is a scriptable document. Navigated to directly it
+  executes on the application origin, where the JWT lives in `localStorage`.
+- **Mitigation already in place:** the Docker nginx CSP
+  (`docker/nginx.conf.template:60`, `script-src 'self'` without `'unsafe-inline'`)
+  blocks inline script on that response — but the mitigation
+  lives in one deployment file, not in the application, so the Vite dev server,
+  any non-Docker deployment, and any future proxy without that CSP are exposed.
+- **Fix:** drop SVG from `ALLOWED_IMAGE_TYPES` (or re-serve it as
+  `application/octet-stream` with `Content-Disposition: attachment`), and validate
+  the actual file magic bytes rather than trusting the extension.
+
+### B.2 Application-level hardening
+
+<a id="s-10"></a>
+#### S-10 — The global `Exception` handler swallows HTTP errors `[verified]` · **P1**
+
+- **Where:** `backend/app.py:145-150`.
+- **What happens:** registering a handler for `Exception` catches Werkzeug's
+  `HTTPException` too. A wrong method returns **500** instead of 405 `[verified]`,
+  and the same applies to 403, 413 (oversized upload) and 415. It also converts
+  programming errors into a generic 500 with no stack trace in the log beyond
+  `str(e)`.
+- **Fix:** re-raise when `isinstance(e, HTTPException)` (or register
+  `HTTPException` explicitly and keep the generic handler for everything else),
+  and log with `exc_info=True`.
+
+<a id="s-10b"></a>
+#### S-10b — `main()` runs the dev server with `debug=True` on `0.0.0.0` · **P2**
+
+- **Where:** `backend/app.py:158-160`.
+- **What happens:** `python3 -m backend.app` — the command the README documents —
+  starts Flask's debugger (interactive traceback console = remote code execution)
+  bound to every interface.
+- **Fix:** bind to `127.0.0.1`, `debug=False` by default, gated behind an explicit
+  `FLASK_DEBUG` env var.
+
+<a id="s-12"></a>
+#### S-12 — Transport hardening is deployment-dependent · **P3**
+
+- **Where:** `docker/nginx.conf.template:54-60`.
+- **Notes:** the container sets `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, `Permissions-Policy` and a CSP — good. It does not set HSTS
+  (correct, TLS terminates in front), and `Referrer-Policy` is
+  `no-referrer-when-downgrade`, which still leaks full URLs on same-scheme
+  cross-origin requests — exactly the case in [S-15](#s-15). The Flask app itself
+  sets no security headers, so any non-nginx deployment has none.
+- **Fix:** `strict-origin-when-cross-origin` (or `no-referrer`), and add the
+  headers via `after_request` in Flask as well so they do not depend on the proxy.
+
+<a id="s-17"></a>
+#### S-17 — No audit trail anywhere · **P1**
+
+- **Where:** no `created_by`/`updated_by` on any business model
+  (`backend/models/`), no activity/audit table, and no logging of write
+  operations.
+- **What happens:** for any invoice, journal entry or payment the application
+  cannot answer "who created this, who changed it, and when". With unscoped API
+  keys ([S-07](#s-07)) and MCP write tools ([S-08](#s-08)) in the picture, writes
+  are not attributable at all. Combined with the delete/rewrite paths in
+  [F-02](#f-02)–[F-08](#f-08), a bad entry cannot be reconstructed after the fact.
+- **Fix:** an append-only `audit_log` (actor, credential type, key id, entity,
+  action, before/after diff, request id) written from one choke point, plus
+  `created_by`/`updated_by` on documents and journal entries.
+
+<a id="s-18"></a>
+#### S-18 — A missing `FLASK_ENV=production` silently enables development keys · **P2**
+
+- **Where:** `backend/config.py:14-20`, `:50-55`.
+- **What happens:** the "fail fast" behaviour only triggers when
+  `FLASK_ENV == 'production'`. Any other value (or none) falls back to a hardcoded
+  `SECRET_KEY` / `JWT_SECRET_KEY` that is in the public repository, so an operator
+  who forgets one variable gets forgeable JWTs with only a log warning.
+- **Fix:** invert the default — require the secrets unless an explicit
+  `FLASK_ENV=development` is set — and refuse to start in Docker if they are
+  missing.
+
+---
+
+## Part C — Missing features
+
+Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
+
+### C.1 Blocks day-to-day bookkeeping
+
+| # | Missing | Detail |
+| --- | --- | --- |
+| **M-01** | **Bank reconciliation** | `BankReconciliation` exists in `backend/models/bank.py:18-31` with **no routes and no service** — a dead model. There is also no statement import (OFX/CSV), no matching UI and no "cleared" flag on journal lines. The frontend has no bank-account screen at all (zero references to `bank_account` in `frontend/src`). |
+| **M-02** | **Trial balance & general-ledger detail** | No endpoint and no view. The ledger cannot be inspected account by account. |
+| **M-03** | **Credit notes / refunds / write-offs** | No model, no route. Reversing a posted invoice means voiding it — which now keeps the document and posts a reversing entry ([F-04](#f-04)) — and re-entering a corrected one; there is no credit note that keeps a link to the document it corrects. |
+| **M-04** | **Payments register & payment correction** | The API has list/get/update/delete for payments, but no view calls them (`frontend/src/services/paymentService.js` is unused), so a misapplied payment can only be fixed through the API. |
+| **M-05** | **Unapplied / prepaid cash** | Both payment modals always send `invoice_id`/`bill_id`, so deposits and prepayments cannot be recorded (the backend would accept `None`). |
+| **M-06** | **Invoice/bill attachments** | No model for receipts or supporting documents — a compliance requirement in most jurisdictions. |
+| **M-07** | **PDF export and e-mail delivery** | `InvoicePrintView` is `window.print()`; there is no server-side PDF and no "e-mail this invoice". `send_invoice()` only flips a status flag. |
+| **M-08** | **Customer/vendor statements** | No endpoint, no view. |
+| **M-09** | **Sales-tax return** | Taxes have liability accounts but nothing aggregates a period's collected/paid tax by jurisdiction. |
+
+### C.2 Blocks growth and compliance
+
+| # | Missing | Detail |
+| --- | --- | --- |
+| **M-10** | **Multi-tenancy / company separation** | One global ledger: every user sees every customer, invoice and journal entry. There is no `company_id` anywhere. This is the single biggest architectural limitation — it makes the product single-organisation by construction. |
+| **M-11** | **Roles and permissions** | See [S-02](#s-02). `is_admin` is decorative. |
+| **M-12** | **Audit log / change history** | See [S-17](#s-17). |
+| **M-13** | **Year-end close & opening balances** | No retained-earnings rollover, no period reopen, no guided opening-balance entry (only raw CSV imports). |
+| **M-14** | **Estimates/quotes, purchase orders, recurring documents, dunning** | None of these exist, so the app covers invoicing only, not the sales or purchasing cycle around it. |
+| **M-15** | **Document metadata for compliance** | `Settings` has no tax registration number, no payment terms, no invoice footer/terms, no fiscal-year start, no numbering scheme. `Customer`/`Vendor` have no tax ID. Invoices produced by this app would not satisfy VAT-invoice requirements in the EU/UK. |
+| **M-16** | **Payment terms & credit limits** | No `payment_terms` on customer/vendor, no due-date defaulting, no credit-limit warning. |
+| **M-17** | **Password change, MFA, session management** | There is no way for a logged-in user to change their own password (only the e-mail reset flow), and no second factor. |
+| **M-18** | **Inventory, payroll, fixed assets** | Out of scope so far; worth stating explicitly in the README so expectations are set. |
+
+### C.3 Operability and developer experience
+
+| # | Missing | Detail |
+| --- | --- | --- |
+| **M-19** | **API documentation** | `docs/API.md` is 96 lines and already stale: it documents a `409` no endpoint returns and omits `bank_accounts`, `vendor_payments`, `journals`, `api-keys`, `accounting_periods`, `cash-flow`, `ar/ap-aging` and `integrity-check`. No OpenAPI spec exists, so nothing keeps shapes in sync with the code. |
+| **M-20** | **Observability** | No structured logging, no request ids, no metrics, no `/health/ready` vs `/health/live` split, no error reporting hook. `/health` returns `healthy` without touching the database. |
+| **M-21** | **Background jobs** | No scheduler, which is why `status = 'overdue'` is never set by anything (grep: the value is only ever *read*). Invoice ageing, dunning and recurring documents all need one. |
+| **M-22** | **Export** | No CSV/Excel export for reports or document lists. |
+| **M-23** | **Frontend linting/type-checking** | `frontend/package.json` has no `lint` script and no type checker (plain JS), so nothing catches the 16 hard-coded `currency: "USD"` formatters or the float money math mechanically. |
+
+---
+
+## Part D — Reliability and code health
+
+| # | Issue | Where |
+| --- | --- | --- |
+| **Q-01** | **Unbounded list endpoints.** `per_page <= 0` returns the entire table, and there is no upper bound on `per_page`, so `?per_page=1000000` is accepted. `[verified]` | Every list route, e.g. `backend/invoices/__init__.py:56-68` |
+| **Q-02** | **`except Exception` returning `str(e)`** in bulk imports and user creation leaks internals and hides bugs. | `backend/accounts/__init__.py:218`, `backend/customers/__init__.py:151`, `backend/journals/__init__.py:270`, `backend/settings/__init__.py:52` |
+| **Q-03** | **The MCP tools duplicate business rules** instead of calling the services (`create_invoice` builds models by hand and bypasses the schema; `update_invoice` sets `status` directly), so the REST API and the MCP server will drift. | `mcp_server/tools/invoices.py:68-155` |
+| **Q-04** | **Blocking mail send with no timeout.** `urllib.request.urlopen(req)` has no `timeout`, called synchronously from the request thread. | `backend/utils/mailer.py:45` |
+| **Q-05** | **Client-controlled provenance.** `JournalEntrySchema` accepts `source_module`/`source_id`, so a caller can create an entry that claims to be invoice N's ledger entry (and will be rewritten or deleted by the next sync). | `backend/journals/schemas.py:55-56` |
+| **Q-06** | **`is_system` is client-writable**, so the "cannot delete system account" guard can be bypassed by flipping the flag first. | `backend/accounts/schemas.py:22`, `backend/accounts/__init__.py:122-129` |
+| **Q-07** | **Tests do not cover any invariant above.** At the time of review 293 tests passed and none asserted that a posted entry stays balanced, that drafts are excluded from balances, that overpayment is rejected, that a closed period rejects posting, or that a non-admin cannot create users. Tests use `db.create_all()` rather than migrations, so schema drift is only caught by `test_migrations.py`. | `tests/` |
+| **Q-08** | **Inconsistent money typing at the boundaries.** Services use `Decimal`, models use `Numeric`, reports and the dashboard cast to `float` for JSON, the frontend parses back with `Number()`/`parseFloat`. One conversion helper on each side would remove a class of cent-level bugs. | `backend/services/report_service.py`, `frontend/src/views/journals/JournalListView.vue:194` |
+| **Q-09** | **Duplicated frontend money formatting.** 16 copies of `new Intl.NumberFormat("en-US", {currency: "USD"})` and hard-coded `$` labels, while a shared `formatMoney` helper exists and is used in 25 places. A non-USD ledger prints dollars on invoices and reports. | `frontend/src/utils/currencies.js:39-48` vs `frontend/src/views/reports/*.vue` |
+| **Q-10** | **`overdue` is a dead status** — never assigned, only read. | grep across `backend/` |
+
+---
+
+## Suggested sequencing
+
+**Phase 1 — stop the bleeding (P0, small diffs, big effect).**
+[S-01](#s-01) default admin · [S-02](#s-02) admin enforcement on
+`/api/users`, `/api/api-keys`, `/api/settings` · [F-01](#f-01) remove the payment
+fallback ✅ · [F-02](#f-02) `status`/number fields `dump_only` ✅ ·
+[F-03](#f-03) line-level balance listeners · [F-04](#f-04) delete drafts only ✅ ·
+[F-05](#f-05)/[F-06](#f-06) reverse instead of delete; clean up `PAY`/`VPAY` ✅.
+
+**Phase 2 — make the numbers true (P1 financial).**
+[F-07](#f-07) drafts out of balances and aging ✅ · [F-08](#f-08) freeze posted
+documents ✅ · [F-10](#f-10)/[F-11](#f-11) payment validation ✅ · [F-14](#f-14)
+dashboard on the report functions · [F-16](#f-16) snapshot tax rates ·
+[F-17](#f-17) guard account type changes.
+
+**Phase 3 — controls and evidence.**
+[S-17](#s-17) audit log · [F-24](#f-24) periods (validate, reopen, enforce in
+every path) · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ·
+[S-07](#s-07)/[S-08](#s-08) API-key scopes · [S-03](#s-03) CORS allow-list ·
+**Q-07** tests for each invariant fixed above.
+
+**Phase 4 — close the product gaps.**
+**M-01** bank reconciliation · **M-02** trial balance + GL detail ·
+**M-03** credit notes · **M-06**/**M-07** attachments and PDF
+delivery · **M-09** tax return · **M-13** year-end close ·
+**M-10** multi-tenancy (architectural; decide deliberately).
+
+**Done since this review.** [A.1 Payments](#a1-payments) in full —
+[F-01](#f-01), [F-10](#f-10), [F-11](#f-11), [F-12](#f-12) and
+[F-13](#f-13) — with the regression tests in `tests/test_payment_controls.py`;
+and [A.2 Documents](#a2-documents-invoices-and-bills) in full —
+[F-02](#f-02), [F-04](#f-04), [F-05](#f-05), [F-06](#f-06), [F-07](#f-07),
+[F-08](#f-08), [F-19](#f-19) and [F-22](#f-22) — with the regression tests in
+`tests/test_document_controls.py`. The suite is now 338 backend tests and 143
+frontend tests, all green, and `tests/test_migrations.py` covers the schema the
+two fixes added (`invoices.cancelled_date`, `bills.cancelled_date` and the
+`document_sequences` counter).
+
+The shape of the A.2 fix, in one paragraph: a document's `status` is now the
+ledger's view of it rather than a field a client may write, so only a `draft` can
+be edited or deleted, every other status is reached through a function that
+validates (dates, lines, open periods, payments), and leaving the flow is a
+*void* — `POST /api/invoices/<id>/void` / `POST /api/bills/<id>/void` — which
+keeps the document, its number and the entry it posted, and posts a reversing
+entry dated on the day of the void. Invoice numbers come from a counter that
+never goes backwards. The Appendix A recipes for F-01, F-02, F-04/F-06, F-05 and
+F-07 have been updated to the behaviour they now produce.
+
+---
+
+## Appendix A — Reproduction recipes
+
+Run against an in-memory app, e.g. `backend.app.create_app(TestConfig)` with
+`SQLALCHEMY_DATABASE_URI='sqlite:///:memory:'`, after `db.create_all()` and
+seeding the four accounts (`1000` Cash/Bank, `1200` A/R, `2000` A/P,
+`4000` Sales) plus a `Settings` row. Log in via `POST /api/auth/login` to obtain a
+token and send it as `Authorization: Bearer …`.
+
+**F-01 — double payment, no ledger entry** *(fixed: now a `400` that writes nothing)*
+
+```python
+# a DRAFT invoice with one line of 100
+r = client.post('/api/payments', json={"date": "2025-02-15", "amount": "100.00",
+                                       "customer_id": 1, "invoice_id": draft_id}, headers=H)
+# -> 400 {"message": "Cannot pay invoice 1 because its status is draft. ..."}
+# Payment.query.count() == 0 ; PAY journal entries == 0
+# invoice.balance == 100.00 ; invoice.status == 'draft'
+```
+
+**F-02 — closed-period posting and free "paid"** *(fixed: both are refused now)*
+
+```python
+# AccountingPeriod(2024-01-01..2024-12-31, is_closed=True); draft invoice dated 2024-01-15
+client.put(f'/api/invoices/{id}', json={"status": "approved"}, headers=H)
+# -> 400 {"message": "The status of INV-0001 cannot be changed. It is set by the
+#           invoice's own endpoints (/post, /send, /mark-paid, /void), ..."}
+client.put(f'/api/invoices/{id}', json={"status": "paid"}, headers=H)
+# -> 400 ; invoice.status == 'draft' ; invoice.balance == 100.00 ; Payment.query.count() == 0
+# The lifecycle endpoints are the only way through, and they validate:
+client.post(f'/api/invoices/{id}/post', headers=H)
+# -> 400 {"message": "Transaction date 2024-01-15 falls within a closed accounting period."}
+```
+
+**F-03 — unbalancing a posted entry**
+
+```python
+je = ...                      # balanced entry: D 100 cash / C 100 sales
+je.lines[0].debit = Decimal('500')
+db.session.commit()
+je.is_balanced()              # False
+sum(debit - credit)           # 400.00
+```
+
+**F-04 / F-06 — delete erases or orphans ledger entries**
+*(fixed: deleting is drafts-only, and a void reverses instead of erasing)*
+
+```python
+client.delete(f'/api/invoices/{posted_id}', headers=H)
+# -> 400 {"message": "Invoice INV-0001 is approved, so it cannot be deleted.
+#           Void it instead: that keeps the document and its ledger entry ..."}
+client.post(f'/api/invoices/{posted_id}/void', headers=H)
+# -> 200 {"status": "cancelled", "cancelled_date": "...", "balance": "0.00"}
+# JournalEntry(source_module='INV',  source_id=posted_id) is still there, same date
+# JournalEntry(source_module='INVR', source_id=posted_id) is its mirror image
+# get_account_balance(ar_account.id) == 0.00
+
+client.delete(f'/api/payments/{payment_id}', headers=H)  # -> 200, the PAY entry goes too
+# get_integrity_check()['orphaned_entries']['status'] == 'pass'
+```
+
+*Both halves are fixed:* `DELETE` now removes the entry a payment posted and
+reopens the invoice it settled, a posted document is voided rather than erased
+([F-04](#f-04)), and the integrity check reports any entry whose source has gone.
+
+**F-05 — voiding a partially paid bill** *(fixed: refused until the payments are gone)*
+
+```python
+post_bill(bill_id)                                   # 200 total
+apply_vendor_payment(50, ..., bill_id=bill_id)       # balance 150, status approved
+client.post(f'/api/bills/{bill_id}/void', headers=H)
+# -> 400 {"message": "Bill BILL-1 has 1 payment(s) recorded against it. Delete them
+#           before voiding the bill, so the cash and the payable are both taken back."}
+# bill.status == 'approved' ; bill.balance == 150.00
+# -get_account_balance(ap_account.id) == vendor.balance   (A/P and the vendor agree)
+```
+
+Deleting the payment first takes its `VPAY` entry with it, and the bill can then
+be voided: its own entry stays and a `BILLR` reversal is posted against it.
+
+**F-07 — drafts inflate the subsidiary ledger** *(fixed: a draft is not money owed)*
+
+```python
+# one DRAFT invoice, total 100, no posting
+Customer.query.first().balance                     # 0.00
+get_account_balance(ar_account.id)                 # 0
+get_ar_aging(date.today())['summary']['total']     # 0.0
+get_integrity_check()['ar_subsidiary']['status']   # 'pass'
+```
+
+**F-14 — dashboard month labels**
+
+```python
+first = date(2026, 3, 1)
+[ (first - timedelta(days=i*30)).strftime('%Y-%m') for i in range(5, -1, -1) ]
+# ['2025-10', '2025-11', '2025-12', '2025-12', '2026-01', '2026-03']  <- no February
+```
+
+**S-02 — privilege escalation**
+
+```python
+# logged in as a non-admin user
+client.post('/api/users', json={"username": "eve", "email": "e@e.c",
+                                "password": "x", "is_admin": True})   # -> 201
+```
+
+**S-10 — HTTP errors become 500**
+
+```python
+client.delete('/api/invoices', headers=H)   # -> 500 (expected 405)
+```
+
+**Q-01 — unbounded listing**
+
+```python
+client.get('/api/invoices?per_page=0', headers=H)        # -> 200, every row
+client.get('/api/invoices?per_page=100000', headers=H)   # -> 200, accepted
+```
+
+---
+
+## Appendix B — What is already good
+
+Worth preserving while fixing the above:
+
+- The double-entry *model* is sound: `JournalEntry.is_balanced()` plus the
+  mapper-level listener, `CheckConstraint`s on amounts (`debit >= 0`,
+  `credit >= 0`, `balance >= 0`, `due_date >= issue_date`), and a single
+  `DocumentMixin` that keeps invoice and bill totals, tax breakdown and ledger
+  entry derived from **one** view of the lines (`all_lines()`). The bug in
+  [F-03](#f-03) is a gap in coverage, not a wrong design.
+- Money is `Decimal` end-to-end in the services, with `ROUND_HALF_UP` and
+  per-line conversion in `base_totals()` so the ledger entry always balances to
+  the cent regardless of the exchange rate.
+- The container is genuinely hardened: non-root, read-only rootfs, `cap_drop: ALL`,
+  no shell in the runtime image, hash-pinned dependencies, loopback-only API and
+  MCP processes, a real CSP and a healthcheck that covers all three tiers.
+- `before_flush`/`after_flush_postexec` are used correctly (no `after_insert`
+  session mutation), and `get_db_session()` in the MCP server rolls back on any
+  escaping exception.
+- The test suite is fast (≈15 s), comprehensive in breadth (40 files) and green.
+- The frontend has **no** `v-html`/`innerHTML`/`eval` anywhere, so Vue's escaping
+  is intact — the XSS risk is confined to the SVG upload path.

@@ -10,6 +10,7 @@ from backend.models.account import Account
 from backend.models.customer import Customer
 from backend.models.invoice import Invoice, InvoiceLine
 from backend.models.journal import JournalEntry
+from backend.utils.ledger import get_account_balance
 
 
 class TestConfig(Config):
@@ -133,9 +134,11 @@ def test_payment_gl_sync(app):
         assert ar_line.credit == Decimal('100.00')
 
 def test_invoice_cancellation(app):
+    """F-04: a voided invoice keeps its entry and gains a reversing one."""
     with app.app_context():
         customer = Customer.query.first()
         rev_acc = Account.query.filter_by(code="4000").first()
+        ar_acc = Account.query.filter_by(code="1200").first()
         
         # 1. Create a draft invoice
         invoice = Invoice(
@@ -168,9 +171,19 @@ def test_invoice_cancellation(app):
         invoice.status = 'cancelled'
         db.session.commit()
         
-        # Verify GL transaction deleted
+        # The entry the invoice posted stays where it is: a posted document is
+        # never erased, so the audit trail and the reported period survive.
         journal = JournalEntry.query.filter_by(source_module="INV", source_id=invoice.id).first()
-        assert journal is None
+        assert journal is not None
+
+        # ...and a reversal offsets it, so the receivable nets to zero.
+        reversal = JournalEntry.query.filter_by(
+            source_module="INVR", source_id=invoice.id
+        ).one()
+        assert reversal.is_balanced()
+        assert sum(line.debit for line in reversal.lines) == Decimal('100.00')
+        assert get_account_balance(ar_acc.id) == Decimal('0.00')
+        assert invoice.balance == Decimal('0.00')
 
 def test_invoice_deletion(app):
     with app.app_context():

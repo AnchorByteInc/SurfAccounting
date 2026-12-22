@@ -141,6 +141,12 @@ import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
+import { apiErrorMessage } from "../../utils/apiErrors";
+import {
+  canDelete,
+  canVoid,
+  voidConfirmation,
+} from "../../utils/documentWorkflow";
 import {
   ACTIVE_STATUS_FILTER,
   invoiceStatuses,
@@ -197,16 +203,34 @@ const fetchInvoices = async () => {
 };
 
 // Row actions live behind the row's "more" menu; the row itself already opens
-// the invoice, so no separate edit affordance is needed.
-const rowActions = (invoice) => [
-  { label: "Print", icon: "print", to: `/invoices/${invoice.id}/print` },
-  {
-    label: "Delete",
-    icon: "delete",
-    tone: "error",
-    onClick: () => confirmDelete(invoice),
-  },
-];
+// the invoice, so no separate edit affordance is needed. Only a draft can be
+// deleted — a posted invoice has to be voided, which keeps it and reverses its
+// ledger entry.
+const rowActions = (invoice) => {
+  const actions = [
+    { label: "Print", icon: "print", to: `/invoices/${invoice.id}/print` },
+  ];
+
+  if (canVoid(invoice)) {
+    actions.push({
+      label: "Void",
+      icon: "block",
+      tone: "error",
+      onClick: () => voidInvoice(invoice),
+    });
+  }
+
+  if (canDelete(invoice)) {
+    actions.push({
+      label: "Delete",
+      icon: "delete",
+      tone: "error",
+      onClick: () => confirmDelete(invoice),
+    });
+  }
+
+  return actions;
+};
 
 const editInvoice = (id) => {
   router.push(`/invoices/${id}/edit`);
@@ -234,12 +258,20 @@ const confirmDelete = async (invoice) => {
       fetchInvoices();
     } catch (error) {
       console.error("Failed to delete invoice:", error);
-      const message =
-        error.response?.data?.message ||
-        error.response?.data?.msg ||
-        "Failed to delete invoice.";
-      alert(message);
+      alert(apiErrorMessage(error, "Failed to delete invoice."));
     }
+  }
+};
+
+const voidInvoice = async (invoice) => {
+  if (!confirm(voidConfirmation("invoice", invoice.invoice_number))) return;
+
+  try {
+    await invoiceService.voidInvoice(invoice.id);
+    fetchInvoices();
+  } catch (error) {
+    console.error("Failed to void invoice:", error);
+    alert(apiErrorMessage(error, "Failed to void invoice."));
   }
 };
 

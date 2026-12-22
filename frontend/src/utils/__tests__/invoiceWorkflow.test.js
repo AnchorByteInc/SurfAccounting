@@ -29,6 +29,13 @@ describe("invoiceNextAction", () => {
     );
   });
 
+  it("offers nothing to a valued invoice whose balance reads zero", () => {
+    // The API derives `paid` from the payments recorded, not from the balance,
+    // so marking a valued invoice paid would be refused (F-22).
+    expect(invoiceNextAction(invoice("sent", "0.00", "100.00"))).toBeNull();
+    expect(invoiceNextAction(invoice("overdue", "0.00", "100.00"))).toBeNull();
+  });
+
   it("offers nothing for closed invoices or an unsaved invoice", () => {
     expect(invoiceNextAction(invoice("paid", "0.00"))).toBeNull();
     expect(invoiceNextAction(invoice("cancelled", "0.00"))).toBeNull();

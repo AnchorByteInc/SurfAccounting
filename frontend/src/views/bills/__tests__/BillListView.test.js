@@ -1,0 +1,209 @@
+import { mount, flushPromises } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import BillListView from "../BillListView.vue";
+import billService from "../../../services/billService";
+
+vi.mock("vue-router", () => ({
+  useRouter: vi.fn(() => ({ push: vi.fn() })),
+  RouterLink: {
+    template: "<a><slot /></a>",
+  },
+}));
+
+vi.mock("../../../services/billService");
+
+const bills = [
+  {
+    id: 1,
+    bill_number: "BILL-001",
+    status: "draft",
+    issue_date: "2026-01-01",
+    due_date: "2026-01-31",
+    total: "100.00",
+    balance: "100.00",
+    currency: "USD",
+    base_currency: "USD",
+    vendor: { name: "Vendor A" },
+  },
+  {
+    id: 2,
+    bill_number: "BILL-002",
+    status: "approved",
+    issue_date: "2026-01-02",
+    due_date: "2026-02-01",
+    total: "200.00",
+    balance: "200.00",
+    currency: "USD",
+    base_currency: "USD",
+    vendor: { name: "Vendor B" },
+  },
+  {
+    id: 3,
+    bill_number: "BILL-003",
+    status: "cancelled",
+    issue_date: "2026-01-03",
+    due_date: "2026-02-02",
+    total: "300.00",
+    balance: "0.00",
+    currency: "USD",
+    base_currency: "USD",
+    vendor: { name: "Vendor C" },
+  },
+];
+
+// Wrappers mounted by the current test, unmounted again in `afterEach` so an
+// open row menu cannot leak its document listeners into the next test.
+let mountedWrappers = [];
+
+const mountList = async () => {
+  const wrapper = mount(BillListView, {
+    global: {
+      stubs: ["RouterLink", "VendorPaymentModal", "DateInput"],
+    },
+  });
+  mountedWrappers.push(wrapper);
+  await flushPromises();
+  return wrapper;
+};
+
+// Labels in the row's "more" menu. The menu is teleported to the body, so it is
+// read from the document rather than from the row element. The first span of an
+// item is its icon, so the label is the text of the remaining span.
+const moreMenuLabels = () =>
+  Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).map((item) => item.querySelectorAll("span")[1].textContent.trim());
+
+// Opens the row's "more" menu and returns the labels it offers.
+const openRowMenu = async (wrapper, billNumber) => {
+  const row = wrapper
+    .findAll("tbody tr")
+    .find((tr) => tr.text().includes(billNumber));
+  await row.find('button[title="More Actions"]').trigger("click");
+  return moreMenuLabels();
+};
+
+// Runs the entry with the given label out of the open row menu.
+const clickMenuItem = async (label) => {
+  const item = Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).find((entry) => entry.textContent.includes(label));
+  expect(item).toBeTruthy();
+  item.click();
+  await flushPromises();
+};
+
+describe("BillListView.vue actions", () => {
+  beforeEach(() => {
+    // Teleport target used by the layout header actions.
+    const el = document.createElement("div");
+    el.id = "navbar-actions";
+    document.body.appendChild(el);
+
+    vi.resetAllMocks();
+    billService.getBills.mockResolvedValue({
+      data: { bills, pages: 1, current_page: 1 },
+    });
+  });
+
+  afterEach(() => {
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+
+    const el = document.getElementById("navbar-actions");
+    if (el) {
+      document.body.removeChild(el);
+    }
+    document.body
+      .querySelectorAll('[role="menu"]')
+      .forEach((menu) => menu.remove());
+  });
+
+  it("lists the active bills by default, hiding paid and voided ones", async () => {
+    await mountList();
+
+    expect(billService.getBills).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "draft,approved,overdue" }),
+    );
+  });
+
+  // A posted bill is frozen and cannot be deleted any more: it is voided, which
+  // keeps it and posts a reversing entry (F-02, F-04, F-05, F-08).
+
+  it("offers Delete, and no Void, for a draft bill", async () => {
+    const wrapper = await mountList();
+
+    expect(await openRowMenu(wrapper, "BILL-001")).toEqual(["Delete"]);
+  });
+
+  it("offers Void, and no Delete, for a posted bill", async () => {
+    const wrapper = await mountList();
+
+    expect(await openRowMenu(wrapper, "BILL-002")).toEqual(["Void"]);
+  });
+
+  it("offers no row actions at all for a voided bill", async () => {
+    const wrapper = await mountList();
+    const row = wrapper
+      .findAll("tbody tr")
+      .find((tr) => tr.text().includes("BILL-003"));
+
+    expect(row.find('button[title="More Actions"]').exists()).toBe(false);
+  });
+
+  it("voids a posted bill and reloads the list", async () => {
+    billService.voidBill.mockResolvedValue({ data: { id: 2 } });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "BILL-002");
+    await clickMenuItem("Void");
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining("reversing entry"),
+    );
+    expect(billService.voidBill).toHaveBeenCalledWith(2);
+    expect(billService.deleteBill).not.toHaveBeenCalled();
+    // Initial load plus the refresh after voiding.
+    expect(billService.getBills).toHaveBeenCalledTimes(2);
+    confirmSpy.mockRestore();
+  });
+
+  it("shows the API's message when a void is refused", async () => {
+    const message =
+      "Bill BILL-002 has 1 payment(s) recorded against it. Delete them before " +
+      "voiding the bill, so the cash and the payable are both taken back.";
+    billService.voidBill.mockRejectedValue({
+      response: { status: 400, data: { message } },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "BILL-002");
+    await clickMenuItem("Void");
+
+    expect(alertSpy).toHaveBeenCalledWith(message);
+    alertSpy.mockRestore();
+    confirmSpy.mockRestore();
+  });
+
+  it("shows the API's message when a delete is refused", async () => {
+    const message =
+      "Bill BILL-001 is approved, so it cannot be deleted. Void it instead: " +
+      "that keeps the document and its ledger entry and posts a reversal.";
+    billService.deleteBill.mockRejectedValue({
+      response: { status: 400, data: { message } },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "BILL-001");
+    await clickMenuItem("Delete");
+
+    expect(alertSpy).toHaveBeenCalledWith(message);
+    alertSpy.mockRestore();
+    confirmSpy.mockRestore();
+  });
+});

@@ -53,7 +53,21 @@ const invoices = [
     balance: "0.00",
     customer: { name: "Customer D" },
   },
+  {
+    id: 5,
+    invoice_number: "INV-005",
+    status: "cancelled",
+    issue_date: "2026-01-05",
+    due_date: "2026-02-04",
+    total: "500.00",
+    balance: "0.00",
+    customer: { name: "Customer E" },
+  },
 ];
+
+// Wrappers mounted by the current test, unmounted again in `afterEach` so an
+// open row menu cannot leak its document listeners into the next test.
+let mountedWrappers = [];
 
 const mountList = async () => {
   const wrapper = mount(InvoiceListView, {
@@ -61,6 +75,7 @@ const mountList = async () => {
       stubs: ["RouterLink", "PaymentModal", "DateInput"],
     },
   });
+  mountedWrappers.push(wrapper);
   await flushPromises();
   return wrapper;
 };
@@ -81,6 +96,25 @@ const moreMenuLabels = () =>
     document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
   ).map((item) => item.querySelectorAll("span")[1].textContent.trim());
 
+// Opens the row's "more" menu and returns the labels it offers.
+const openRowMenu = async (wrapper, invoiceNumber) => {
+  const row = wrapper
+    .findAll("tbody tr")
+    .find((tr) => tr.text().includes(invoiceNumber));
+  await row.find('button[title="More Actions"]').trigger("click");
+  return moreMenuLabels();
+};
+
+// Runs the entry with the given label out of the open row menu.
+const clickMenuItem = async (label) => {
+  const item = Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).find((entry) => entry.textContent.includes(label));
+  expect(item).toBeTruthy();
+  item.click();
+  await flushPromises();
+};
+
 describe("InvoiceListView.vue actions", () => {
   beforeEach(() => {
     // Teleport target used by the layout header actions.
@@ -95,6 +129,11 @@ describe("InvoiceListView.vue actions", () => {
   });
 
   afterEach(() => {
+    // Unmounting closes any open row menu and drops its document listeners; a
+    // menu left open would answer the next test's clicks with a stale `close()`.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+
     const el = document.getElementById("navbar-actions");
     if (el) {
       document.body.removeChild(el);
@@ -194,5 +233,86 @@ describe("InvoiceListView.vue actions", () => {
     await row.find('button[title="More Actions"]').trigger("click");
 
     expect(moreMenuLabels()).toEqual(["Print", "Delete"]);
+  });
+
+  // A posted invoice is frozen and cannot be deleted any more: it is voided,
+  // which keeps it and posts a reversing entry (F-02, F-04, F-08).
+
+  it("offers Void, and no Delete, for a posted invoice", async () => {
+    const wrapper = await mountList();
+
+    expect(await openRowMenu(wrapper, "INV-002")).toEqual(["Print", "Void"]);
+  });
+
+  it("offers Void, and no Delete, for a paid invoice", async () => {
+    const wrapper = await mountList();
+
+    // Voiding is the only way to take a paid invoice back; a paid invoice has
+    // payments the API refuses to void until they are deleted, so the menu
+    // keeps offering it and the refusal explains itself.
+    expect(await openRowMenu(wrapper, "INV-004")).toEqual(["Print", "Void"]);
+  });
+
+  it("offers nothing but print for a voided invoice", async () => {
+    const wrapper = await mountList();
+
+    expect(await openRowMenu(wrapper, "INV-005")).toEqual(["Print"]);
+  });
+
+  it("voids a posted invoice and reloads the list", async () => {
+    invoiceService.voidInvoice.mockResolvedValue({ data: { id: 2 } });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-002");
+    await clickMenuItem("Void");
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringContaining("reversing entry"),
+    );
+    expect(invoiceService.voidInvoice).toHaveBeenCalledWith(2);
+    expect(invoiceService.deleteInvoice).not.toHaveBeenCalled();
+    // Initial load plus the refresh after voiding.
+    expect(invoiceService.getInvoices).toHaveBeenCalledTimes(2);
+    confirmSpy.mockRestore();
+  });
+
+  it("shows the API's message when a void is refused", async () => {
+    const message =
+      "Invoice INV-002 has 1 payment(s) recorded against it. Delete them " +
+      "before voiding the invoice, so the cash and the receivable are both " +
+      "taken back.";
+    invoiceService.voidInvoice.mockRejectedValue({
+      response: { status: 400, data: { message } },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-002");
+    await clickMenuItem("Void");
+
+    expect(alertSpy).toHaveBeenCalledWith(message);
+    alertSpy.mockRestore();
+    confirmSpy.mockRestore();
+  });
+
+  it("shows the API's message when a delete is refused", async () => {
+    const message =
+      "Invoice INV-001 is approved, so it cannot be deleted. Void it instead: " +
+      "that keeps the document and its ledger entry and posts a reversal.";
+    invoiceService.deleteInvoice.mockRejectedValue({
+      response: { status: 400, data: { message } },
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-001");
+    await clickMenuItem("Delete");
+
+    expect(alertSpy).toHaveBeenCalledWith(message);
+    alertSpy.mockRestore();
+    confirmSpy.mockRestore();
   });
 });

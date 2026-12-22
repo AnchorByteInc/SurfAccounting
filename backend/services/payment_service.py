@@ -28,16 +28,14 @@ from ..services.bill_service import update_vendor_balance
 from ..services.fx_service import get_fx_account
 from ..services.invoice_service import update_customer_balance
 from ..utils.ledger import (
+    PAYMENT_MODULE,
+    VENDOR_PAYMENT_MODULE,
     delete_source_journal,
     ensure_sufficient_cash,
     find_source_journal,
 )
 from ..utils.money import to_decimal, zero
 from ..utils.validation import validate_date_is_open, validate_positive_amount
-
-#: `JournalEntry.source_module` of a customer and of a vendor payment.
-PAYMENT_MODULE = 'PAY'
-VENDOR_PAYMENT_MODULE = 'VPAY'
 
 #: Statuses in which a document has been posted to the ledger and can take a
 #: payment. A draft owes nothing yet and a cancelled document owes nothing any

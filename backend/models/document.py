@@ -18,6 +18,12 @@ vendor printed them. `DocumentMixin.to_base` converts to the ledger's functional
 currency, and every amount that reaches the ledger goes through it — so a bill in
 euros still debits an expense in dollars and a document in the ledger's own
 currency converts at a factor of one.
+
+A document's status is the ledger's view of it, not a label the caller may set:
+`LEDGER_STATUSES` are the statuses that own a posting, `EDITABLE_STATUSES` the
+one status in which the document may still be changed. Everything that derives a
+number from documents — the customer and vendor balances here, the aging reports
+— filters on the former, so a draft never shows up as money owed.
 """
 
 from decimal import Decimal
@@ -27,6 +33,17 @@ from sqlalchemy import inspect
 from ..extensions import db
 from ..utils.money import to_decimal
 from .item import Item
+
+#: Statuses in which a document has been posted to the ledger. These are the ones
+#: that count towards the customer/vendor balance and the aging reports: a draft
+#: is not a receivable or a payable yet, and a cancelled document is neither any
+#: more.
+LEDGER_STATUSES = ('approved', 'sent', 'paid', 'overdue')
+
+#: Statuses in which a document may still be changed. Once it is posted its lines
+#: are in the ledger, so a correction is a void plus a new document rather than
+#: an edit that silently restates a period that was already reported on.
+EDITABLE_STATUSES = ('draft',)
 
 
 def _relationship(model, name):
@@ -104,6 +121,17 @@ class DocumentMixin:
     document_relationship = None
     #: Relationship to the customer (invoice) or vendor (bill) that owns it.
     counterparty_relationship = None
+    #: Column holding the number this document is known by (`invoice_number` /
+    #: `bill_number`), so messages and ledger references can be built generically.
+    number_field = None
+
+    def document_number(self):
+        """This document's own number, as printed on it."""
+        return getattr(self, self.number_field)
+
+    def is_editable(self):
+        """True while the document may still be changed through the API."""
+        return self.status in EDITABLE_STATUSES
 
     @classmethod
     def line_fk(cls):
@@ -241,7 +269,10 @@ class DocumentMixin:
         else:
             self.balance = max(self.total - total_paid, Decimal('0.00'))
 
-        if self.balance <= 0 and self.total > 0 and self.status != 'draft':
+        # `paid` follows from money that was actually recorded, never from a
+        # balance that merely reads zero: a document is completed by payments
+        # that cover its total, not by editing its total down to nothing.
+        if payments and total_paid >= self.total and self.total > 0 and self.status != 'draft':
             self.status = 'paid'
 
         return self.total
@@ -282,9 +313,9 @@ class DocumentMixin:
     def sync_ledger(self, delete=False):
         """Post this document to the ledger, or remove its entry when `delete`.
 
-        Invoices post as soon as they reach a posting status, so they override
-        this. Bills are posted by `bill_service` on approval instead, which is
-        why the default does nothing.
+        Both document models override this with the ledger entry their own
+        service builds; the default is the no-op that a document type without a
+        posting rule would inherit.
         """
 
 
@@ -387,5 +418,5 @@ def _recalculate_balance(session, counterparty, document_cls):
         counterparty.balance = sum(
             document.balance
             for document in documents
-            if document.status != 'cancelled' and document not in session.deleted
+            if document.status in LEDGER_STATUSES and document not in session.deleted
         )

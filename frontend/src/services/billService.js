@@ -16,6 +16,11 @@ export default {
   deleteBill(id) {
     return api.delete(`/bills/${id}`);
   },
+  // Cancels a posted bill the only way the books allow: the bill and its number
+  // stay, and a reversing entry takes its amount back out of the ledger.
+  voidBill(id, data) {
+    return api.post(`/bills/${id}/void`, data);
+  },
   approveBill(id) {
     return api.post(`/bills/${id}/post`);
   },

@@ -5,6 +5,7 @@ from .bank import BankAccount, BankReconciliation
 from .base import BaseModel
 from .bill import Bill, BillLine
 from .customer import Customer
+from .document_sequence import DocumentSequence
 from .invoice import Invoice, InvoiceLine
 from .item import Item, item_taxes
 from .journal import JournalEntry, JournalEntryLine
@@ -27,6 +28,7 @@ __all__ = [
     'Bill',
     'BillLine',
     'Customer',
+    'DocumentSequence',
     'Invoice',
     'InvoiceLine',
     'Item',

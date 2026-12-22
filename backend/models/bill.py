@@ -40,6 +40,7 @@ class Bill(DocumentMixin, db.Model, BaseModel):
 
     document_relationship = 'bill'
     counterparty_relationship = 'vendor'
+    number_field = 'bill_number'
 
     vendor_id = db.Column(db.Integer, db.ForeignKey('vendors.id'), nullable=False, index=True)
     bill_number = db.Column(db.String(50), unique=True, nullable=False)
@@ -50,6 +51,9 @@ class Bill(DocumentMixin, db.Model, BaseModel):
     tax = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
     total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
     balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    # When the bill was voided; the reversing entry is posted on this date, so a
+    # void lands in the period that is still open (see `Invoice.cancelled_date`).
+    cancelled_date = db.Column(db.Date, nullable=True)
 
     # Currency of the bill and the rate used to convert it to the functional
     # currency. The rate is stored at full precision; only the converted amounts
@@ -123,6 +127,14 @@ class Bill(DocumentMixin, db.Model, BaseModel):
     def base_currency(self):
         """The ledger's functional currency, shown next to this bill's own."""
         return get_base_currency()
+
+    def sync_ledger(self, delete=False):
+        """Create, update, void or remove this bill's ledger entry (3.4.2)."""
+        # Imported here: the service reads the models, so importing it at module
+        # level would close the cycle.
+        from ..services.bill_service import sync_bill_gl
+
+        sync_bill_gl(self.id, delete=delete)
 
     def __repr__(self):
         return f'<Bill {self.bill_number}>'

@@ -45,7 +45,10 @@ class BillLineSchema(ma.SQLAlchemyAutoSchema):
 
 class BillSchema(ma.SQLAlchemyAutoSchema):
     bill_number = fields.String(required=True, validate=validate.Length(min=1, max=50))
-    status = fields.String(validate=validate.OneOf(['draft', 'approved', 'paid', 'overdue', 'cancelled']))
+    #: Owned by the lifecycle endpoints (`/post`, `/void`); see `InvoiceSchema`.
+    status = fields.String(dump_only=True)
+    #: Set by the void endpoint, which is what dates the reversing entry.
+    cancelled_date = fields.Date(dump_only=True)
     subtotal = fields.Decimal(dump_only=True)
     tax = fields.Decimal(dump_only=True)
     tax_breakdown = fields.List(fields.Dict(), dump_only=True)

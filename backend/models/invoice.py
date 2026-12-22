@@ -5,11 +5,33 @@ from sqlalchemy import event
 from ..extensions import db
 from .base import BaseModel
 from .document import DocumentLineMixin, DocumentMixin, prepare_documents
+from .document_sequence import DocumentSequence
 from .payment import Payment
 
 #: Session-info key under which `before_flush` stashes the invoices it is about
 #: to insert, so their ledger entry can be written once they have an id.
 NEW_INVOICES_INFO_KEY = 'invoices_pending_gl_sync'
+
+#: Prefix of the numbers this application assigns to its own invoices.
+INVOICE_NUMBER_PREFIX = 'INV'
+
+
+def _highest_invoice_number():
+    """The highest number the invoices already carry.
+
+    Only used to seed the counter the first time, so an installation that
+    numbered its invoices before the counter existed continues where it left off.
+    """
+    with db.session.no_autoflush:
+        numbers = db.session.query(Invoice.invoice_number).filter(
+            Invoice.invoice_number.like(f'{INVOICE_NUMBER_PREFIX}-%')
+        ).all()
+
+    highest = 0
+    for (number,) in numbers:
+        with contextlib.suppress(ValueError, IndexError):
+            highest = max(highest, int(number.split('-')[-1]))
+    return highest
 
 
 class Invoice(DocumentMixin, db.Model, BaseModel):
@@ -29,6 +51,7 @@ class Invoice(DocumentMixin, db.Model, BaseModel):
 
     document_relationship = 'invoice'
     counterparty_relationship = 'customer'
+    number_field = 'invoice_number'
 
     customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=False, index=True)
     invoice_number = db.Column(db.String(50), unique=True, nullable=False)
@@ -41,6 +64,10 @@ class Invoice(DocumentMixin, db.Model, BaseModel):
     balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
     # Free-form notes shown on the printed / PDF invoice when not empty.
     notes = db.Column(db.Text, nullable=True)
+    # When the invoice was voided. The reversing entry is posted on this date, so
+    # a void lands in the period that is still open instead of restating the one
+    # the invoice was reported in.
+    cancelled_date = db.Column(db.Date, nullable=True)
 
     # 2.2.9 Relationships and cascade rules
     customer = db.relationship('Customer', backref='invoices')
@@ -49,29 +76,19 @@ class Invoice(DocumentMixin, db.Model, BaseModel):
     def prepare_document(self):
         """Number a new invoice, so it has a reference before it is written."""
         if self.invoice_number:
+            # A number the caller supplied is kept — an invoice imported from
+            # another system has one already — and the counter is moved past it,
+            # so the next invoice this application numbers cannot collide with it.
+            prefix, _, suffix = self.invoice_number.partition('-')
+            if prefix == INVOICE_NUMBER_PREFIX and suffix.isdigit():
+                DocumentSequence.reserve(INVOICE_NUMBER_PREFIX, int(suffix))
             return
 
         with db.session.no_autoflush:
-            # Continue from the most recently created invoice number...
-            last_invoice = db.session.query(Invoice).filter(
-                Invoice.invoice_number.like('INV-%')
-            ).order_by(Invoice.id.desc()).first()
-            last_num = 0
-            if last_invoice:
-                with contextlib.suppress(ValueError, IndexError):
-                    last_num = int(last_invoice.invoice_number.split('-')[-1])
-
-            # ...and from any other invoice numbered in this flush.
-            for other in db.session.new:
-                if (
-                    isinstance(other, Invoice)
-                    and other.invoice_number
-                    and other.invoice_number.startswith('INV-')
-                ):
-                    with contextlib.suppress(ValueError, IndexError):
-                        last_num = max(last_num, int(other.invoice_number.split('-')[-1]))
-
-            self.invoice_number = f"INV-{(last_num + 1):04d}"
+            number = DocumentSequence.next_number(
+                INVOICE_NUMBER_PREFIX, _highest_invoice_number
+            )
+        self.invoice_number = f"{INVOICE_NUMBER_PREFIX}-{number:04d}"
 
     def sync_ledger(self, delete=False):
         """Create, update or remove this invoice's ledger entry (3.2.4)."""

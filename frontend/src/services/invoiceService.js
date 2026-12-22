@@ -16,6 +16,11 @@ export default {
   deleteInvoice(id) {
     return api.delete(`/invoices/${id}`);
   },
+  // Cancels a posted invoice the only way the books allow: the invoice and its
+  // number stay, and a reversing entry takes its amount back out of the ledger.
+  voidInvoice(id, data) {
+    return api.post(`/invoices/${id}/void`, data);
+  },
   approveInvoice(id) {
     return api.post(`/invoices/${id}/post`);
   },

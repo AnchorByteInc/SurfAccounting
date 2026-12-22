@@ -154,7 +154,9 @@ def test_valued_invoice_cannot_be_completed_without_a_payment(app):
         db.session.commit()
         assert posted.balance == Decimal('250.00')
 
-        with pytest.raises(ValueError, match="still has a balance"):
+        # F-22: `paid` follows from recorded money, never from a balance that
+        # merely reads zero, so a valued invoice is completed by a payment only.
+        with pytest.raises(ValueError, match="record a payment"):
             mark_invoice_paid(posted.id)
 
 
@@ -269,7 +271,7 @@ def test_mark_paid_endpoint_rejects_an_outstanding_invoice(client, auth_headers,
 
     response = client.post(f"/api/invoices/{created['id']}/mark-paid", headers=auth_headers)
     assert response.status_code == 400
-    assert "still has a balance" in response.get_json()['message']
+    assert "record a payment" in response.get_json()['message']
 
     # The invoice is untouched by the rejected request.
     detail = client.get(f"/api/invoices/{created['id']}", headers=auth_headers).get_json()

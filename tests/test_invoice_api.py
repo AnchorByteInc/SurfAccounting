@@ -152,7 +152,8 @@ def test_get_invoices_sorted_by_number_and_multiple_statuses(client, auth_header
     statuses = [inv['status'] for inv in response.get_json()['invoices']]
     assert statuses == ["draft", "sent", "overdue"]
 
-def test_update_invoice(client, auth_headers, app):
+def test_status_cannot_be_set_through_an_update(client, auth_headers, app):
+    """F-02: `status` is owned by the lifecycle endpoints, not by an update."""
     with app.app_context():
         customer = Customer.query.first()
         inv = Invoice(
@@ -164,11 +165,15 @@ def test_update_invoice(client, auth_headers, app):
         db.session.add(inv)
         db.session.commit()
         invoice_id = inv.id
-        
-    data = {"status": "sent"}
-    response = client.put(f'/api/invoices/{invoice_id}', json=data, headers=auth_headers)
-    assert response.status_code == 200
-    assert response.get_json()['status'] == "sent"
+
+    response = client.put(f'/api/invoices/{invoice_id}', json={"status": "sent"},
+                          headers=auth_headers)
+    assert response.status_code == 400
+    assert "cannot be changed" in response.get_json()['message']
+
+    # The refused update changed nothing.
+    detail = client.get(f'/api/invoices/{invoice_id}', headers=auth_headers).get_json()
+    assert detail['status'] == "draft"
 
 def test_invoice_notes_round_trip(client, auth_headers, app):
     with app.app_context():

@@ -23,230 +23,251 @@
       </NavbarActions>
     </Teleport>
 
-    <form @submit.prevent="saveInvoice" class="space-y-6">
-      <!-- Main Invoice Details -->
-      <div class="card grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div class="space-y-4">
-          <div class="form-group">
-            <label class="form-label">Customer *</label>
-            <select v-model="invoice.customer_id" required class="form-select">
-              <option value="" disabled>Select a customer</option>
-              <option v-for="c in customers" :key="c.id" :value="c.id">
-                {{ c.name }}
-              </option>
-            </select>
+    <!-- A posted invoice is frozen: its amounts are already in the ledger, so the
+         API refuses a rewrite. Saying so up front is kinder than letting the
+         user fill the form in and be refused on save. -->
+    <div v-if="!isInvoiceEditable" class="card text-sm text-muted">
+      This invoice is {{ invoice.status }} and can no longer be edited.
+      <template v-if="isVoidable">
+        Void it and enter a corrected invoice instead.
+      </template>
+    </div>
+
+    <form @submit.prevent="saveInvoice">
+      <!-- `fieldset[disabled]` switches off every control below it at once, so
+           the lines cannot be edited either. -->
+      <fieldset
+        :disabled="!isInvoiceEditable"
+        class="space-y-6 m-0 min-w-0 border-0 p-0"
+      >
+        <!-- Main Invoice Details -->
+        <div class="card grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="space-y-4">
+            <div class="form-group">
+              <label class="form-label">Customer *</label>
+              <select
+                v-model="invoice.customer_id"
+                required
+                class="form-select"
+              >
+                <option value="" disabled>Select a customer</option>
+                <option v-for="c in customers" :key="c.id" :value="c.id">
+                  {{ c.name }}
+                </option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label"
+                >Invoice Number (Auto-generated if empty)</label
+              >
+              <input
+                v-model="invoice.invoice_number"
+                type="text"
+                class="form-input"
+                placeholder="e.g. INV-0001"
+              />
+            </div>
           </div>
-          <div class="form-group">
-            <label class="form-label"
-              >Invoice Number (Auto-generated if empty)</label
-            >
-            <input
-              v-model="invoice.invoice_number"
-              type="text"
+          <div class="space-y-4">
+            <div class="form-group">
+              <label class="form-label">Issue Date *</label>
+              <DateInput v-model="invoice.issue_date" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Due Date *</label>
+              <DateInput
+                v-model="invoice.due_date"
+                required
+                :min="invoice.issue_date"
+              />
+            </div>
+          </div>
+          <div class="form-group md:col-span-2">
+            <label class="form-label">Notes</label>
+            <textarea
+              v-model="invoice.notes"
+              rows="3"
               class="form-input"
-              placeholder="e.g. INV-0001"
-            />
+              placeholder="Optional notes to print on the invoice (e.g. payment terms, thank-you message)"
+            ></textarea>
           </div>
         </div>
-        <div class="space-y-4">
-          <div class="form-group">
-            <label class="form-label">Issue Date *</label>
-            <DateInput v-model="invoice.issue_date" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Due Date *</label>
-            <DateInput
-              v-model="invoice.due_date"
-              required
-              :min="invoice.issue_date"
-            />
-          </div>
-        </div>
-        <div class="form-group md:col-span-2">
-          <label class="form-label">Notes</label>
-          <textarea
-            v-model="invoice.notes"
-            rows="3"
-            class="form-input"
-            placeholder="Optional notes to print on the invoice (e.g. payment terms, thank-you message)"
-          ></textarea>
-        </div>
-      </div>
 
-      <!-- Invoice Lines -->
-      <div class="card p-0 overflow-hidden">
-        <div class="px-6 py-4 border-b border-divider">
-          <h3 class="text-lg font-bold text-on-surface">Invoice Lines</h3>
-        </div>
-        <!-- The lines table is wider than a phone; it scrolls on its own so the
+        <!-- Invoice Lines -->
+        <div class="card p-0 overflow-hidden">
+          <div class="px-6 py-4 border-b border-divider">
+            <h3 class="text-lg font-bold text-on-surface">Invoice Lines</h3>
+          </div>
+          <!-- The lines table is wider than a phone; it scrolls on its own so the
              card's rounded corners do not clip the last column. -->
-        <div class="table-scroll">
-          <table class="standard-table">
-            <thead>
-              <tr>
-                <th class="w-48">Product/Service</th>
-                <th>Description</th>
-                <th>Account</th>
-                <th class="w-24">Qty</th>
-                <th class="w-32">Price</th>
-                <th class="w-48">Taxes</th>
-                <th class="text-right w-32">Total</th>
-                <th class="w-16"></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(line, index) in invoice.lines" :key="index">
-                <td class="p-2">
-                  <select
-                    v-model="line.item_id"
-                    @change="onItemChange(line)"
-                    class="form-select rounded-[10px]"
-                  >
-                    <option :value="null">-- Select --</option>
-                    <option
-                      v-for="item in availableItems"
-                      :key="item.id"
-                      :value="item.id"
+          <div class="table-scroll">
+            <table class="standard-table">
+              <thead>
+                <tr>
+                  <th class="w-48">Product/Service</th>
+                  <th>Description</th>
+                  <th>Account</th>
+                  <th class="w-24">Qty</th>
+                  <th class="w-32">Price</th>
+                  <th class="w-48">Taxes</th>
+                  <th class="text-right w-32">Total</th>
+                  <th class="w-16"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(line, index) in invoice.lines" :key="index">
+                  <td class="p-2">
+                    <select
+                      v-model="line.item_id"
+                      @change="onItemChange(line)"
+                      class="form-select rounded-[10px]"
                     >
-                      {{ item.name }}
-                    </option>
-                  </select>
-                </td>
-                <td class="p-2">
-                  <input
-                    v-model="line.description"
-                    type="text"
-                    required
-                    class="form-input rounded-[10px]"
-                  />
-                </td>
-                <td class="p-2">
-                  <select
-                    v-model="line.account_id"
-                    required
-                    class="form-select rounded-[10px]"
-                  >
-                    <option
-                      v-for="a in revenueAccounts"
-                      :key="a.id"
-                      :value="a.id"
+                      <option :value="null">-- Select --</option>
+                      <option
+                        v-for="item in availableItems"
+                        :key="item.id"
+                        :value="item.id"
+                      >
+                        {{ item.name }}
+                      </option>
+                    </select>
+                  </td>
+                  <td class="p-2">
+                    <input
+                      v-model="line.description"
+                      type="text"
+                      required
+                      class="form-input rounded-[10px]"
+                    />
+                  </td>
+                  <td class="p-2">
+                    <select
+                      v-model="line.account_id"
+                      required
+                      class="form-select rounded-[10px]"
                     >
-                      {{ a.code }} - {{ a.name }}
-                    </option>
-                  </select>
-                </td>
-                <td class="p-2">
-                  <input
-                    v-model.number="line.quantity"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    class="form-input rounded-[10px]"
-                  />
-                </td>
-                <td class="p-2">
-                  <input
-                    v-model.number="line.unit_price"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    class="form-input rounded-[10px]"
-                  />
-                </td>
-                <td class="p-2">
-                  <div class="flex flex-wrap gap-x-3 gap-y-1">
-                    <label
-                      v-for="tax in availableTaxes"
-                      :key="tax.id"
-                      class="inline-flex items-center text-xs cursor-pointer hover:bg-primary/8 p-1 rounded"
+                      <option
+                        v-for="a in revenueAccounts"
+                        :key="a.id"
+                        :value="a.id"
+                      >
+                        {{ a.code }} - {{ a.name }}
+                      </option>
+                    </select>
+                  </td>
+                  <td class="p-2">
+                    <input
+                      v-model.number="line.quantity"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      class="form-input rounded-[10px]"
+                    />
+                  </td>
+                  <td class="p-2">
+                    <input
+                      v-model.number="line.unit_price"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      class="form-input rounded-[10px]"
+                    />
+                  </td>
+                  <td class="p-2">
+                    <div class="flex flex-wrap gap-x-3 gap-y-1">
+                      <label
+                        v-for="tax in availableTaxes"
+                        :key="tax.id"
+                        class="inline-flex items-center text-xs cursor-pointer hover:bg-primary/8 p-1 rounded"
+                      >
+                        <input
+                          type="checkbox"
+                          :value="tax.id"
+                          v-model="line.tax_ids"
+                          class="w-3 h-3 rounded text-primary focus:ring-primary mr-1"
+                        />
+                        {{ tax.name }}
+                      </label>
+                    </div>
+                    <div
+                      v-if="availableTaxes.length === 0"
+                      class="text-xs text-muted italic"
                     >
-                      <input
-                        type="checkbox"
-                        :value="tax.id"
-                        v-model="line.tax_ids"
-                        class="w-3 h-3 rounded text-primary focus:ring-primary mr-1"
-                      />
-                      {{ tax.name }}
-                    </label>
-                  </div>
-                  <div
-                    v-if="availableTaxes.length === 0"
-                    class="text-xs text-muted italic"
-                  >
-                    No taxes defined
-                  </div>
-                </td>
-                <td class="px-6 py-2 text-right font-bold text-on-surface">
-                  ${{ (line.quantity * line.unit_price).toFixed(2) }}
-                </td>
-                <td class="p-2 text-center">
-                  <button
-                    type="button"
-                    @click="removeLine(index)"
-                    class="p-2 hover:bg-primary/8 rounded-full text-error"
-                    :disabled="invoice.lines.length === 1"
-                    title="Remove"
-                  >
-                    <span class="material-icons">delete</span>
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="p-6 border-t border-divider">
-          <button
-            type="button"
-            @click="addLine"
-            class="h-[40px] px-4 rounded-full text-sm text-primary font-bold hover:bg-primary/8 flex items-center gap-1"
-          >
-            <span class="material-icons text-[18px]">add</span>
-            Add Line Item
-          </button>
-        </div>
-      </div>
-
-      <!-- Totals -->
-      <div class="flex justify-end px-6">
-        <div class="w-full md:w-64 space-y-3">
-          <div class="flex justify-between text-sm">
-            <span class="text-muted">Subtotal</span>
-            <span class="font-bold text-on-surface"
-              >${{ totals.subtotal.toFixed(2) }}</span
-            >
+                      No taxes defined
+                    </div>
+                  </td>
+                  <td class="px-6 py-2 text-right font-bold text-on-surface">
+                    ${{ (line.quantity * line.unit_price).toFixed(2) }}
+                  </td>
+                  <td class="p-2 text-center">
+                    <button
+                      type="button"
+                      @click="removeLine(index)"
+                      class="p-2 hover:bg-primary/8 rounded-full text-error"
+                      :disabled="invoice.lines.length === 1"
+                      title="Remove"
+                    >
+                      <span class="material-icons">delete</span>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <template v-if="Object.keys(totals.taxBreakdown).length > 1">
-            <div
-              v-for="(amount, name) in totals.taxBreakdown"
-              :key="name"
-              class="flex justify-between text-sm"
+          <div class="p-6 border-t border-divider">
+            <button
+              type="button"
+              @click="addLine"
+              class="h-[40px] px-4 rounded-full text-sm text-primary font-bold hover:bg-primary/8 flex items-center gap-1"
             >
-              <span class="text-muted">{{ name }}</span>
+              <span class="material-icons text-[18px]">add</span>
+              Add Line Item
+            </button>
+          </div>
+        </div>
+
+        <!-- Totals -->
+        <div class="flex justify-end px-6">
+          <div class="w-full md:w-64 space-y-3">
+            <div class="flex justify-between text-sm">
+              <span class="text-muted">Subtotal</span>
               <span class="font-bold text-on-surface"
-                >${{ amount.toFixed(2) }}</span
+                >${{ totals.subtotal.toFixed(2) }}</span
               >
             </div>
-          </template>
-          <div v-else class="flex justify-between text-sm">
-            <span class="text-muted">Tax</span>
-            <span class="font-bold text-on-surface"
-              >${{ totals.tax.toFixed(2) }}</span
+            <template v-if="Object.keys(totals.taxBreakdown).length > 1">
+              <div
+                v-for="(amount, name) in totals.taxBreakdown"
+                :key="name"
+                class="flex justify-between text-sm"
+              >
+                <span class="text-muted">{{ name }}</span>
+                <span class="font-bold text-on-surface"
+                  >${{ amount.toFixed(2) }}</span
+                >
+              </div>
+            </template>
+            <div v-else class="flex justify-between text-sm">
+              <span class="text-muted">Tax</span>
+              <span class="font-bold text-on-surface"
+                >${{ totals.tax.toFixed(2) }}</span
+              >
+            </div>
+            <div
+              class="flex justify-between text-lg font-bold border-t border-divider pt-3 text-on-surface"
             >
+              <span>Total</span>
+              <span>${{ totals.total.toFixed(2) }}</span>
+            </div>
+            <p v-if="isZeroValue" class="text-xs text-muted">
+              Nothing to bill: approve it for documentation only (no General
+              Ledger entry), then send it and mark it as paid to complete it.
+            </p>
           </div>
-          <div
-            class="flex justify-between text-lg font-bold border-t border-divider pt-3 text-on-surface"
-          >
-            <span>Total</span>
-            <span>${{ totals.total.toFixed(2) }}</span>
-          </div>
-          <p v-if="isZeroValue" class="text-xs text-muted">
-            Nothing to bill: approve it for documentation only (no General
-            Ledger entry), then send it and mark it as paid to complete it.
-          </p>
         </div>
-      </div>
+      </fieldset>
     </form>
     <PaymentModal
       :is-open="isPaymentModalOpen"
@@ -273,6 +294,13 @@ import NavbarActions from "../../components/NavbarActions.vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { invoiceNextAction } from "../../utils/invoiceWorkflow";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
+import { apiErrorMessage } from "../../utils/apiErrors";
+import {
+  canDelete,
+  canVoid,
+  isEditable,
+  voidConfirmation,
+} from "../../utils/documentWorkflow";
 
 const route = useRoute();
 const router = useRouter();
@@ -347,6 +375,14 @@ const totals = computed(() => {
 // A zero-value invoice is issued for documentation purposes only: it owes
 // nothing, so approving it creates no general ledger entry.
 const isZeroValue = computed(() => totals.value.total === 0);
+
+// A posted invoice is frozen: its amounts are already in the ledger, so the API
+// refuses a rewrite and the form turns read-only (see utils/documentWorkflow).
+const isInvoiceEditable = computed(() => isEditable(invoice));
+
+// Voiding is the way out of a posted invoice; only a draft can still be deleted.
+const isVoidable = computed(() => canVoid(invoice));
+const isDeletable = computed(() => canDelete(invoice));
 
 const fetchCustomers = async () => {
   try {
@@ -442,24 +478,17 @@ const removeLine = (index) => {
   invoice.lines.splice(index, 1);
 };
 
-const cancelInvoice = async () => {
+const voidInvoiceAction = async () => {
   if (!isEdit.value) return;
-  if (
-    !confirm(
-      "Are you sure you want to cancel this invoice? This cannot be undone.",
-    )
-  )
-    return;
+  if (!confirm(voidConfirmation("invoice", invoice.invoice_number))) return;
 
   isSubmitting.value = true;
   try {
-    await invoiceService.updateInvoice(route.params.id, {
-      status: "cancelled",
-    });
+    await invoiceService.voidInvoice(route.params.id);
     await fetchInvoice();
   } catch (error) {
-    console.error("Failed to cancel invoice:", error);
-    alert("Failed to cancel invoice.");
+    console.error("Failed to void invoice:", error);
+    alert(apiErrorMessage(error, "Failed to void invoice."));
   } finally {
     isSubmitting.value = false;
   }
@@ -480,7 +509,7 @@ const confirmDelete = async () => {
     router.push("/invoices");
   } catch (error) {
     console.error("Failed to delete invoice:", error);
-    alert("Failed to delete invoice.");
+    alert(apiErrorMessage(error, "Failed to delete invoice."));
   } finally {
     isSubmitting.value = false;
   }
@@ -490,6 +519,10 @@ const saveInvoice = async () => {
   // The navbar action is disabled while saving; the form's own submit button is
   // not, so guard against a double submit either way.
   if (isSubmitting.value) return;
+
+  // A posted invoice is fixed: the API refuses the update, so do not even send
+  // it (the form is read-only, this only guards a stray submit).
+  if (!isInvoiceEditable.value) return;
 
   // 10.1.4 Frontend form validation
   if (invoice.due_date < invoice.issue_date) {
@@ -517,20 +550,26 @@ const saveInvoice = async () => {
     router.push("/invoices");
   } catch (error) {
     console.error("Failed to save invoice:", error);
-    const errorMsg =
-      error.response?.data?.msg ||
-      "Failed to save invoice. Please check all fields.";
-    alert(errorMsg);
+    alert(
+      apiErrorMessage(
+        error,
+        "Failed to save invoice. Please check all fields.",
+      ),
+    );
   } finally {
     isSubmitting.value = false;
   }
 };
 
-// The save button is the one action that stays inline on phones; print, cancel
+// The save button is the one action that stays inline on phones; print, void
 // and delete collapse into the bar's overflow menu there.
 const navActions = computed(() => {
-  const actions = [
-    {
+  const actions = [];
+
+  // A posted invoice has nothing to save: its amounts are in the ledger and the
+  // API refuses a rewrite, so the bar offers a void instead.
+  if (isInvoiceEditable.value) {
+    actions.push({
       key: "save",
       label: isEdit.value ? "Update Invoice" : "Create Invoice",
       icon: "save",
@@ -538,8 +577,8 @@ const navActions = computed(() => {
       primary: true,
       disabled: isSubmitting.value,
       onClick: saveInvoice,
-    },
-  ];
+    });
+  }
 
   if (!isEdit.value) return actions;
 
@@ -551,19 +590,19 @@ const navActions = computed(() => {
     to: `/invoices/${invoice.id}/print`,
   });
 
-  // Cancelling and deleting are terminal, so they are only offered while the
-  // invoice can still be taken out of the flow.
-  if (invoice.status !== "cancelled" && invoice.status !== "paid") {
+  // Voiding keeps the invoice and reverses its entry; deleting is only possible
+  // while it is still a draft.
+  if (isVoidable.value) {
     actions.push({
-      key: "cancel",
-      label: "Cancel Invoice",
-      icon: "cancel",
+      key: "void",
+      label: "Void Invoice",
+      icon: "block",
       tone: "error",
-      onClick: cancelInvoice,
+      onClick: voidInvoiceAction,
     });
   }
 
-  if (invoice.status === "draft") {
+  if (isDeletable.value) {
     actions.push({
       key: "delete",
       label: "Delete Invoice",

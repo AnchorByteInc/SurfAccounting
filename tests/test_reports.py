@@ -235,7 +235,6 @@ def test_aging_reports(app):
             bill_number="BILL-OLD",
             issue_date=date.today() - timedelta(days=101),
             due_date=date.today() - timedelta(days=91),
-            status='draft'
         )
         db.session.add_all([bill1, bill2])
         db.session.flush()
@@ -248,8 +247,28 @@ def test_aging_reports(app):
             account_id=exp_account.id
         )
         db.session.add(line2)
+
+        # A draft is not a payable yet, so it must stay out of the report (F-07).
+        draft_bill = Bill(
+            vendor_id=vendor.id,
+            bill_number="BILL-DRAFT",
+            issue_date=date.today() - timedelta(days=101),
+            due_date=date.today() - timedelta(days=91),
+        )
+        db.session.add(draft_bill)
+        db.session.flush()
+        db.session.add(BillLine(
+            bill=draft_bill,
+            description="Not approved yet",
+            quantity=Decimal('1.00'),
+            unit_cost=Decimal('700.00'),
+            account_id=exp_account.id
+        ))
         db.session.commit()
-        
+
+        post_bill(bill2.id)
+        db.session.commit()
+
         ap_report = report_service.get_ap_aging(date.today())
         
         assert ap_report['summary']['90+'] == 500.0

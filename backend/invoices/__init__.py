@@ -4,8 +4,18 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.invoice import Invoice, InvoiceLine
-from ..services.invoice_service import mark_invoice_paid, post_invoice, send_invoice
+from ..services.invoice_service import (
+    delete_invoice as delete_invoice_service,
+)
+from ..services.invoice_service import (
+    mark_invoice_paid,
+    post_invoice,
+    send_invoice,
+    validate_invoice_update,
+    void_invoice,
+)
 from ..utils.query import document_number_order, parse_status_filter
+from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import invoice_line_schema, invoice_lines_schema, invoice_schema, invoices_schema
 
 invoices_bp = Blueprint('invoices', __name__)
@@ -91,22 +101,52 @@ def update_invoice(id):
         return jsonify({"message": "No input data provided"}), 400
     
     try:
+        # The status and the number belong to the lifecycle endpoints and to the
+        # numbering sequence, and a posted invoice is frozen (F-02, F-08).
+        validate_invoice_update(invoice, json_data)
         # load(instance=invoice) will update the existing object
         updated_invoice = invoice_schema.load(json_data, instance=invoice, partial=True)
         db.session.commit()
         return invoice_schema.jsonify(updated_invoice), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
     except IntegrityError:
         db.session.rollback()
         return jsonify({"message": "Invoice number already exists"}), 400
 
 @invoices_bp.route('/invoices/<int:id>', methods=['DELETE'])
 def delete_invoice(id):
+    """Delete a draft invoice. A posted one has to be voided instead (F-04)."""
     invoice = db.get_or_404(Invoice, id)
-    db.session.delete(invoice)
-    db.session.commit()
-    return jsonify({"message": "Invoice deleted"}), 200
+    try:
+        delete_invoice_service(invoice)
+        db.session.commit()
+        return jsonify({"message": "Invoice deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
+
+@invoices_bp.route('/invoices/<int:id>/void', methods=['POST'])
+def void_invoice_endpoint(id):
+    """Void a posted invoice, keeping it and reversing its ledger entry (F-04).
+
+    An optional `{"date": "YYYY-MM-DD"}` in the body records when the void was
+    decided; it defaults to today and must fall in an open accounting period.
+    """
+    payload = request.get_json(silent=True) or {}
+    try:
+        invoice = void_invoice(id, parse_date(payload.get('date'), "Void date"))
+        db.session.commit()
+        return invoice_schema.jsonify(invoice), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
+    except IntegrityError as e:
+        db.session.rollback()
+        return jsonify({"message": "Integrity error", "details": str(e)}), 400
 
 @invoices_bp.route('/invoices/<int:id>/post', methods=['POST'])
 def post_invoice_endpoint(id):
@@ -163,12 +203,20 @@ def create_invoice_line():
         return jsonify({"message": "No input data provided"}), 400
     
     try:
+        # A line of a posted invoice would change what that invoice already
+        # reported, so lines are only added while it is a draft (F-08).
+        validate_document_is_editable(
+            db.session.get(Invoice, json_data.get('invoice_id')), "Invoice"
+        )
         new_line = invoice_line_schema.load(json_data)
         db.session.add(new_line)
         db.session.commit()
         return invoice_line_schema.jsonify(new_line), 201
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
     except IntegrityError as e:
         db.session.rollback()
         return jsonify({"message": "Integrity error", "details": str(e)}), 400
@@ -226,11 +274,15 @@ def update_invoice_line(id):
         return jsonify({"message": "No input data provided"}), 400
     
     try:
+        validate_document_is_editable(line.invoice, "Invoice")
         updated_line = invoice_line_schema.load(json_data, instance=line, partial=True)
         db.session.commit()
         return invoice_line_schema.jsonify(updated_line), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
     except IntegrityError:
         db.session.rollback()
         return jsonify({"message": "Integrity error"}), 400
@@ -238,6 +290,11 @@ def update_invoice_line(id):
 @invoices_bp.route('/invoice_lines/<int:id>', methods=['DELETE'])
 def delete_invoice_line(id):
     line = db.get_or_404(InvoiceLine, id)
-    db.session.delete(line)
-    db.session.commit()
-    return jsonify({"message": "Invoice line deleted"}), 200
+    try:
+        validate_document_is_editable(line.invoice, "Invoice")
+        db.session.delete(line)
+        db.session.commit()
+        return jsonify({"message": "Invoice line deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400

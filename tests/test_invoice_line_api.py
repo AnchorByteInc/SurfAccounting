@@ -228,9 +228,9 @@ def assert_ledger_balanced(invoice_id, expected_debits):
     assert debits == Decimal(expected_debits)
 
 
-def test_add_line_to_posted_invoice_keeps_ledger_balanced(client, auth_headers,
-                                                          posted_invoice, app):
-    """A line added after approval has to reach the ledger, not just the total."""
+def test_a_line_cannot_be_added_to_a_posted_invoice(client, auth_headers,
+                                                    posted_invoice, app):
+    """F-08: a posted invoice is frozen, so a line cannot be added to it."""
     response = client.post('/api/invoice_lines', json={
         "invoice_id": posted_invoice["invoice_id"],
         "account_id": posted_invoice["revenue_id"],
@@ -238,20 +238,21 @@ def test_add_line_to_posted_invoice_keeps_ledger_balanced(client, auth_headers,
         "quantity": 1,
         "unit_price": 40.0
     }, headers=auth_headers)
-    assert response.status_code == 201
+    assert response.status_code == 400
+    assert "cannot be edited" in response.get_json()["message"]
 
     with app.app_context():
-        # The 80 and 2 x 10 lines already posted, plus the new 40.
-        assert_ledger_balanced(posted_invoice["invoice_id"], '140.00')
+        # The ledger still describes the invoice exactly as it was posted.
+        assert_ledger_balanced(posted_invoice["invoice_id"], '100.00')
 
 
-def test_delete_line_from_posted_invoice_keeps_ledger_balanced(client, auth_headers,
-                                                               posted_invoice, app):
-    """A deleted line must stop being credited, or the entry no longer balances."""
+def test_a_line_cannot_be_deleted_from_a_posted_invoice(client, auth_headers,
+                                                        posted_invoice, app):
+    """F-08: nor removed, which would leave the entry crediting a line that is gone."""
     response = client.delete(f'/api/invoice_lines/{posted_invoice["line_id"]}',
                              headers=auth_headers)
-    assert response.status_code == 200
+    assert response.status_code == 400
+    assert "cannot be edited" in response.get_json()["message"]
 
     with app.app_context():
-        # Only the 80 line is left.
-        assert_ledger_balanced(posted_invoice["invoice_id"], '80.00')
+        assert_ledger_balanced(posted_invoice["invoice_id"], '100.00')

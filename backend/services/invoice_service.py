@@ -1,12 +1,37 @@
+"""The invoice lifecycle: posting, sending, completing, voiding and deleting.
+
+Every status change an invoice can go through lives here, because each one has a
+ledger consequence and they all have to validate the same things: the document's
+dates, the accounting period it lands in, and the lines it posts. The API and the
+MCP tools only ever call these functions, so a caller cannot reach a status that
+this module would not have allowed.
+
+A posted invoice is never erased. Voiding it keeps the document, its number and
+the entry it posted, and posts a reversal on the date the void was recorded, so
+what was reported stays reported and what changed is visible next to it.
+"""
+
+from datetime import date
+
 from ..extensions import db
 from ..models.account import Account
 from ..models.customer import Customer
+from ..models.document import LEDGER_STATUSES
 from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
+from ..utils.ledger import (
+    INVOICE_MODULE,
+    INVOICE_REVERSAL_MODULE,
+    delete_source_journal,
+    find_source_journal,
+    reverse_source_journal,
+)
 from ..utils.money import to_decimal, zero
 from ..utils.validation import (
     validate_date_is_open,
     validate_date_order,
+    validate_document_is_editable,
+    validate_field_is_unchanged,
     validate_non_negative_amount,
     validate_positive_amount,
 )
@@ -16,45 +41,57 @@ def sync_invoice_journal(invoice, delete=False):
     """
     Creates or updates the GL journal entry for an invoice.
     3.2.4 Generate journal entry for invoice (Debit A/R, Credit Revenue)
+
+    A cancelled invoice keeps the entry it posted and gains a reversing one, so
+    the document, its number and the period it was reported in all survive.
     """
     if not invoice:
         return
-    
+
     with db.session.no_autoflush:
         # Journal entries only exist for posted invoices with a financial impact:
         # deleted, draft and cancelled invoices, invoices without lines, and
         # zero-value invoices (e.g. issued for documentation purposes) get none.
         # A zero-value entry would consist solely of zero-amount lines, which the
         # journal rules reject everywhere else.
-        valid_statuses = ['approved', 'sent', 'paid', 'overdue']
         has_value = to_decimal(invoice.total or 0) > 0
-        if delete or invoice.status not in valid_statuses or not invoice.all_lines() or not has_value:
-            # If a journal entry exists, delete it
-            if invoice.id:
-                existing_journal = JournalEntry.query.filter_by(source_module="INV", source_id=invoice.id).first()
-                if existing_journal:
-                    db.session.delete(existing_journal)
+
+        if invoice.status == 'cancelled' and not delete:
+            reverse_source_journal(
+                INVOICE_MODULE,
+                INVOICE_REVERSAL_MODULE,
+                invoice.id,
+                invoice.cancelled_date or date.today(),
+                f"Void invoice {invoice.invoice_number}",
+                f"VOID-{invoice.invoice_number}",
+            )
             return
 
+        if delete or invoice.status not in LEDGER_STATUSES or not invoice.all_lines() or not has_value:
+            # If a journal entry exists, delete it
+            delete_source_journal(INVOICE_MODULE, invoice.id)
+            delete_source_journal(INVOICE_REVERSAL_MODULE, invoice.id)
+            return
+
+        # Re-posting an invoice must not leave the reversal of an earlier void behind.
+        delete_source_journal(INVOICE_REVERSAL_MODULE, invoice.id)
+
         # Find existing journal entry or create new one
-        journal_entry = None
-        if invoice.id:
-            # Check session first to avoid double creation during the same flush cycle
-            for obj in db.session.new | db.session.dirty:
-                if isinstance(obj, JournalEntry) and obj.source_module == "INV" and obj.source_id == invoice.id:
-                    journal_entry = obj
-                    break
-            
-            if not journal_entry:
-                journal_entry = JournalEntry.query.filter_by(source_module="INV", source_id=invoice.id).first()
-        
+        journal_entry = find_source_journal(INVOICE_MODULE, invoice.id)
         if not journal_entry:
             journal_entry = JournalEntry(
-                source_module="INV",
+                source_module=INVOICE_MODULE,
                 source_id=invoice.id,
                 transaction_type="Invoice"
             )
             db.session.add(journal_entry)
+
+        # Second line of defence (10.1.6): the posting services validate the date
+        # themselves, but nothing forces a caller to go through them. An entry
+        # that is only being re-derived on its own date restates nothing, so it
+        # is allowed through without the check.
+        if journal_entry.id is None or journal_entry.date != invoice.issue_date:
+            validate_date_is_open(invoice.issue_date)
 
         # Update journal entry fields
         journal_entry.date = invoice.issue_date
@@ -63,16 +100,16 @@ def sync_invoice_journal(invoice, delete=False):
         journal_entry.customer_id = invoice.customer_id
         if invoice.id:
             journal_entry.source_id = invoice.id
-        
+
         # Clear existing lines and rebuild them
         # (Cascade delete-orphan handles the actual deletion)
         journal_entry.lines = []
-        
+
         # Get Accounts Receivable account
         ar_account = Account.query.filter_by(subtype='Accounts Receivable').first()
         if not ar_account:
             ar_account = Account.query.filter_by(code='1200').first()
-        
+
         if not ar_account:
             raise ValueError("Accounts Receivable account not found")
 
@@ -84,7 +121,7 @@ def sync_invoice_journal(invoice, delete=False):
             description=f"Accounts Receivable - Invoice {invoice.invoice_number}"
         )
         journal_entry.lines.append(ar_line)
-        
+
         # Credit Revenue for each line. `all_lines` is the same view the totals
         # are calculated from, so lines added or removed in this flush are
         # credited (or no longer credited) and the entry stays balanced.
@@ -96,25 +133,25 @@ def sync_invoice_journal(invoice, delete=False):
                 description=line.description
             )
             journal_entry.lines.append(revenue_line)
-            
+
         # Handle Tax if any
         tax_breakdown = invoice.tax_breakdown
         for tax_item in tax_breakdown:
             amount = to_decimal(tax_item['amount'])
             if amount <= 0:
                 continue
-            
+
             tax_account_id = tax_item.get('liability_account_id')
             if not tax_account_id:
                 # fallback to default
                 tax_account = Account.query.filter_by(name='Sales Tax Payable').first()
                 if not tax_account:
                      tax_account = Account.query.filter_by(code='2200').first()
-                
+
                 if not tax_account:
                     raise ValueError("Sales Tax Payable account not found")
                 tax_account_id = tax_account.id
-                
+
             tax_line = JournalEntryLine(
                 account_id=tax_account_id,
                 debit=zero(),
@@ -137,7 +174,7 @@ def post_invoice(invoice_id):
     invoice = db.session.get(Invoice, invoice_id)
     if not invoice:
         raise ValueError(f"Invoice with id {invoice_id} not found")
-    
+
     # 10.1.1 Validation edge cases
     validate_date_order(invoice.issue_date, invoice.due_date)
     validate_date_is_open(invoice.issue_date)
@@ -159,13 +196,13 @@ def post_invoice(invoice_id):
     # A zero-value invoice follows the same flow as any other: it is approved here,
     # marked as sent, and completed later with `mark_invoice_paid`.
     invoice.status = 'approved'
-    
+
     # Generate/Sync journal entry
     sync_invoice_journal(invoice)
-    
+
     # 3.2.5 Update customer A/R balance
     update_customer_balance(invoice.customer_id)
-    
+
     db.session.flush()
     return invoice
 
@@ -195,12 +232,16 @@ def send_invoice(invoice_id):
 
 def mark_invoice_paid(invoice_id):
     """
-    Completes a posted invoice that has nothing left to collect.
+    Completes a posted invoice that has nothing to collect.
 
-    This is the last step of the normal flow (draft -> approved -> sent -> paid) for
-    invoices where no payment can be recorded, most notably zero-value invoices
-    issued for documentation purposes: their balance is already 0, so the user
-    completes them explicitly instead of recording a payment of 0.
+    This is the last step of the normal flow (draft -> approved -> sent -> paid)
+    for a document issued with no value at all — an invoice for documentation
+    purposes, whose balance is already 0 — so the user completes it explicitly
+    instead of recording a payment of 0.
+
+    An invoice that does have a value is completed by the payments recorded
+    against it, and nothing else: accepting `paid` here would let a balance that
+    was zeroed some other way stand in for money that never arrived (F-22).
     """
     invoice = db.session.get(Invoice, invoice_id)
     if not invoice:
@@ -212,12 +253,13 @@ def mark_invoice_paid(invoice_id):
             f"'{invoice.status}'. Only a posted invoice can be completed."
         )
 
-    # Recalculate first so a stale balance cannot slip a paid invoice through.
+    # Recalculate first so a stale total cannot slip a valued invoice through.
     invoice.calculate_totals()
-    if to_decimal(invoice.balance or 0) != zero():
+    if to_decimal(invoice.total or 0) != zero():
         raise ValueError(
-            f"Invoice {invoice.invoice_number} still has a balance of {invoice.balance}; "
-            "record a payment instead."
+            f"Invoice {invoice.invoice_number} has a value of {invoice.total} and a "
+            f"balance of {invoice.balance}; record a payment to complete it. Marking "
+            "an invoice paid is only for a document issued with no value."
         )
 
     invoice.status = 'paid'
@@ -226,18 +268,113 @@ def mark_invoice_paid(invoice_id):
     db.session.flush()
     return invoice
 
+def void_invoice(invoice_id, void_date=None):
+    """
+    Voids an invoice without erasing it (F-04).
+
+    The document, its number and the entry it posted all stay where they are, and
+    a reversing entry is posted on `void_date` (today by default), which has to be
+    in an accounting period that is still open — the void lands in the current
+    period instead of restating one that has been closed.
+
+    An invoice with payments recorded is refused: the payments settle a document
+    that is about to disappear from the subsidiary ledger, so they have to be
+    deleted first, which puts the cash back where it came from.
+    """
+    invoice = db.session.get(Invoice, invoice_id)
+    if not invoice:
+        raise ValueError(f"Invoice with id {invoice_id} not found")
+
+    if invoice.status == 'cancelled':
+        return invoice
+
+    payments = invoice.all_payments()
+    if payments:
+        raise ValueError(
+            f"Invoice {invoice.invoice_number} has {len(payments)} payment(s) "
+            "recorded against it. Delete them before voiding the invoice, so the "
+            "cash and the receivable are both taken back."
+        )
+
+    void_date = void_date or date.today()
+    validate_date_is_open(void_date)
+
+    invoice.status = 'cancelled'
+    invoice.cancelled_date = void_date
+    invoice.calculate_totals()
+
+    # Reverses the posted entry, or does nothing for an invoice never posted.
+    sync_invoice_journal(invoice)
+    update_customer_balance(invoice.customer_id)
+
+    db.session.flush()
+    return invoice
+
+def delete_invoice(invoice):
+    """
+    Deletes an invoice that never reached the ledger (F-04).
+
+    A posted invoice must be retained and cancelled instead: erasing it would
+    take its ledger entry and its number with it, which is exactly the audit
+    trail a book of record is supposed to keep. A voided invoice is part of that
+    record too, so it stays as well.
+    """
+    if invoice.status == 'cancelled':
+        raise ValueError(
+            f"Invoice {invoice.invoice_number} has been voided, so it cannot be "
+            "deleted: a voided document and the entries it reversed are part of "
+            "the record."
+        )
+
+    if not invoice.is_editable():
+        raise ValueError(
+            f"Invoice {invoice.invoice_number} is {invoice.status}, so it cannot be "
+            "deleted. Void it instead: that keeps the document and its ledger entry "
+            "and posts a reversal."
+        )
+
+    db.session.delete(invoice)
+    return invoice
+
+def validate_invoice_update(invoice, payload):
+    """
+    Refuses an update that would bypass the posting pipeline (F-02, F-08).
+
+    The status is owned by the lifecycle functions above and the number is
+    assigned once, so neither may be changed by a plain update; and once the
+    invoice is posted its lines and amounts are in the ledger, so it is frozen.
+    """
+    validate_field_is_unchanged(
+        invoice, payload, 'status', "The status",
+        "It is set by the invoice's own endpoints (/post, /send, /mark-paid, /void), "
+        "which validate the change and keep the ledger in step.",
+    )
+    validate_field_is_unchanged(
+        invoice, payload, 'invoice_number', "The number",
+        "An invoice number is assigned when the invoice is created and is never "
+        "rewritten.",
+    )
+    validate_document_is_editable(invoice, "Invoice")
+
 def update_customer_balance(customer_id):
     """
     3.2.5 Update customer A/R balance
     Recalculates the total balance for a customer based on their invoices.
+
+    Only posted invoices count: a draft is not a receivable yet, and including it
+    would make the subsidiary ledger disagree with the A/R control account
+    whenever a draft exists (F-07).
     """
     customer = db.session.get(Customer, customer_id)
     if not customer:
         raise ValueError(f"Customer with id {customer_id} not found")
-    
-    # Sum of all invoice balances
-    total_balance = sum(invoice.balance for invoice in customer.invoices if invoice.status != 'cancelled')
+
+    # Sum of all posted invoice balances
+    total_balance = sum(
+        invoice.balance for invoice in customer.invoices
+        if invoice.status in LEDGER_STATUSES
+    )
     customer.balance = total_balance
-    
+
     db.session.add(customer)
     return customer

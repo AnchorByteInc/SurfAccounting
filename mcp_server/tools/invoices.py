@@ -1,12 +1,6 @@
 from backend.extensions import db
 from backend.models import Customer, Invoice, InvoiceLine, Tax
-from backend.services.invoice_service import mark_invoice_paid as mark_invoice_paid_service
-from backend.services.invoice_service import (
-    post_invoice,
-    sync_invoice_journal,
-    update_customer_balance,
-)
-from backend.services.invoice_service import send_invoice as send_invoice_service
+from backend.services import invoice_service
 from backend.utils.money import to_decimal, zero
 from mcp_server.instance import mcp
 from mcp_server.schemas import InvoiceCreateSchema
@@ -106,9 +100,13 @@ def create_invoice(invoice_data: InvoiceCreateSchema) -> str:
         return f"Error creating invoice: {e!s}"
 
 @mcp.tool()
-def update_invoice(id: int, customer_id: int | None = None, issue_date: str | None = None, due_date: str | None = None, status: str | None = None, invoice_number: str | None = None, notes: str | None = None) -> str:
+def update_invoice(id: int, customer_id: int | None = None, issue_date: str | None = None, due_date: str | None = None, invoice_number: str | None = None, notes: str | None = None) -> str:
     """
     Update a draft invoice. Only draft invoices can be updated.
+
+    The status is not settable here: approve_invoice, send_invoice,
+    mark_invoice_paid and void_invoice are the only ways an invoice moves, and
+    each of them validates the change and keeps the ledger in step.
     """
     from datetime import datetime
     try:
@@ -139,9 +137,6 @@ def update_invoice(id: int, customer_id: int | None = None, issue_date: str | No
             if invoice_number is not None:
                 invoice.invoice_number = invoice_number
                 updated_count += 1
-            if status is not None:
-                invoice.status = status
-                updated_count += 1
             if notes is not None:
                 invoice.notes = notes
                 updated_count += 1
@@ -157,19 +152,20 @@ def update_invoice(id: int, customer_id: int | None = None, issue_date: str | No
 @mcp.tool()
 def delete_invoice(id: int) -> str:
     """
-    Delete a draft invoice. Only draft or unposted invoices can be deleted.
+    Delete a draft invoice. A posted invoice has to be voided instead, so that
+    its ledger entry and its number survive.
     """
     try:
         with get_db_session():
             invoice = db.session.get(Invoice, id)
             if not invoice:
                 return f"Invoice with ID {id} not found."
-            
-            if invoice.status != 'draft':
-                return f"Cannot delete invoice {invoice.invoice_number} because it is in '{invoice.status}' status (only 'draft' invoices can be deleted)."
-            
-            db.session.delete(invoice)
-            return f"Successfully deleted draft invoice {invoice.invoice_number} (ID: {id})."
+
+            number = invoice.invoice_number
+            invoice_service.delete_invoice(invoice)
+            return f"Successfully deleted draft invoice {number} (ID: {id})."
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error deleting invoice: {e!s}"
 
@@ -184,7 +180,7 @@ def approve_invoice(id: int) -> str:
     """
     try:
         with get_db_session():
-            invoice = post_invoice(id)
+            invoice = invoice_service.post_invoice(id)
             if to_decimal(invoice.total or 0) == zero():
                 return f"Successfully approved zero-value invoice '{invoice.invoice_number}' (ID: {invoice.id}). It is for documentation only, so no ledger entry was created; send it and mark it as paid to complete it."
             return f"Successfully approved and posted invoice '{invoice.invoice_number}' (ID: {invoice.id}). Total: {invoice.total}"
@@ -202,7 +198,7 @@ def send_invoice(id: int) -> str:
     """
     try:
         with get_db_session():
-            invoice = send_invoice_service(id)
+            invoice = invoice_service.send_invoice(id)
             return f"Successfully marked invoice '{invoice.invoice_number}' (ID: {invoice.id}) as sent."
     except ValueError as e:
         return f"Validation Error: {e!s}"
@@ -217,7 +213,7 @@ def mark_invoice_paid(id: int) -> str:
     """
     try:
         with get_db_session():
-            invoice = mark_invoice_paid_service(id)
+            invoice = invoice_service.mark_invoice_paid(id)
             return f"Successfully marked invoice '{invoice.invoice_number}' (ID: {invoice.id}) as paid. Balance: {invoice.balance}"
     except ValueError as e:
         return f"Validation Error: {e!s}"
@@ -227,22 +223,18 @@ def mark_invoice_paid(id: int) -> str:
 @mcp.tool()
 def void_invoice(id: int) -> str:
     """
-    Void an invoice to reverse accounting entries.
+    Void an invoice, keeping it and reversing its ledger entry.
+
+    The invoice, its number and the entry it posted all stay in place; a reversal
+    is posted against them so the receivable nets to zero. An invoice with
+    payments recorded has to have them deleted first.
     """
     try:
         with get_db_session():
-            invoice = db.session.get(Invoice, id)
-            if not invoice:
-                return f"Invoice with ID {id} not found."
-            
-            if invoice.status == 'cancelled':
-                return f"Invoice {invoice.invoice_number} is already voided."
-            
-            invoice.status = 'cancelled'
-            sync_invoice_journal(invoice, delete=True)
-            update_customer_balance(invoice.customer_id)
-            
-            return f"Successfully voided invoice {invoice.invoice_number} (ID: {id}). Accounting entries reversed."
+            invoice = invoice_service.void_invoice(id)
+            return f"Successfully voided invoice {invoice.invoice_number} (ID: {id}). Its ledger entry was reversed, not deleted."
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error voiding invoice: {e!s}"
 

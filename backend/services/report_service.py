@@ -7,10 +7,11 @@ from ..extensions import db
 from ..models.account import Account
 from ..models.bill import Bill
 from ..models.customer import Customer
+from ..models.document import LEDGER_STATUSES
 from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.vendor import Vendor
-from ..utils.ledger import get_account_balance
+from ..utils.ledger import get_account_balance, orphaned_journal_entries
 
 
 def get_income_statement(start_date, end_date):
@@ -412,11 +413,15 @@ def get_ar_aging(as_of_date):
     """
     7.1.5 Implement A/R Aging report
     Unpaid invoices grouped by age.
+
+    Only posted invoices count: a draft is not a receivable yet, and including
+    it would overstate what is owed while the A/R control account shows nothing
+    for it (F-07).
     """
     invoices = Invoice.query.filter(
         Invoice.balance > 0,
         Invoice.issue_date <= as_of_date,
-        Invoice.status != 'cancelled'
+        Invoice.status.in_(LEDGER_STATUSES)
     ).all()
     
     aging = {
@@ -472,11 +477,13 @@ def get_ap_aging(as_of_date):
     """
     7.1.6 Implement A/P Aging report
     Unpaid bills grouped by age.
+
+    Only posted bills count, for the same reason as the A/R report (F-07).
     """
     bills = Bill.query.filter(
         Bill.balance > 0,
         Bill.issue_date <= as_of_date,
-        Bill.status != 'cancelled'
+        Bill.status.in_(LEDGER_STATUSES)
     ).all()
     
     aging = {
@@ -582,6 +589,10 @@ def get_integrity_check():
                 "reference": je.reference,
                 "memo": je.memo
             })
+
+    # 6. Entries whose source record is gone. Every delete path removes the entry
+    # its record posted, so this reports a path that did not (F-06).
+    orphans = orphaned_journal_entries()
     
     return {
         "trial_balance": {
@@ -609,5 +620,10 @@ def get_integrity_check():
             "status": "pass" if not unbalanced_jes else "fail",
             "unbalanced_count": len(unbalanced_jes),
             "unbalanced_details": unbalanced_jes
+        },
+        "orphaned_entries": {
+            "status": "pass" if not orphans else "fail",
+            "count": len(orphans),
+            "details": orphans
         }
     }

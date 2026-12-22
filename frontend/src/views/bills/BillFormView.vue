@@ -8,293 +8,314 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
-    <form @submit.prevent="saveBill" class="space-y-6">
-      <!-- Main Bill Details -->
-      <div class="card grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div class="space-y-4">
-          <div class="form-group">
-            <label class="form-label">Vendor *</label>
-            <select
-              v-model="bill.vendor_id"
-              required
-              class="form-select"
-              @change="onVendorChange"
-            >
-              <option value="" disabled>Select a vendor</option>
-              <option v-for="v in vendors" :key="v.id" :value="v.id">
-                {{ v.name }}
-              </option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Bill Number *</label>
-            <input
-              v-model="bill.bill_number"
-              type="text"
-              required
-              class="form-input"
-              placeholder="BILL-0001"
-            />
-          </div>
-          <CurrencySelect
-            v-model="bill.currency"
-            label="Currency *"
-            hint="The currency the vendor billed in. Amounts below are entered in it."
-          />
-        </div>
-        <div class="space-y-4">
-          <div class="form-group">
-            <label class="form-label">Issue Date *</label>
-            <DateInput v-model="bill.issue_date" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Due Date *</label>
-            <DateInput
-              v-model="bill.due_date"
-              required
-              :min="bill.issue_date"
-            />
-          </div>
-          <template v-if="isForeign">
+    <!-- A posted bill is frozen: its amounts are already in the ledger, so the
+         API refuses a rewrite. Saying so up front is kinder than letting the
+         user fill the form in and be refused on save. -->
+    <div v-if="!isBillEditable" class="card text-sm text-muted">
+      This bill is {{ bill.status }} and can no longer be edited.
+      <template v-if="isVoidable">
+        Void it and enter a corrected bill instead.
+      </template>
+    </div>
+
+    <form @submit.prevent="saveBill">
+      <!-- `fieldset[disabled]` switches off every control below it at once, so
+           the lines cannot be edited either. -->
+      <fieldset
+        :disabled="!isBillEditable"
+        class="space-y-6 m-0 min-w-0 border-0 p-0"
+      >
+        <!-- Main Bill Details -->
+        <div class="card grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="space-y-4">
             <div class="form-group">
-              <label class="form-label"
-                >Exchange Rate ({{ bill.currency }} → {{ baseCurrency }})
-                *</label
+              <label class="form-label">Vendor *</label>
+              <select
+                v-model="bill.vendor_id"
+                required
+                class="form-select"
+                @change="onVendorChange"
               >
-              <input
-                v-model.number="bill.exchange_rate"
-                type="number"
-                step="0.00000001"
-                min="0"
-                class="form-input"
-                placeholder="e.g. 1.0700"
-              />
-              <p class="mt-2 text-xs text-muted">
-                Foreign bills rarely print a rate — take it from the card
-                statement that paid the bill. A draft can be saved without one;
-                approving the bill needs it.
-              </p>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Where the Rate Came From</label>
-              <select v-model="bill.rate_source" class="form-select">
-                <option value="statement">The card statement</option>
-                <option value="manual">Entered by hand</option>
-                <option value="estimated">
-                  Estimated — still to be confirmed
+                <option value="" disabled>Select a vendor</option>
+                <option v-for="v in vendors" :key="v.id" :value="v.id">
+                  {{ v.name }}
                 </option>
               </select>
             </div>
-          </template>
+            <div class="form-group">
+              <label class="form-label">Bill Number *</label>
+              <input
+                v-model="bill.bill_number"
+                type="text"
+                required
+                class="form-input"
+                placeholder="BILL-0001"
+              />
+            </div>
+            <CurrencySelect
+              v-model="bill.currency"
+              label="Currency *"
+              hint="The currency the vendor billed in. Amounts below are entered in it."
+            />
+          </div>
+          <div class="space-y-4">
+            <div class="form-group">
+              <label class="form-label">Issue Date *</label>
+              <DateInput v-model="bill.issue_date" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Due Date *</label>
+              <DateInput
+                v-model="bill.due_date"
+                required
+                :min="bill.issue_date"
+              />
+            </div>
+            <template v-if="isForeign">
+              <div class="form-group">
+                <label class="form-label"
+                  >Exchange Rate ({{ bill.currency }} → {{ baseCurrency }})
+                  *</label
+                >
+                <input
+                  v-model.number="bill.exchange_rate"
+                  type="number"
+                  step="0.00000001"
+                  min="0"
+                  class="form-input"
+                  placeholder="e.g. 1.0700"
+                />
+                <p class="mt-2 text-xs text-muted">
+                  Foreign bills rarely print a rate — take it from the card
+                  statement that paid the bill. A draft can be saved without
+                  one; approving the bill needs it.
+                </p>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Where the Rate Came From</label>
+                <select v-model="bill.rate_source" class="form-select">
+                  <option value="statement">The card statement</option>
+                  <option value="manual">Entered by hand</option>
+                  <option value="estimated">
+                    Estimated — still to be confirmed
+                  </option>
+                </select>
+              </div>
+            </template>
+          </div>
         </div>
-      </div>
 
-      <!-- Bill Lines -->
-      <div class="card p-0 overflow-hidden">
-        <div class="px-6 py-4 border-b border-divider">
-          <h3 class="text-lg font-bold text-on-surface">Bill Lines</h3>
-        </div>
-        <!-- The lines table is wider than a phone; it scrolls on its own so the
+        <!-- Bill Lines -->
+        <div class="card p-0 overflow-hidden">
+          <div class="px-6 py-4 border-b border-divider">
+            <h3 class="text-lg font-bold text-on-surface">Bill Lines</h3>
+          </div>
+          <!-- The lines table is wider than a phone; it scrolls on its own so the
              card's rounded corners do not clip the last column. -->
-        <div class="table-scroll">
-          <table class="standard-table">
-            <thead>
-              <tr>
-                <th class="w-48">Product/Service</th>
-                <th>Description</th>
-                <th>Account</th>
-                <th class="w-24">Qty</th>
-                <th class="w-32">Unit Cost</th>
-                <th class="w-48">Taxes</th>
-                <th class="text-right w-32">Total</th>
-                <th class="w-16"></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(line, index) in bill.lines" :key="index">
-                <td class="p-2">
-                  <select
-                    v-model="line.item_id"
-                    @change="onItemChange(line)"
-                    class="form-select rounded-[10px]"
-                  >
-                    <option :value="null">-- Select --</option>
-                    <option
-                      v-for="item in availableItems"
-                      :key="item.id"
-                      :value="item.id"
+          <div class="table-scroll">
+            <table class="standard-table">
+              <thead>
+                <tr>
+                  <th class="w-48">Product/Service</th>
+                  <th>Description</th>
+                  <th>Account</th>
+                  <th class="w-24">Qty</th>
+                  <th class="w-32">Unit Cost</th>
+                  <th class="w-48">Taxes</th>
+                  <th class="text-right w-32">Total</th>
+                  <th class="w-16"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(line, index) in bill.lines" :key="index">
+                  <td class="p-2">
+                    <select
+                      v-model="line.item_id"
+                      @change="onItemChange(line)"
+                      class="form-select rounded-[10px]"
                     >
-                      {{ item.name }}
-                    </option>
-                  </select>
-                </td>
-                <td class="p-2">
-                  <input
-                    v-model="line.description"
-                    type="text"
-                    required
-                    class="form-input rounded-[10px]"
-                  />
-                </td>
-                <td class="p-2">
-                  <select
-                    v-model="line.account_id"
-                    required
-                    class="form-select rounded-[10px]"
-                  >
-                    <option
-                      v-for="a in expenseAccounts"
-                      :key="a.id"
-                      :value="a.id"
+                      <option :value="null">-- Select --</option>
+                      <option
+                        v-for="item in availableItems"
+                        :key="item.id"
+                        :value="item.id"
+                      >
+                        {{ item.name }}
+                      </option>
+                    </select>
+                  </td>
+                  <td class="p-2">
+                    <input
+                      v-model="line.description"
+                      type="text"
+                      required
+                      class="form-input rounded-[10px]"
+                    />
+                  </td>
+                  <td class="p-2">
+                    <select
+                      v-model="line.account_id"
+                      required
+                      class="form-select rounded-[10px]"
                     >
-                      {{ a.code }} - {{ a.name }}
-                    </option>
-                  </select>
-                </td>
-                <td class="p-2">
-                  <input
-                    v-model.number="line.quantity"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    class="form-input rounded-[10px]"
-                  />
-                </td>
-                <td class="p-2">
-                  <input
-                    v-model.number="line.unit_cost"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    class="form-input rounded-[10px]"
-                  />
-                </td>
-                <td class="p-2">
-                  <div class="flex flex-wrap gap-x-3 gap-y-1">
-                    <label
-                      v-for="tax in availableTaxes"
-                      :key="tax.id"
-                      class="inline-flex items-center text-xs cursor-pointer hover:bg-primary/8 p-1 rounded"
+                      <option
+                        v-for="a in expenseAccounts"
+                        :key="a.id"
+                        :value="a.id"
+                      >
+                        {{ a.code }} - {{ a.name }}
+                      </option>
+                    </select>
+                  </td>
+                  <td class="p-2">
+                    <input
+                      v-model.number="line.quantity"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      class="form-input rounded-[10px]"
+                    />
+                  </td>
+                  <td class="p-2">
+                    <input
+                      v-model.number="line.unit_cost"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      class="form-input rounded-[10px]"
+                    />
+                  </td>
+                  <td class="p-2">
+                    <div class="flex flex-wrap gap-x-3 gap-y-1">
+                      <label
+                        v-for="tax in availableTaxes"
+                        :key="tax.id"
+                        class="inline-flex items-center text-xs cursor-pointer hover:bg-primary/8 p-1 rounded"
+                      >
+                        <input
+                          type="checkbox"
+                          :value="tax.id"
+                          v-model="line.tax_ids"
+                          class="w-3 h-3 rounded text-primary focus:ring-primary mr-1"
+                        />
+                        {{ tax.name }}
+                      </label>
+                    </div>
+                    <div
+                      v-if="availableTaxes.length === 0"
+                      class="text-xs text-muted italic"
                     >
-                      <input
-                        type="checkbox"
-                        :value="tax.id"
-                        v-model="line.tax_ids"
-                        class="w-3 h-3 rounded text-primary focus:ring-primary mr-1"
-                      />
-                      {{ tax.name }}
-                    </label>
-                  </div>
-                  <div
-                    v-if="availableTaxes.length === 0"
-                    class="text-xs text-muted italic"
-                  >
-                    No taxes defined
-                  </div>
-                </td>
-                <td class="px-6 py-2 text-right font-bold text-on-surface">
-                  {{
-                    formatMoney(
-                      line.quantity * line.unit_cost || 0,
-                      bill.currency,
-                    )
-                  }}
-                </td>
-                <td class="p-2 text-center">
-                  <button
-                    type="button"
-                    @click="removeLine(index)"
-                    class="p-2 hover:bg-primary/8 rounded-full text-error"
-                    :disabled="bill.lines.length === 1"
-                    title="Remove"
-                  >
-                    <span class="material-icons">delete</span>
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                      No taxes defined
+                    </div>
+                  </td>
+                  <td class="px-6 py-2 text-right font-bold text-on-surface">
+                    {{
+                      formatMoney(
+                        line.quantity * line.unit_cost || 0,
+                        bill.currency,
+                      )
+                    }}
+                  </td>
+                  <td class="p-2 text-center">
+                    <button
+                      type="button"
+                      @click="removeLine(index)"
+                      class="p-2 hover:bg-primary/8 rounded-full text-error"
+                      :disabled="bill.lines.length === 1"
+                      title="Remove"
+                    >
+                      <span class="material-icons">delete</span>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="p-6 border-t border-divider">
+            <button
+              type="button"
+              @click="addLine"
+              class="h-[40px] px-4 rounded-full text-sm text-primary font-bold hover:bg-primary/8 flex items-center gap-1"
+            >
+              <span class="material-icons text-[18px]">add</span>
+              Add Line Item
+            </button>
+          </div>
         </div>
-        <div class="p-6 border-t border-divider">
+
+        <!-- Totals -->
+        <div class="flex justify-end px-6">
+          <div class="w-full md:w-64 space-y-3">
+            <div class="flex justify-between text-sm">
+              <span class="text-muted">Subtotal</span>
+              <span class="font-bold text-on-surface">{{
+                formatMoney(totals.subtotal, bill.currency)
+              }}</span>
+            </div>
+            <template v-if="Object.keys(totals.taxBreakdown).length > 1">
+              <div
+                v-for="(amount, name) in totals.taxBreakdown"
+                :key="name"
+                class="flex justify-between text-sm"
+              >
+                <span class="text-muted">{{ name }}</span>
+                <span class="font-bold text-on-surface">{{
+                  formatMoney(amount, bill.currency)
+                }}</span>
+              </div>
+            </template>
+            <div v-else class="flex justify-between text-sm">
+              <span class="text-muted">Tax</span>
+              <span class="font-bold text-on-surface">{{
+                formatMoney(totals.tax, bill.currency)
+              }}</span>
+            </div>
+            <div
+              class="flex justify-between text-lg font-bold border-t border-divider pt-3 text-on-surface"
+            >
+              <span>Total</span>
+              <span>{{ formatMoney(totals.total, bill.currency) }}</span>
+            </div>
+            <!-- A foreign bill is posted in the ledger's currency, so show what
+               will actually be debited next to what the vendor asked for. -->
+            <template v-if="isForeign">
+              <div
+                class="flex justify-between text-sm border-t border-divider pt-3"
+              >
+                <span class="text-muted">In {{ baseCurrency }}</span>
+                <span class="font-bold text-on-surface">{{
+                  formatMoney(convertedTotal, baseCurrency)
+                }}</span>
+              </div>
+              <p v-if="!hasExchangeRate" class="text-xs text-error text-right">
+                Enter an exchange rate to see the posted amount.
+              </p>
+            </template>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="flex justify-end gap-4 px-6">
           <button
             type="button"
-            @click="addLine"
-            class="h-[40px] px-4 rounded-full text-sm text-primary font-bold hover:bg-primary/8 flex items-center gap-1"
+            @click="$router.push('/bills')"
+            class="btn-secondary"
           >
-            <span class="material-icons text-[18px]">add</span>
-            Add Line Item
+            Cancel
+          </button>
+          <!-- A posted bill has nothing to save: the API refuses a rewrite. -->
+          <button
+            v-if="isBillEditable"
+            type="submit"
+            :disabled="isSubmitting"
+            class="btn-primary"
+          >
+            {{ saveLabel }}
           </button>
         </div>
-      </div>
-
-      <!-- Totals -->
-      <div class="flex justify-end px-6">
-        <div class="w-full md:w-64 space-y-3">
-          <div class="flex justify-between text-sm">
-            <span class="text-muted">Subtotal</span>
-            <span class="font-bold text-on-surface">{{
-              formatMoney(totals.subtotal, bill.currency)
-            }}</span>
-          </div>
-          <template v-if="Object.keys(totals.taxBreakdown).length > 1">
-            <div
-              v-for="(amount, name) in totals.taxBreakdown"
-              :key="name"
-              class="flex justify-between text-sm"
-            >
-              <span class="text-muted">{{ name }}</span>
-              <span class="font-bold text-on-surface">{{
-                formatMoney(amount, bill.currency)
-              }}</span>
-            </div>
-          </template>
-          <div v-else class="flex justify-between text-sm">
-            <span class="text-muted">Tax</span>
-            <span class="font-bold text-on-surface">{{
-              formatMoney(totals.tax, bill.currency)
-            }}</span>
-          </div>
-          <div
-            class="flex justify-between text-lg font-bold border-t border-divider pt-3 text-on-surface"
-          >
-            <span>Total</span>
-            <span>{{ formatMoney(totals.total, bill.currency) }}</span>
-          </div>
-          <!-- A foreign bill is posted in the ledger's currency, so show what
-               will actually be debited next to what the vendor asked for. -->
-          <template v-if="isForeign">
-            <div
-              class="flex justify-between text-sm border-t border-divider pt-3"
-            >
-              <span class="text-muted">In {{ baseCurrency }}</span>
-              <span class="font-bold text-on-surface">{{
-                formatMoney(convertedTotal, baseCurrency)
-              }}</span>
-            </div>
-            <p v-if="!hasExchangeRate" class="text-xs text-error text-right">
-              Enter an exchange rate to see the posted amount.
-            </p>
-          </template>
-        </div>
-      </div>
-
-      <!-- Action Buttons -->
-      <div class="flex justify-end gap-4 px-6">
-        <button
-          type="button"
-          @click="$router.push('/bills')"
-          class="btn-secondary"
-        >
-          Cancel
-        </button>
-        <button type="submit" :disabled="isSubmitting" class="btn-primary">
-          {{
-            isSubmitting ? "Saving..." : isEdit ? "Update Bill" : "Create Bill"
-          }}
-        </button>
-      </div>
+      </fieldset>
     </form>
 
     <VendorPaymentModal
@@ -322,6 +343,12 @@ import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { billStatusClasses } from "../../utils/statusStyles";
+import { apiErrorMessage } from "../../utils/apiErrors";
+import {
+  canVoid,
+  isEditable,
+  voidConfirmation,
+} from "../../utils/documentWorkflow";
 
 const route = useRoute();
 const router = useRouter();
@@ -363,6 +390,20 @@ const bill = reactive({
 const isForeign = computed(
   () => !!bill.currency && bill.currency !== baseCurrency.value,
 );
+
+// A posted bill is frozen: its amounts are already in the ledger, so the API
+// refuses a rewrite and the form turns read-only (see utils/documentWorkflow).
+const isBillEditable = computed(() => isEditable(bill));
+
+// Voiding is the way out of a posted bill: it keeps the bill and reverses its
+// entry, and the API refuses it while payments are still recorded against it.
+const isVoidable = computed(() => canVoid(bill));
+
+// What the form's save button says; a posted bill never renders it at all.
+const saveLabel = computed(() => {
+  if (isSubmitting.value) return "Saving...";
+  return isEdit.value ? "Update Bill" : "Create Bill";
+});
 
 const hasExchangeRate = computed(() => Number(bill.exchange_rate) > 0);
 
@@ -539,6 +580,24 @@ const approveBill = async () => {
   }
 };
 
+const voidBillAction = async () => {
+  if (!bill.id || isSubmitting.value) return;
+  if (!confirm(voidConfirmation("bill", bill.bill_number))) return;
+
+  try {
+    isSubmitting.value = true;
+    await billService.voidBill(bill.id);
+    await fetchBill();
+  } catch (error) {
+    // The API refuses a bill that still has payments recorded against it, and
+    // its message says so — repeat that instead of a generic failure.
+    console.error("Failed to void bill:", error);
+    alert(apiErrorMessage(error, "Failed to void bill."));
+  } finally {
+    isSubmitting.value = false;
+  }
+};
+
 const fetchBill = async () => {
   if (!isEdit.value) return;
   try {
@@ -586,6 +645,10 @@ const removeLine = (index) => {
 };
 
 const saveBill = async () => {
+  // A posted bill is fixed: the API refuses the update, so do not even send it
+  // (the form is read-only, this only guards a stray submit).
+  if (!isBillEditable.value) return;
+
   // 10.1.4 Frontend form validation
   if (bill.due_date < bill.issue_date) {
     alert("Due date cannot be before issue date.");
@@ -612,17 +675,17 @@ const saveBill = async () => {
     router.push("/bills");
   } catch (error) {
     console.error("Failed to save bill:", error);
-    const errorMsg =
-      error.response?.data?.msg ||
-      "Failed to save bill. Please check all fields.";
-    alert(errorMsg);
+    alert(
+      apiErrorMessage(error, "Failed to save bill. Please check all fields."),
+    );
   } finally {
     isSubmitting.value = false;
   }
 };
 
 // A draft bill can be approved; an approved (or overdue) one with money left on
-// it can be paid. Approving is the inline action on phones, paying joins it.
+// it can be paid, and a posted one can be voided. Approving is the inline action
+// on phones, paying and voiding join it.
 const navActions = computed(() => {
   if (!bill.id) return [];
 
@@ -649,6 +712,18 @@ const navActions = computed(() => {
       icon: "payments",
       tone: "success",
       onClick: () => (isPaymentModalOpen.value = true),
+    });
+  }
+
+  // Voiding keeps the bill and reverses its entry; a bill that is still a draft
+  // is deleted from the list instead, since nothing was posted for it.
+  if (isVoidable.value) {
+    actions.push({
+      key: "void",
+      label: "Void Bill",
+      icon: "block",
+      tone: "error",
+      onClick: voidBillAction,
     });
   }
 

@@ -141,7 +141,8 @@ def test_get_bills_sorted_by_number_and_multiple_statuses(client, auth_headers, 
     statuses = [bill['status'] for bill in response.get_json()['bills']]
     assert statuses == ["draft", "approved"]
 
-def test_update_bill(client, auth_headers, app):
+def test_status_cannot_be_set_through_an_update(client, auth_headers, app):
+    """F-02: `status` is owned by the lifecycle endpoints, not by an update."""
     with app.app_context():
         vendor = Vendor.query.first()
         bill = Bill(
@@ -153,11 +154,15 @@ def test_update_bill(client, auth_headers, app):
         db.session.add(bill)
         db.session.commit()
         bill_id = bill.id
-        
-    data = {"status": "paid"}
-    response = client.put(f'/api/bills/{bill_id}', json=data, headers=auth_headers)
-    assert response.status_code == 200
-    assert response.get_json()['status'] == "paid"
+
+    response = client.put(f'/api/bills/{bill_id}', json={"status": "paid"},
+                          headers=auth_headers)
+    assert response.status_code == 400
+    assert "cannot be changed" in response.get_json()['message']
+
+    # The refused update changed nothing.
+    detail = client.get(f'/api/bills/{bill_id}', headers=auth_headers).get_json()
+    assert detail['status'] == "draft"
 
 def test_delete_bill(client, auth_headers, app):
     with app.app_context():
