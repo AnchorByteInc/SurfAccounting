@@ -87,4 +87,31 @@ describe("PaymentModal.vue", () => {
     expect(wrapper.emitted()).toHaveProperty("saved");
     expect(wrapper.emitted()).toHaveProperty("close");
   });
+
+  it("shows why the API refused the payment", async () => {
+    paymentService.createPayment.mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          message:
+            "Payment of 500.00 exceeds the 100.00 still outstanding on invoice INV-001.",
+        },
+      },
+    });
+
+    const wrapper = mount(PaymentModal, {
+      props: {
+        isOpen: true,
+        invoice: mockInvoice,
+      },
+    });
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const alert = wrapper.find('[role="alert"]');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain("exceeds the 100.00");
+    expect(wrapper.emitted()).not.toHaveProperty("saved");
+  });
 });

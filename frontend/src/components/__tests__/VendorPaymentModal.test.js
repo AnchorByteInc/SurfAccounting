@@ -100,4 +100,22 @@ describe("VendorPaymentModal.vue", () => {
       expect.objectContaining({ settlement_amount: null }),
     );
   });
+
+  it("shows why the API refused the payment", async () => {
+    billService.createVendorPayment.mockRejectedValue({
+      response: {
+        status: 400,
+        data: { message: "Bill must be approved before payment." },
+      },
+    });
+    const wrapper = await open(domesticBill);
+
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    const alert = wrapper.find('[role="alert"]');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toContain("Bill must be approved before payment.");
+    expect(wrapper.emitted()).not.toHaveProperty("saved");
+  });
 });

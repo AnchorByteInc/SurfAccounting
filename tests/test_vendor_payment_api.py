@@ -1,10 +1,12 @@
 from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 
 from backend.app import create_app
 from backend.config import Config
 from backend.extensions import db
+from backend.models.account import Account
 from backend.models.bill import Bill
 from backend.models.vendor import Vendor
 
@@ -20,9 +22,15 @@ def app():
     app = create_app(TestConfig)
     with app.app_context():
         db.create_all()
-        # Seed a vendor
-        vend = Vendor(name="Acme Corp", email="acme@example.com")
-        db.session.add(vend)
+        # A payment takes money out of an asset account and settles A/P, so the
+        # accounts it posts against have to exist for it to be recorded at all.
+        db.session.add_all([
+            Account(name="Cash", code="1000", type="Asset", subtype="Bank"),
+            Account(name="Accounts Payable", code="2000", type="Liability",
+                    subtype="Accounts Payable"),
+            Account(name="Rent", code="5300", type="Expense", subtype="Operating Expense"),
+        ])
+        db.session.add(Vendor(name="Acme Corp", email="acme@example.com"))
         db.session.commit()
         yield app
         db.session.rollback()
@@ -63,13 +71,17 @@ def test_create_vendor_payment(client, auth_headers, app):
 def test_get_vendor_payments_pagination_and_filtering(client, auth_headers, app):
     with app.app_context():
         vend = Vendor.query.first()
-        # Create a bill to use for filter
+        # Create a bill to use for filter. It has to be approved: a draft owes
+        # nothing, so no payment may be applied to it.
         bill = Bill(
             vendor_id=vend.id,
             bill_number="BILL-PAY-001",
             issue_date=date.today(),
             due_date=date.today() + timedelta(days=30),
-            status='draft'
+            status='approved',
+            subtotal=Decimal('1000.00'),
+            total=Decimal('1000.00'),
+            balance=Decimal('1000.00'),
         )
         db.session.add(bill)
         db.session.flush()

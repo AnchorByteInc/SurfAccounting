@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.payment import Payment, VendorPayment
-from ..services.payment_service import apply_payment, apply_vendor_payment
+from ..services import payment_service
 from .schemas import (
     payment_schema,
     payments_schema,
@@ -13,6 +13,16 @@ from .schemas import (
 )
 
 payments_bp = Blueprint('payments', __name__)
+
+
+def _validation_error(error):
+    """A refusal from the payment service, in the shape the API uses for one."""
+    return jsonify({"message": str(error)}), 400
+
+
+def _integrity_error(error):
+    return jsonify({"message": "Integrity error", "details": str(error)}), 400
+
 
 # ---- Customer Payments ----
 
@@ -23,31 +33,30 @@ def create_payment():
         return jsonify({"message": "No input data provided"}), 400
 
     try:
-        # Validate input using schema but do not persist directly
+        # The schema validates the payload; the service owns the write, so a
+        # rejected payment leaves no row and no journal entry behind.
         data = payment_schema.load(json_data)
-        # Extract fields
-        amount = data.amount
-        date_paid = data.date
-        customer_id = data.customer_id
-        invoice_id = data.invoice_id
-        account_id = data.account_id
-        method = data.method or 'Cash'
-        # Try to delegate to service logic; fallback to direct save if accounts/journals unavailable
-        try:
-            created = apply_payment(amount=amount, date_paid=date_paid, customer_id=customer_id, invoice_id=invoice_id, method=method, account_id=account_id)
-            db.session.commit()
-        except ValueError:
-            # Fallback path: create plain payment record (keeps API CRUD behavior for minimal fixtures)
-            new_payment = payment_schema.load(json_data)
-            db.session.add(new_payment)
-            db.session.commit()
-            created = new_payment
-        return payment_schema.jsonify(created), 201
     except ValidationError as err:
         return jsonify(err.messages), 400
-    except IntegrityError as e:
+
+    try:
+        created = payment_service.apply_payment(
+            amount=data.amount,
+            date_paid=data.date,
+            customer_id=data.customer_id,
+            invoice_id=data.invoice_id,
+            method=data.method or 'Cash',
+            account_id=data.account_id,
+        )
+        db.session.commit()
+    except ValueError as err:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return _validation_error(err)
+    except IntegrityError as err:
+        db.session.rollback()
+        return _integrity_error(err)
+
+    return payment_schema.jsonify(created), 201
 
 @payments_bp.route('/payments', methods=['GET'])
 def get_payments():
@@ -108,20 +117,36 @@ def update_payment(id):
         return jsonify({"message": "No input data provided"}), 400
 
     try:
-        updated = payment_schema.load(json_data, instance=payment, partial=True)
+        # Validate the payload as supplied; the service refuses the fields that
+        # would restate a posted ledger entry and keeps the entry in step with
+        # the ones that only describe the payment.
+        payment_schema.load(json_data, partial=True)
+        updated = payment_service.update_payment(payment, json_data)
         db.session.commit()
         return payment_schema.jsonify(updated), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
-    except IntegrityError as e:
+    except ValueError as err:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return _validation_error(err)
+    except IntegrityError as err:
+        db.session.rollback()
+        return _integrity_error(err)
 
 @payments_bp.route('/payments/<int:id>', methods=['DELETE'])
 def delete_payment(id):
     payment = db.get_or_404(Payment, id)
-    db.session.delete(payment)
-    db.session.commit()
+
+    try:
+        payment_service.delete_payment(payment)
+        db.session.commit()
+    except ValueError as err:
+        db.session.rollback()
+        return _validation_error(err)
+    except IntegrityError as err:
+        db.session.rollback()
+        return _integrity_error(err)
+
     return jsonify({"message": "Payment deleted"}), 200
 
 # ---- Vendor Payments ----
@@ -134,37 +159,29 @@ def create_vendor_payment():
 
     try:
         data = vendor_payment_schema.load(json_data)
-        amount = data.amount
-        date_paid = data.date
-        vendor_id = data.vendor_id
-        bill_id = data.bill_id
-        account_id = data.account_id
-        method = data.method or 'Cash'
-        settlement_amount = data.settlement_amount
-        reference = data.reference
-        try:
-            created = apply_vendor_payment(
-                amount=amount,
-                date_paid=date_paid,
-                vendor_id=vendor_id,
-                bill_id=bill_id,
-                method=method,
-                account_id=account_id,
-                settlement_amount=settlement_amount,
-                reference=reference,
-            )
-            db.session.commit()
-        except ValueError:
-            new_payment = vendor_payment_schema.load(json_data)
-            db.session.add(new_payment)
-            db.session.commit()
-            created = new_payment
-        return vendor_payment_schema.jsonify(created), 201
     except ValidationError as err:
         return jsonify(err.messages), 400
-    except IntegrityError as e:
+
+    try:
+        created = payment_service.apply_vendor_payment(
+            amount=data.amount,
+            date_paid=data.date,
+            vendor_id=data.vendor_id,
+            bill_id=data.bill_id,
+            method=data.method or 'Cash',
+            account_id=data.account_id,
+            settlement_amount=data.settlement_amount,
+            reference=data.reference,
+        )
+        db.session.commit()
+    except ValueError as err:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return _validation_error(err)
+    except IntegrityError as err:
+        db.session.rollback()
+        return _integrity_error(err)
+
+    return vendor_payment_schema.jsonify(created), 201
 
 @payments_bp.route('/vendor_payments', methods=['GET'])
 def get_vendor_payments():
@@ -225,20 +242,33 @@ def update_vendor_payment(id):
         return jsonify({"message": "No input data provided"}), 400
 
     try:
-        updated = vendor_payment_schema.load(json_data, instance=payment, partial=True)
+        vendor_payment_schema.load(json_data, partial=True)
+        updated = payment_service.update_vendor_payment(payment, json_data)
         db.session.commit()
         return vendor_payment_schema.jsonify(updated), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
-    except IntegrityError as e:
+    except ValueError as err:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return _validation_error(err)
+    except IntegrityError as err:
+        db.session.rollback()
+        return _integrity_error(err)
 
 @payments_bp.route('/vendor_payments/<int:id>', methods=['DELETE'])
 def delete_vendor_payment(id):
     payment = db.get_or_404(VendorPayment, id)
-    db.session.delete(payment)
-    db.session.commit()
+
+    try:
+        payment_service.delete_vendor_payment(payment)
+        db.session.commit()
+    except ValueError as err:
+        db.session.rollback()
+        return _validation_error(err)
+    except IntegrityError as err:
+        db.session.rollback()
+        return _integrity_error(err)
+
     return jsonify({"message": "Vendor payment deleted"}), 200
 
 @payments_bp.route('/payments/status', methods=['GET'])

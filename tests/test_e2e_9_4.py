@@ -125,8 +125,8 @@ def test_9_4_1_full_invoice_lifecycle(app, client, auth_headers):
         sent_inv = send_invoice(invoice_id)
         assert sent_inv.status == 'sent'
         
-        # 4. Apply Payment (Since API create_payment lacks service call, we use service)
-        # Note: If we use the API /api/payments, it won't trigger apply_payment logic currently.
+        # 4. Apply Payment. `POST /api/payments` delegates to the same service, so
+        # calling it directly here exercises the same path without a client.
         apply_payment(
             amount=Decimal('220.00'),
             date_paid=date.today(),

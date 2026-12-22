@@ -339,11 +339,15 @@ def test_partial_payment_leaves_the_rest_outstanding(app):
 def test_the_exchange_accounts_are_created_once(app):
     """The accounts are created on first use, so repeated payments must reuse them."""
     with app.app_context():
-        bill = _make_bill(_vendor("European Vendor"), exchange_rate="1.0700")
-        post_bill(bill.id)
-        db.session.commit()
+        for index, settlement in enumerate((Decimal("1085.00"), Decimal("1060.00"))):
+            bill = _make_bill(
+                _vendor("European Vendor"),
+                number=f"BILL-FX-{index}",
+                exchange_rate="1.0700",
+            )
+            post_bill(bill.id)
+            db.session.commit()
 
-        for settlement in (Decimal("1085.00"), Decimal("1060.00")):
             apply_vendor_payment(
                 amount=Decimal("1070.00"),
                 settlement_amount=settlement,

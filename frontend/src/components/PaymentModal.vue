@@ -80,6 +80,16 @@
             Cancel
           </button>
         </div>
+        <!-- The API refuses a payment it cannot post (draft invoice, an amount
+             above the balance, a closed period), and the reason is what the user
+             needs in order to correct it. -->
+        <p
+          v-if="formError"
+          class="mt-4 rounded-lg bg-error/10 p-4 text-sm font-bold text-error"
+          role="alert"
+        >
+          {{ formError }}
+        </p>
       </form>
     </div>
   </div>
@@ -90,6 +100,7 @@ import { ref, reactive, watch } from "vue";
 import paymentService from "../services/paymentService";
 import accountService from "../services/accountService";
 import DateInput from "./DateInput.vue";
+import { apiErrorMessage } from "../utils/apiErrors";
 
 const props = defineProps({
   isOpen: Boolean,
@@ -99,6 +110,7 @@ const props = defineProps({
 const emit = defineEmits(["close", "saved"]);
 
 const isSubmitting = ref(false);
+const formError = ref("");
 const bankAccounts = ref([]);
 
 const payment = reactive({
@@ -134,6 +146,7 @@ watch(
     if (newVal && props.invoice) {
       payment.amount = props.invoice.balance;
       payment.date = new Date().toISOString().split("T")[0];
+      formError.value = "";
       fetchBankAccounts();
     }
   },
@@ -146,6 +159,7 @@ const close = () => {
 
 const submitPayment = async () => {
   isSubmitting.value = true;
+  formError.value = "";
   try {
     const paymentData = {
       ...payment,
@@ -157,7 +171,7 @@ const submitPayment = async () => {
     close();
   } catch (error) {
     console.error("Failed to record payment:", error);
-    alert("Failed to record payment.");
+    formError.value = apiErrorMessage(error, "Failed to record payment.");
   } finally {
     isSubmitting.value = false;
   }
