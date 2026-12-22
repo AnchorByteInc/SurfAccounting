@@ -92,6 +92,19 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
     python3 scripts/reset_db.py
     ```
 
+    This creates the schema by running the migration history. On a database that
+    already exists, apply any migrations added since it was created instead —
+    the server does not do this for you outside the container, and a missing
+    migration surfaces as an "undefined column" error on the first query that
+    touches a new column:
+
+    ```bash
+    python3 -m flask db upgrade
+    ```
+
+    `python3 -m flask db current` shows what the database is stamped at and
+    `python3 -m flask db heads` what the code expects; the two must match.
+
 6.  **Run the backend server**:
     ```bash
     python3 -m backend.app
