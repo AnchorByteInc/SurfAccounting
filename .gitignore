@@ -32,6 +32,11 @@ yarn-error.log*
 .npm
 .yarn-integrity
 
+# A stray `npm install` run at the repo root leaves a lockfile with no
+# package.json beside it; the real one is frontend/package-lock.json. Anchored to
+# the root so the frontend lockfile keeps being tracked.
+/package-lock.json
+
 # Environment files — never commit real secrets (the template stays tracked)
 .env*
 !.env.example
