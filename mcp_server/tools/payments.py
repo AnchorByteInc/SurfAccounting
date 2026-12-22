@@ -31,6 +31,10 @@ def create_customer_payment(payment_data: PaymentCreateSchema) -> str:
 def create_vendor_payment(payment_data: VendorPaymentCreateSchema) -> str:
     """
     Create a payment to a vendor. Optionally apply it to a specific bill.
+
+    For a bill in a foreign currency, set `settlement_amount` to what the bank or
+    card statement actually charged; the difference from `amount` is posted as a
+    realised exchange gain or loss.
     """
     try:
         with get_db_session():
@@ -40,9 +44,20 @@ def create_vendor_payment(payment_data: VendorPaymentCreateSchema) -> str:
                 vendor_id=payment_data.vendor_id,
                 bill_id=payment_data.bill_id,
                 method=payment_data.payment_method,
-                account_id=payment_data.account_id
+                account_id=payment_data.account_id,
+                settlement_amount=payment_data.settlement_amount,
+                reference=payment_data.reference,
             )
-            return f"Successfully created vendor payment (ID: {payment.id}) of {payment_data.amount} to vendor ID {payment_data.vendor_id}."
+            result = (
+                f"Successfully created vendor payment (ID: {payment.id}) of "
+                f"{payment_data.amount} to vendor ID {payment_data.vendor_id}."
+            )
+            if payment.fx_gain_loss != 0:
+                result += (
+                    f" Exchange {'loss' if payment.fx_gain_loss > 0 else 'gain'} "
+                    f"of {abs(payment.fx_gain_loss)} was posted."
+                )
+            return result
     except Exception as e:
         return f"Error creating vendor payment: {e!s}"
 

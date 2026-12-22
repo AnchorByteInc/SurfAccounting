@@ -1,10 +1,9 @@
-from decimal import Decimal
-
 from ..extensions import db
 from ..models.account import Account
 from ..models.bill import Bill
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.vendor import Vendor
+from ..utils.currency import get_base_currency
 from ..utils.money import to_decimal, zero
 from ..utils.validation import (
     validate_date_is_open,
@@ -39,6 +38,16 @@ def post_bill(bill_id):
     
     if bill.status != 'draft':
         raise ValueError(f"Bill {bill.bill_number} is already approved or cancelled")
+
+    # A foreign bill cannot be posted until its rate is known: the ledger has to
+    # be debited in the functional currency, and guessing one would post an
+    # expense that does not match what the vendor was paid.
+    base_currency = get_base_currency()
+    if bill.currency != base_currency and not bill.exchange_rate:
+        raise ValueError(
+            f"Bill {bill.bill_number} is in {bill.currency}. Enter the exchange "
+            f"rate to {base_currency} before approving it."
+        )
 
     # 3.4.1 Calculate bill totals
     bill.calculate_totals()
@@ -123,30 +132,31 @@ def sync_bill_gl(bill_id):
         
         # Debit Expense (or asset) for each line. `all_lines` is the same view the
         # totals are calculated from, so lines added or removed in this flush are
-        # debited (or no longer debited) and the entry stays balanced.
+        # debited (or no longer debited) and the entry stays balanced. Amounts are
+        # converted line by line at the bill's rate, which is also how `base_totals`
+        # builds the A/P credit below, so the two always agree.
         for line in bill.all_lines():
             expense_line = JournalEntryLine(
                 account_id=line.account_id,
-                debit=to_decimal(line.line_total),
+                debit=bill.to_base(line.line_total),
                 credit=zero(),
                 description=line.description
             )
             journal_entry.lines.append(expense_line)
             
             # Handle taxes that revert to line account (no asset_account_id)
-            if line.taxes:
-                line_subtotal = Decimal(str(line.quantity)) * Decimal(str(line.unit_cost))
-                for tax in line.taxes:
-                    if not tax.asset_account_id:
-                        tax_amount = (line_subtotal * Decimal(str(tax.rate))).quantize(Decimal('0.01'))
-                        if tax_amount > 0:
-                            tax_line = JournalEntryLine(
-                                account_id=line.account_id,
-                                debit=tax_amount,
-                                credit=zero(),
-                                description=f"Tax ({tax.name}) - {line.description}"
-                            )
-                            journal_entry.lines.append(tax_line)
+            for tax, line_tax_amount in line.tax_amounts():
+                if tax.asset_account_id:
+                    continue
+                tax_amount = bill.to_base(line_tax_amount)
+                if tax_amount > 0:
+                    tax_line = JournalEntryLine(
+                        account_id=line.account_id,
+                        debit=tax_amount,
+                        credit=zero(),
+                        description=f"Tax ({tax.name}) - {line.description}"
+                    )
+                    journal_entry.lines.append(tax_line)
 
         # Handle Tax breakdown for taxes with asset_account_id
         tax_breakdown = bill.tax_breakdown

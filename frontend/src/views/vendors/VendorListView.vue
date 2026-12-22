@@ -52,6 +52,7 @@
             <th>Primary Contact</th>
             <th>Email</th>
             <th>Phone</th>
+            <th>Currency</th>
             <th class="text-right">Balance</th>
             <th class="text-right"></th>
           </tr>
@@ -75,6 +76,7 @@
             <td class="whitespace-nowrap text-muted">
               {{ vendor.phone || "-" }}
             </td>
+            <td class="whitespace-nowrap text-muted">{{ vendor.currency }}</td>
             <td class="whitespace-nowrap font-bold text-right">
               ${{ Number(vendor.balance).toFixed(2) }}
             </td>
@@ -91,7 +93,7 @@
             </td>
           </tr>
           <tr v-if="vendors.length === 0">
-            <td colspan="6" class="px-6 py-10 text-center text-muted">
+            <td colspan="7" class="px-6 py-10 text-center text-muted">
               No vendors found.
             </td>
           </tr>

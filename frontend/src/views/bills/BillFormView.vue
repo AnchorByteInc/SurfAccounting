@@ -10,7 +10,12 @@
         <div class="space-y-4">
           <div class="form-group">
             <label class="form-label">Vendor *</label>
-            <select v-model="bill.vendor_id" required class="form-select">
+            <select
+              v-model="bill.vendor_id"
+              required
+              class="form-select"
+              @change="onVendorChange"
+            >
               <option value="" disabled>Select a vendor</option>
               <option v-for="v in vendors" :key="v.id" :value="v.id">
                 {{ v.name }}
@@ -27,6 +32,11 @@
               placeholder="BILL-0001"
             />
           </div>
+          <CurrencySelect
+            v-model="bill.currency"
+            label="Currency *"
+            hint="The currency the vendor billed in. Amounts below are entered in it."
+          />
         </div>
         <div class="space-y-4">
           <div class="form-group">
@@ -41,6 +51,37 @@
               :min="bill.issue_date"
             />
           </div>
+          <template v-if="isForeign">
+            <div class="form-group">
+              <label class="form-label"
+                >Exchange Rate ({{ bill.currency }} → {{ baseCurrency }})
+                *</label
+              >
+              <input
+                v-model.number="bill.exchange_rate"
+                type="number"
+                step="0.00000001"
+                min="0"
+                class="form-input"
+                placeholder="e.g. 1.0700"
+              />
+              <p class="mt-2 text-xs text-muted">
+                Foreign bills rarely print a rate — take it from the card
+                statement that paid the bill. A draft can be saved without one;
+                approving the bill needs it.
+              </p>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Where the Rate Came From</label>
+              <select v-model="bill.rate_source" class="form-select">
+                <option value="statement">The card statement</option>
+                <option value="manual">Entered by hand</option>
+                <option value="estimated">
+                  Estimated — still to be confirmed
+                </option>
+              </select>
+            </div>
+          </template>
           <div class="form-group">
             <label class="form-label">Status</label>
             <div
@@ -158,7 +199,12 @@
                   </div>
                 </td>
                 <td class="px-6 py-2 text-right font-bold text-on-surface">
-                  ${{ (line.quantity * line.unit_cost || 0).toFixed(2) }}
+                  {{
+                    formatMoney(
+                      line.quantity * line.unit_cost || 0,
+                      bill.currency,
+                    )
+                  }}
                 </td>
                 <td class="p-2 text-center">
                   <button
@@ -192,9 +238,9 @@
         <div class="w-full md:w-64 space-y-3">
           <div class="flex justify-between text-sm">
             <span class="text-muted">Subtotal</span>
-            <span class="font-bold text-on-surface"
-              >${{ totals.subtotal.toFixed(2) }}</span
-            >
+            <span class="font-bold text-on-surface">{{
+              formatMoney(totals.subtotal, bill.currency)
+            }}</span>
           </div>
           <template v-if="Object.keys(totals.taxBreakdown).length > 1">
             <div
@@ -203,23 +249,38 @@
               class="flex justify-between text-sm"
             >
               <span class="text-muted">{{ name }}</span>
-              <span class="font-bold text-on-surface"
-                >${{ amount.toFixed(2) }}</span
-              >
+              <span class="font-bold text-on-surface">{{
+                formatMoney(amount, bill.currency)
+              }}</span>
             </div>
           </template>
           <div v-else class="flex justify-between text-sm">
             <span class="text-muted">Tax</span>
-            <span class="font-bold text-on-surface"
-              >${{ totals.tax.toFixed(2) }}</span
-            >
+            <span class="font-bold text-on-surface">{{
+              formatMoney(totals.tax, bill.currency)
+            }}</span>
           </div>
           <div
             class="flex justify-between text-lg font-bold border-t border-divider pt-3 text-on-surface"
           >
             <span>Total</span>
-            <span>${{ totals.total.toFixed(2) }}</span>
+            <span>{{ formatMoney(totals.total, bill.currency) }}</span>
           </div>
+          <!-- A foreign bill is posted in the ledger's currency, so show what
+               will actually be debited next to what the vendor asked for. -->
+          <template v-if="isForeign">
+            <div
+              class="flex justify-between text-sm border-t border-divider pt-3"
+            >
+              <span class="text-muted">In {{ baseCurrency }}</span>
+              <span class="font-bold text-on-surface">{{
+                formatMoney(convertedTotal, baseCurrency)
+              }}</span>
+            </div>
+            <p v-if="!hasExchangeRate" class="text-xs text-error text-right">
+              Enter an exchange rate to see the posted amount.
+            </p>
+          </template>
         </div>
       </div>
 
@@ -250,16 +311,19 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from "vue";
+import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
+import CurrencySelect from "../../components/CurrencySelect.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import itemService from "../../services/itemService";
 import vendorService from "../../services/vendorService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
+import settingsService from "../../services/settingsService";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 
 const route = useRoute();
 const router = useRouter();
@@ -271,6 +335,8 @@ const vendors = ref([]);
 const expenseAccounts = ref([]);
 const availableTaxes = ref([]);
 const availableItems = ref([]);
+//: The currency the ledger is kept in; a bill in any other currency needs a rate.
+const baseCurrency = ref(DEFAULT_CURRENCY);
 const defaultTaxRate = ref(0); // Removing its usage below, but keeping the ref for now to avoid errors if I miss any other usage
 
 const bill = reactive({
@@ -281,6 +347,9 @@ const bill = reactive({
     .toISOString()
     .split("T")[0],
   status: "draft",
+  currency: DEFAULT_CURRENCY,
+  exchange_rate: null,
+  rate_source: "manual",
   lines: [
     {
       item_id: null,
@@ -292,6 +361,12 @@ const bill = reactive({
     },
   ],
 });
+
+const isForeign = computed(
+  () => !!bill.currency && bill.currency !== baseCurrency.value,
+);
+
+const hasExchangeRate = computed(() => Number(bill.exchange_rate) > 0);
 
 const totals = computed(() => {
   let subtotal = 0;
@@ -327,6 +402,27 @@ const totals = computed(() => {
   };
 });
 
+// What the ledger will actually be debited: the bill's own total converted at
+// the rate it carries.
+const convertedTotal = computed(
+  () =>
+    totals.value.total *
+    (hasExchangeRate.value ? Number(bill.exchange_rate) : 1),
+);
+
+const fetchSettings = async () => {
+  try {
+    const response = await settingsService.getSettingsList();
+    const settings = response.data.settings?.[0];
+    if (settings?.default_currency) {
+      baseCurrency.value = settings.default_currency;
+      if (!isEdit.value) bill.currency = settings.default_currency;
+    }
+  } catch (error) {
+    console.error("Failed to fetch settings:", error);
+  }
+};
+
 const fetchVendors = async () => {
   try {
     const response = await vendorService.getVendors({ per_page: 100 });
@@ -335,6 +431,28 @@ const fetchVendors = async () => {
     console.error("Failed to fetch vendors:", error);
   }
 };
+
+// A bill is normally in the currency its vendor bills in, so picking a vendor
+// fills the currency in. Changing it afterwards is still allowed — a vendor can
+// quote in another currency.
+const onVendorChange = () => {
+  const vendor = vendors.value.find((v) => v.id === bill.vendor_id);
+  if (vendor?.currency) bill.currency = vendor.currency;
+};
+
+// The rate only applies to a foreign bill, and the ledger always converts a bill
+// in its own currency at one. Moving to a foreign currency clears any rate that
+// came from the ledger's own, which would otherwise be a wrong guess of one.
+watch(
+  () => bill.currency,
+  (currency, previous) => {
+    if (currency === baseCurrency.value) {
+      bill.exchange_rate = 1;
+    } else if (previous === baseCurrency.value) {
+      bill.exchange_rate = null;
+    }
+  },
+);
 
 const fetchAccounts = async () => {
   try {
@@ -386,13 +504,30 @@ const handlePaymentSaved = () => {
   isPaymentModalOpen.value = false;
 };
 
+//: A foreign bill cannot be posted until its rate is known.
+const canApprove = computed(() => !isForeign.value || hasExchangeRate.value);
+
+// The rate box holds whatever was typed; a bill in the ledger's own currency has
+// no rate of its own, and an empty box means "not known yet" rather than zero.
+const billPayload = () => ({
+  ...bill,
+  exchange_rate:
+    isForeign.value && hasExchangeRate.value ? bill.exchange_rate : null,
+});
+
 const approveBill = async () => {
   // The navbar action is disabled while approving; this also covers a second
   // tap landing before the first request settles.
   if (!bill.id || isSubmitting.value) return;
+  if (!canApprove.value) {
+    alert(
+      `Enter the exchange rate from ${bill.currency} to ${baseCurrency.value} before approving this bill.`,
+    );
+    return;
+  }
   try {
     isSubmitting.value = true;
-    await billService.updateBill(bill.id, bill);
+    await billService.updateBill(bill.id, billPayload());
     await billService.approveBill(bill.id);
     await fetchBill();
   } catch (error) {
@@ -472,9 +607,9 @@ const saveBill = async () => {
   isSubmitting.value = true;
   try {
     if (isEdit.value) {
-      await billService.updateBill(route.params.id, bill);
+      await billService.updateBill(route.params.id, billPayload());
     } else {
-      await billService.createBill(bill);
+      await billService.createBill(billPayload());
     }
     router.push("/bills");
   } catch (error) {
@@ -501,7 +636,7 @@ const navActions = computed(() => {
       label: "Approve",
       icon: "check_circle",
       primary: true,
-      disabled: isSubmitting.value,
+      disabled: isSubmitting.value || !canApprove.value,
       onClick: approveBill,
     });
   }
@@ -524,6 +659,7 @@ const navActions = computed(() => {
 
 onMounted(async () => {
   await Promise.all([
+    fetchSettings(),
     fetchVendors(),
     fetchAccounts(),
     fetchTaxes(),

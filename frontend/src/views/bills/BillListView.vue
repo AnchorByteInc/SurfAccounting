@@ -81,7 +81,15 @@
             <td class="whitespace-nowrap text-muted">{{ bill.issue_date }}</td>
             <td class="whitespace-nowrap text-muted">{{ bill.due_date }}</td>
             <td class="whitespace-nowrap font-bold text-right text-on-surface">
-              ${{ Number(bill.total).toFixed(2) }}
+              {{ formatMoney(bill.total, bill.base_currency) }}
+              <!-- A foreign bill is listed at what it will post, with the amount
+                   the vendor asked for underneath. -->
+              <div
+                v-if="bill.currency && bill.currency !== bill.base_currency"
+                class="text-xs font-normal text-muted"
+              >
+                {{ formatMoney(bill.currency_total, bill.currency) }}
+              </div>
             </td>
             <td class="whitespace-nowrap font-bold text-right text-on-surface">
               ${{ Number(bill.balance).toFixed(2) }}
@@ -140,6 +148,7 @@ import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import { billStatusClasses } from "../../utils/statusStyles";
+import { formatMoney } from "../../utils/currencies";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";

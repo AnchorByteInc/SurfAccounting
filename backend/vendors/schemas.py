@@ -11,6 +11,8 @@ class VendorSchema(ma.SQLAlchemyAutoSchema):
     phone = fields.String(allow_none=True, validate=validate.Length(max=20))
     address = fields.String(allow_none=True)
     balance = fields.Decimal(dump_only=True)
+    # Currency this vendor bills in; new bills default to it.
+    currency = fields.String(validate=validate.Regexp(r'^[A-Za-z]{3}$'))
 
     class Meta:
         model = Vendor

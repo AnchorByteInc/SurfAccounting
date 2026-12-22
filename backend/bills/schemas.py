@@ -2,7 +2,7 @@ from marshmallow import EXCLUDE, ValidationError, fields, post_load, validate, v
 
 from ..extensions import db, ma
 from ..models.account import Account
-from ..models.bill import Bill, BillLine
+from ..models.bill import RATE_SOURCES, Bill, BillLine
 from ..models.tax import Tax
 from ..taxes.schemas import TaxSchema
 
@@ -51,6 +51,18 @@ class BillSchema(ma.SQLAlchemyAutoSchema):
     tax_breakdown = fields.List(fields.Dict(), dump_only=True)
     total = fields.Decimal(dump_only=True)
     balance = fields.Decimal(dump_only=True)
+
+    # A bill is entered in the currency the vendor bills in; the totals above are
+    # the same amounts converted to the ledger's currency.
+    currency = fields.String(validate=validate.Regexp(r'^[A-Za-z]{3}$'))
+    exchange_rate = fields.Decimal(as_string=True, allow_none=True)
+    rate_source = fields.String(validate=validate.OneOf(RATE_SOURCES))
+    rate_date = fields.Date(allow_none=True)
+    currency_subtotal = fields.Decimal(dump_only=True)
+    currency_tax = fields.Decimal(dump_only=True)
+    currency_total = fields.Decimal(dump_only=True)
+    #: The currency the converted totals above are kept in, for display.
+    base_currency = fields.String(dump_only=True)
     
     lines = fields.Nested(BillLineSchema, many=True)
     
@@ -60,6 +72,13 @@ class BillSchema(ma.SQLAlchemyAutoSchema):
         sqla_session = db.session
         include_fk = True
         unknown = EXCLUDE
+
+    @validates("exchange_rate")
+    def validate_exchange_rate(self, value, **kwargs):
+        # A draft may be saved before the rate is known; approval refuses to post
+        # a foreign bill without one (see `bill_service.post_bill`).
+        if value is not None and value <= 0:
+            raise ValidationError("Exchange rate must be greater than 0")
 
 bill_schema = BillSchema()
 bills_schema = BillSchema(many=True)

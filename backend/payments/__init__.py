@@ -140,8 +140,19 @@ def create_vendor_payment():
         bill_id = data.bill_id
         account_id = data.account_id
         method = data.method or 'Cash'
+        settlement_amount = data.settlement_amount
+        reference = data.reference
         try:
-            created = apply_vendor_payment(amount=amount, date_paid=date_paid, vendor_id=vendor_id, bill_id=bill_id, method=method, account_id=account_id)
+            created = apply_vendor_payment(
+                amount=amount,
+                date_paid=date_paid,
+                vendor_id=vendor_id,
+                bill_id=bill_id,
+                method=method,
+                account_id=account_id,
+                settlement_amount=settlement_amount,
+                reference=reference,
+            )
             db.session.commit()
         except ValueError:
             new_payment = vendor_payment_schema.load(json_data)

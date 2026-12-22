@@ -55,6 +55,9 @@ def seed_data(app=None):
             {'name': 'Sales', 'code': '4000', 'type': 'Revenue', 'subtype': 'Revenue'},
             {'name': 'Service Revenue', 'code': '4100', 'type': 'Revenue', 'subtype': 'Revenue'},
             {'name': 'Other Income', 'code': '4200', 'type': 'Revenue', 'subtype': 'Revenue'},
+            # Foreign bills settled at a better rate than they were recorded at.
+            {'name': 'Foreign Exchange Gain', 'code': '4900', 'type': 'Revenue',
+             'subtype': 'Other Income', 'is_system': True},
             
             # EXPENSES
             {'name': 'Cost of Goods Sold', 'code': '5000', 'type': 'Expense', 'subtype': 'Cost of Goods Sold'},
@@ -64,6 +67,9 @@ def seed_data(app=None):
             {'name': 'Salaries and Wages', 'code': '5400', 'type': 'Expense', 'subtype': 'Operating Expense'},
             {'name': 'Utilities', 'code': '5500', 'type': 'Expense', 'subtype': 'Operating Expense'},
             {'name': 'General Expenses', 'code': '5600', 'type': 'Expense', 'subtype': 'Operating Expense'},
+            # Foreign bills settled at a worse rate than they were recorded at.
+            {'name': 'Foreign Exchange Loss', 'code': '5900', 'type': 'Expense',
+             'subtype': 'Operating Expense', 'is_system': True},
         ]
 
         for acc_data in accounts:
@@ -71,7 +77,8 @@ def seed_data(app=None):
                 name=acc_data['name'],
                 code=acc_data['code'],
                 type=acc_data['type'],
-                subtype=acc_data['subtype']
+                subtype=acc_data['subtype'],
+                is_system=acc_data.get('is_system', False)
             )
             db.session.add(account)
 

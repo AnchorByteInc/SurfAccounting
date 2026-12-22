@@ -58,7 +58,12 @@ class PaymentSchema(ma.SQLAlchemyAutoSchema):
 class VendorPaymentSchema(ma.SQLAlchemyAutoSchema):
     date = fields.Date(required=True)
     amount = fields.Decimal(required=True, as_string=True)
+    # What actually left the bank or credit card account. Only differs from
+    # `amount` when a foreign bill was converted at a different rate.
+    settlement_amount = fields.Decimal(allow_none=True, as_string=True)
+    fx_gain_loss = fields.Method("get_fx_gain_loss", dump_only=True)
     method = fields.String(validate=validate.Length(max=50))
+    reference = fields.String(allow_none=True, validate=validate.Length(max=100))
     vendor_id = fields.Integer(required=True)
     bill_id = fields.Integer(allow_none=True)
     account_id = fields.Integer(allow_none=True)
@@ -70,6 +75,10 @@ class VendorPaymentSchema(ma.SQLAlchemyAutoSchema):
         include_fk = True
         unknown = EXCLUDE
 
+    def get_fx_gain_loss(self, obj):
+        """The realised exchange difference: positive is a loss, negative a gain."""
+        return str(obj.fx_gain_loss)
+
     @validates("amount")
     def validate_amount(self, value, **kwargs):
         try:
@@ -79,6 +88,11 @@ class VendorPaymentSchema(ma.SQLAlchemyAutoSchema):
                 raise ValidationError("Amount must be greater than 0")
         except TypeError:
             raise ValidationError("Invalid amount") from None
+
+    @validates("settlement_amount")
+    def validate_settlement_amount(self, value, **kwargs):
+        if value is not None and value <= 0:
+            raise ValidationError("Amount charged to the account must be greater than 0")
 
     @validates("vendor_id")
     def validate_vendor_id(self, value, **kwargs):

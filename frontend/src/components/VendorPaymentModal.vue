@@ -23,22 +23,53 @@
             </div>
             <div class="form-group">
               <label class="form-label">Amount</label>
-              <div class="relative">
-                <span
-                  class="absolute left-4 top-1/2 -translate-y-1/2 text-on-surface/50"
-                  >$</span
-                >
-                <input
-                  v-model.number="payment.amount"
-                  type="number"
-                  step="0.01"
-                  required
-                  class="form-input pl-8"
-                  :max="bill?.balance"
-                />
-              </div>
+              <input
+                v-model.number="payment.amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                class="form-input"
+                :max="bill?.balance"
+              />
               <p class="mt-2 text-xs text-muted">
-                Remaining Balance: ${{ Number(bill?.balance || 0).toFixed(2) }}
+                Outstanding: {{ formatMoney(bill?.balance, baseCurrency) }}
+                <template v-if="isForeign">
+                  ({{ formatMoney(bill?.currency_total, bill?.currency) }} at
+                  {{ bill?.exchange_rate }})
+                </template>
+              </p>
+            </div>
+            <!--
+              A bill in a foreign currency is recorded at one rate and settled at
+              another, and the statement is the only place the settled one shows
+              up. Entering both amounts is what lets the difference be booked as
+              an exchange gain or loss instead of leaving a residue on A/P.
+            -->
+            <div v-if="isForeign" class="form-group">
+              <label class="form-label"
+                >Amount Charged to the Account ({{ baseCurrency }})</label
+              >
+              <input
+                v-model.number="payment.settlement_amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                class="form-input"
+              />
+              <p class="mt-2 text-xs text-muted">
+                What the bank or card statement actually shows. Leave it equal
+                to the amount above until the statement arrives.
+              </p>
+              <p
+                v-if="exchangeDifference !== 0"
+                class="mt-2 text-xs"
+                :class="exchangeDifference > 0 ? 'text-error' : 'text-muted'"
+              >
+                {{ exchangeDifference > 0 ? "Exchange loss" : "Exchange gain" }}
+                of
+                {{ formatMoney(Math.abs(exchangeDifference), baseCurrency) }}
+                will be posted.
               </p>
             </div>
             <div class="form-group">
@@ -64,7 +95,7 @@
                 v-model="payment.reference"
                 type="text"
                 class="form-input"
-                placeholder="Check #, Transaction ID, etc."
+                placeholder="Check #, statement line, etc."
               />
             </div>
           </div>
@@ -93,10 +124,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch } from "vue";
+import { ref, reactive, watch, computed } from "vue";
 import billService from "../services/billService";
 import accountService from "../services/accountService";
 import DateInput from "./DateInput.vue";
+import { DEFAULT_CURRENCY, formatMoney } from "../utils/currencies";
 
 const props = defineProps({
   isOpen: Boolean,
@@ -111,10 +143,31 @@ const bankAccounts = ref([]);
 const payment = reactive({
   date: new Date().toISOString().split("T")[0],
   amount: 0,
+  settlement_amount: 0,
   method: "Bank Transfer",
   account_id: "",
   reference: "",
 });
+
+//: The ledger's currency, which is what the bill's balance is kept in.
+const baseCurrency = computed(
+  () => props.bill?.base_currency || DEFAULT_CURRENCY,
+);
+
+//: True when the bill was issued in a currency other than the ledger's own.
+const isForeign = computed(
+  () => !!props.bill?.currency && props.bill.currency !== baseCurrency.value,
+);
+
+//: Positive when the account was charged more than the bill owes.
+const exchangeDifference = computed(
+  () =>
+    Math.round(
+      ((Number(payment.settlement_amount) || 0) -
+        (Number(payment.amount) || 0)) *
+        100,
+    ) / 100,
+);
 
 const fetchBankAccounts = async () => {
   try {
@@ -137,6 +190,9 @@ watch(
   (newVal) => {
     if (newVal && props.bill) {
       payment.amount = props.bill.balance;
+      // Until the statement arrives the two amounts are the same, so a payment
+      // recorded in a hurry books no exchange difference.
+      payment.settlement_amount = props.bill.balance;
       payment.date = new Date().toISOString().split("T")[0];
       fetchBankAccounts();
     }
@@ -154,6 +210,7 @@ const submitPayment = async () => {
       ...payment,
       bill_id: props.bill.id,
       vendor_id: props.bill.vendor_id,
+      settlement_amount: isForeign.value ? payment.settlement_amount : null,
     };
     await billService.createVendorPayment(paymentData);
     emit("saved");

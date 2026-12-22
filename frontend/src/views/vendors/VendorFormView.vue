@@ -67,6 +67,15 @@
         </p>
       </div>
 
+      <CurrencySelect
+        v-model="form.currency"
+        label="Billing Currency"
+        hint="Bills from this vendor start in this currency. Leave it as the ledger's currency unless they invoice you in another one."
+      />
+      <p v-if="errors.currency" class="text-error text-xs -mt-2">
+        {{ errors.currency[0] }}
+      </p>
+
       <div class="pt-6 border-t border-divider flex justify-end">
         <button type="submit" :disabled="submitting" class="btn-primary">
           {{ submitting ? "Saving..." : "Save Vendor" }}
@@ -80,6 +89,9 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import vendorService from "../../services/vendorService";
+import settingsService from "../../services/settingsService";
+import CurrencySelect from "../../components/CurrencySelect.vue";
+import { DEFAULT_CURRENCY } from "../../utils/currencies";
 
 const route = useRoute();
 const router = useRouter();
@@ -94,19 +106,34 @@ const form = ref({
   email: "",
   phone: "",
   address: "",
+  currency: DEFAULT_CURRENCY,
 });
+
+const fetchDefaultCurrency = async () => {
+  try {
+    const response = await settingsService.getSettingsList();
+    const settings = response.data.settings?.[0];
+    if (settings?.default_currency) {
+      form.value.currency = settings.default_currency;
+    }
+  } catch (error) {
+    console.error("Failed to fetch settings:", error);
+  }
+};
 
 const fetchVendor = async () => {
   if (!isEdit.value) return;
   try {
     const response = await vendorService.getVendor(route.params.id);
-    const { name, primary_contact_name, email, phone, address } = response.data;
+    const { name, primary_contact_name, email, phone, address, currency } =
+      response.data;
     form.value = {
       name,
       primary_contact_name: primary_contact_name || "",
       email: email || "",
       phone: phone || "",
       address: address || "",
+      currency: currency || DEFAULT_CURRENCY,
     };
   } catch (error) {
     console.error("Failed to fetch vendor:", error);
@@ -137,5 +164,11 @@ const handleSubmit = async () => {
   }
 };
 
-onMounted(fetchVendor);
+onMounted(async () => {
+  if (isEdit.value) {
+    await fetchVendor();
+  } else {
+    await fetchDefaultCurrency();
+  }
+});
 </script>

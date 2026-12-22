@@ -33,6 +33,13 @@ class BillCreateSchema(BaseModel):
     issue_date: date
     due_date: date
     lines: list[BillLineSchema]
+    #: The currency the vendor billed in. Defaults to the vendor's own currency.
+    currency: str | None = None
+    #: Rate from `currency` to the ledger's currency. Required to approve a
+    #: foreign bill, but a draft may be saved before the statement reveals it.
+    exchange_rate: float | None = None
+    #: How the rate was obtained: "statement", "manual" or "estimated".
+    rate_source: str | None = None
 
 class PaymentDetailsSchema(BaseModel):
     date: date
@@ -67,10 +74,14 @@ class PaymentCreateSchema(BaseModel):
 class VendorPaymentCreateSchema(BaseModel):
     vendor_id: int
     amount: float = Field(..., gt=0)
+    #: What the bank or card statement actually charged. Defaults to `amount`;
+    #: any difference is posted as a realised exchange gain or loss.
+    settlement_amount: float | None = None
     date: date
     payment_method: str = "Cash"
     bill_id: int | None = None
     account_id: int | None = None
+    reference: str | None = None
 
 class ItemCreateSchema(BaseModel):
     name: str = Field(..., min_length=1)

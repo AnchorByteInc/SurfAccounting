@@ -12,6 +12,12 @@ Everything that reads a document's lines goes through `DocumentMixin.all_lines`
 and `DocumentMixin.all_payments`, so the totals, the tax breakdown and the
 ledger entry can never describe different sets of lines — a line added to or
 removed from a posted document would otherwise leave one of them out of step.
+
+Lines are always kept in the document's own currency, exactly as the customer or
+vendor printed them. `DocumentMixin.to_base` converts to the ledger's functional
+currency, and every amount that reaches the ledger goes through it — so a bill in
+euros still debits an expense in dollars and a document in the ledger's own
+currency converts at a factor of one.
 """
 
 from decimal import Decimal
@@ -19,6 +25,7 @@ from decimal import Decimal
 from sqlalchemy import inspect
 
 from ..extensions import db
+from ..utils.money import to_decimal
 from .item import Item
 
 
@@ -61,12 +68,20 @@ class DocumentLineMixin:
         ).quantize(Decimal('0.01'))
         return self.line_total
 
-    def calculate_tax_amount(self):
+    def tax_amounts(self):
+        """`(tax, amount)` for every tax on this line, in the document's currency.
+
+        The ledger entry and the tax breakdown both read this, so the amount a
+        tax contributes to the document total is the amount that gets posted.
+        """
         subtotal = Decimal(str(self.quantity)) * Decimal(str(self.unit_amount()))
-        total_tax = Decimal('0.00')
-        for tax in self.taxes or ():
-            total_tax += (subtotal * Decimal(str(tax.rate))).quantize(Decimal('0.01'))
-        return total_tax
+        return [
+            (tax, (subtotal * Decimal(str(tax.rate))).quantize(Decimal('0.01')))
+            for tax in self.taxes or ()
+        ]
+
+    def calculate_tax_amount(self):
+        return sum((amount for _tax, amount in self.tax_amounts()), Decimal('0.00'))
 
     def prefill_from_item(self, item):
         """Fill the fields the caller left blank from the item being billed."""
@@ -154,6 +169,46 @@ class DocumentMixin:
                 payments.append(obj)
         return [payment for payment in payments if payment not in db.session.deleted]
 
+    def currency_factor(self):
+        """Multiplier from this document's currency to the functional currency.
+
+        One for a document already in the ledger's currency; a foreign document
+        overrides it with its exchange rate.
+        """
+        return Decimal('1')
+
+    def to_base(self, amount):
+        """Convert an amount in this document's currency to the functional currency."""
+        return to_decimal(to_decimal(amount) * self.currency_factor())
+
+    def record_currency_totals(self, lines):
+        """Store the totals in the document's own currency.
+
+        Only documents that can differ from the ledger's currency keep them; for
+        everything else the functional totals below are the whole story.
+        """
+
+    def base_tax_total(self, line):
+        """The tax on `line`, converted to the functional currency."""
+        return sum(
+            (self.to_base(amount) for _tax, amount in line.tax_amounts()),
+            Decimal('0.00'),
+        )
+
+    def base_totals(self, lines):
+        """Subtotal, tax and total in the functional currency.
+
+        Each line is converted and then summed, rather than converting the summed
+        total: the header total is then exactly the sum of the debits the ledger
+        entry posts, so the entry balances to the cent whatever the rate.
+        """
+        subtotal = sum(
+            (self.to_base(line.calculate_line_total()) for line in lines),
+            Decimal('0.00'),
+        )
+        tax = sum((self.base_tax_total(line) for line in lines), Decimal('0.00'))
+        return subtotal, tax, subtotal + tax
+
     def calculate_totals(self):
         """Recalculate subtotal, tax, total and the outstanding balance."""
         lines = self.all_lines()
@@ -166,9 +221,8 @@ class DocumentMixin:
             and self.status != 'draft'
         )
         if not preserve_existing_totals:
-            self.subtotal = sum(line.calculate_line_total() for line in lines)
-            self.tax = sum(line.calculate_tax_amount() for line in lines)
-            self.total = self.subtotal + self.tax
+            self.record_currency_totals(lines)
+            self.subtotal, self.tax, self.total = self.base_totals(lines)
 
         # A cancelled document owes nothing; a draft follows its total, and once
         # posted the recorded payments decide how much is still outstanding.
@@ -194,12 +248,15 @@ class DocumentMixin:
 
     @property
     def tax_breakdown(self):
-        """Per-tax totals of this document's lines, ordered by tax name."""
+        """Per-tax totals of this document's lines, in the functional currency.
+
+        Amounts are converted per line and then grouped, so the breakdown adds up
+        to the same tax total the ledger entry posts for those taxes.
+        """
         breakdown = {}
         for line in self.all_lines():
-            subtotal = Decimal(str(line.quantity)) * Decimal(str(line.unit_amount()))
-            for tax in line.taxes or ():
-                tax_amount = (subtotal * Decimal(str(tax.rate))).quantize(Decimal('0.01'))
+            for tax, line_tax_amount in line.tax_amounts():
+                tax_amount = self.to_base(line_tax_amount)
                 if tax.id in breakdown:
                     breakdown[tax.id]['amount'] += tax_amount
                 else:

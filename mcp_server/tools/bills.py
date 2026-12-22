@@ -48,6 +48,11 @@ def get_bill(id: int) -> str:
         result += f"- Subtotal: {bill.subtotal}\n"
         result += f"- Tax: {bill.tax}\n"
         result += f"- Total: {bill.total}\n"
+        if bill.currency != bill.base_currency:
+            result += (
+                f"- Currency: {bill.currency} (billed {bill.currency_total}, "
+                f"posted in {bill.base_currency} at {bill.exchange_rate or 'no rate yet'})\n"
+            )
         result += f"- Balance: {bill.balance}\n"
         result += "\nLine Items:\n"
         
@@ -60,6 +65,10 @@ def get_bill(id: int) -> str:
 def create_bill(bill_data: BillCreateSchema) -> str:
     """
     Create a new draft bill.
+
+    `currency` defaults to the vendor's own currency. A bill in a currency other
+    than the ledger's needs an `exchange_rate` to be approved; save it as a draft
+    first when the rate is still unknown.
     """
     try:
         with get_db_session():
@@ -72,7 +81,10 @@ def create_bill(bill_data: BillCreateSchema) -> str:
                 bill_number=bill_data.bill_number,
                 issue_date=bill_data.issue_date,
                 due_date=bill_data.due_date,
-                status='draft'
+                status='draft',
+                currency=bill_data.currency,
+                exchange_rate=bill_data.exchange_rate,
+                rate_source=bill_data.rate_source,
             )
             
             db.session.add(new_bill)
@@ -91,7 +103,17 @@ def create_bill(bill_data: BillCreateSchema) -> str:
                 new_bill.lines.append(line)
             
             db.session.flush()
-            return f"Successfully created draft bill '{new_bill.bill_number}' (ID: {new_bill.id}) with {len(new_bill.lines)} lines. Total: {new_bill.total}"
+            result = (
+                f"Successfully created draft bill '{new_bill.bill_number}' "
+                f"(ID: {new_bill.id}) with {len(new_bill.lines)} lines. "
+                f"Total: {new_bill.total}"
+            )
+            if new_bill.currency != new_bill.base_currency:
+                result += (
+                    f" ({new_bill.currency_total} {new_bill.currency} at "
+                    f"{new_bill.exchange_rate or 'no rate yet'})"
+                )
+            return result
     except Exception as e:
         return f"Error creating bill: {e!s}"
 
