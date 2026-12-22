@@ -1,0 +1,68 @@
+/**
+ * Readable messages out of a failed API request.
+ *
+ * The API answers a rejected payload with marshmallow's per-field map —
+ * `{ "email": ["Not a valid email address."] }` — and everything else with a
+ * sentence under `message` or `msg`. A form needs both: the per-field messages
+ * next to the inputs that caused them, and one general sentence for failures
+ * that do not belong to a single field.
+ */
+
+// Keys that carry a whole-response message rather than a form field.
+const RESPONSE_KEYS = new Set(["message", "msg", "error", "_schema"]);
+
+function payload(error) {
+  const data = error?.response?.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  return data;
+}
+
+/**
+ * The per-field messages of a validation failure, keyed by field name and kept
+ * as arrays so a field can report more than one rule.
+ *
+ * Returns an empty object when the request failed for another reason, so a
+ * caller can tell "this field is wrong" from "this request failed".
+ */
+export function fieldErrors(error) {
+  const data = payload(error);
+  if (!data) return {};
+
+  return Object.fromEntries(
+    Object.entries(data)
+      .filter(
+        ([key, value]) =>
+          !RESPONSE_KEYS.has(key) && Array.isArray(value) && value.length,
+      )
+      .map(([key, value]) => [key, value.map(String)]),
+  );
+}
+
+/**
+ * One sentence describing why the request failed, for a banner or an alert.
+ *
+ * Prefers the API's own wording, falls back to summarising a pure validation
+ * payload, and finally to the transport error of a request that never landed.
+ */
+export function apiErrorMessage(error, fallback = "Something went wrong.") {
+  const data = error?.response?.data;
+  if (typeof data === "string" && data.trim()) return data.trim();
+
+  const body = payload(error);
+  if (body) {
+    const schemaMessages = Array.isArray(body._schema) ? body._schema : [];
+    const sentence = [body.message, body.msg, ...schemaMessages].find(
+      (value) => typeof value === "string" && value.trim(),
+    );
+    if (sentence) return sentence.trim();
+
+    const summary = Object.values(fieldErrors(error))
+      .map((messages) => messages[0])
+      .join(" ");
+    if (summary) return summary;
+  }
+
+  // No response at all means the request never reached the API.
+  if (!error?.response && error?.message) return error.message;
+  return fallback;
+}

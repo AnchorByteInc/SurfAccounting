@@ -89,6 +89,7 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import vendorService from "../../services/vendorService";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import settingsService from "../../services/settingsService";
 import CurrencySelect from "../../components/CurrencySelect.vue";
 import { DEFAULT_CURRENCY } from "../../utils/currencies";
@@ -153,11 +154,12 @@ const handleSubmit = async () => {
     }
     router.push("/vendors");
   } catch (error) {
-    if (error.response && error.response.status === 400) {
-      errors.value = error.response.data;
-    } else {
-      console.error("Failed to save vendor:", error);
-      alert("An error occurred while saving.");
+    console.error("Failed to save vendor:", error);
+    // Field messages are shown next to their input; a 400 that names no field
+    // (a duplicate email, say) has to be told instead of silently dropped.
+    errors.value = fieldErrors(error);
+    if (Object.keys(errors.value).length === 0) {
+      alert(apiErrorMessage(error, "An error occurred while saving."));
     }
   } finally {
     submitting.value = false;

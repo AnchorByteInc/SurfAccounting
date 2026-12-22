@@ -75,6 +75,22 @@ def test_create_customer_invalid_email(client, auth_headers):
     assert response.status_code == 400
     assert 'email' in response.get_json()
 
+def test_create_customer_with_blank_email(client, auth_headers):
+    """A cleared form field submits "" and must mean "no email", not "invalid"."""
+    data = {
+        "name": "No Email Customer",
+        "email": "",
+        "phone": "",
+        "website": "",
+        "billing_address": "",
+        "shipping_address": ""
+    }
+    response = client.post('/api/customers', json=data, headers=auth_headers)
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert json_data['name'] == "No Email Customer"
+    assert json_data['email'] is None
+
 def test_create_customer_missing_name(client, auth_headers):
     data = {
         "email": "missing@example.com"

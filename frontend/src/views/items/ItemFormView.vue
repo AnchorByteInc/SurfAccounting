@@ -154,6 +154,7 @@ import { useRoute, useRouter } from "vue-router";
 import itemService from "../../services/itemService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 
 const route = useRoute();
 const router = useRouter();
@@ -242,11 +243,12 @@ const handleSubmit = async () => {
     }
     router.push("/items");
   } catch (error) {
-    if (error.response && error.response.status === 400) {
-      errors.value = error.response.data;
-    } else {
-      console.error("Failed to save item:", error);
-      alert("An error occurred while saving.");
+    console.error("Failed to save item:", error);
+    // Field messages are shown next to their input; a 400 that names no field
+    // has to be told instead of silently dropped.
+    errors.value = fieldErrors(error);
+    if (Object.keys(errors.value).length === 0) {
+      alert(apiErrorMessage(error, "An error occurred while saving."));
     }
   } finally {
     submitting.value = false;

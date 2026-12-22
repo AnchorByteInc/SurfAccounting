@@ -45,6 +45,48 @@ def test_create_settings(client, auth_headers):
     assert json_data['business_name'] == "My Business"
 
 
+def test_create_settings_with_blank_optional_fields(client, auth_headers):
+    """A cleared form field submits "" and must mean "not set", not "invalid"."""
+    data = {
+        "business_name": "My Business",
+        "address": "",
+        "city": "",
+        "state": "",
+        "zip": "",
+        "email": "",
+        "default_currency": "USD",
+        "app_logo_url": "",
+        "invoice_logo_url": "",
+    }
+    response = client.post('/api/settings', json=data, headers=auth_headers)
+    assert response.status_code == 201
+    json_data = response.get_json()
+    assert json_data['business_name'] == "My Business"
+    assert json_data['email'] is None
+    assert json_data['city'] is None
+
+
+def test_create_settings_rejects_malformed_email(client, auth_headers):
+    data = {"business_name": "My Business", "email": "not-an-email"}
+    response = client.post('/api/settings', json=data, headers=auth_headers)
+    assert response.status_code == 400
+    assert 'email' in response.get_json()
+
+
+def test_update_settings_can_clear_the_email(client, auth_headers, app):
+    with app.app_context():
+        s = Settings(business_name="Clear Me", email="owner@example.com")
+        db.session.add(s)
+        db.session.commit()
+        settings_id = s.id
+
+    response = client.put(
+        f'/api/settings/{settings_id}', json={"email": ""}, headers=auth_headers
+    )
+    assert response.status_code == 200
+    assert response.get_json()['email'] is None
+
+
 def test_get_settings_pagination(client, auth_headers, app):
     with app.app_context():
         for i in range(15):

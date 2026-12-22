@@ -106,6 +106,7 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import customerService from "../../services/customerService";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 
 const route = useRoute();
 const router = useRouter();
@@ -164,11 +165,12 @@ const handleSubmit = async () => {
     }
     router.push("/customers");
   } catch (error) {
-    if (error.response && error.response.status === 400) {
-      errors.value = error.response.data;
-    } else {
-      console.error("Failed to save customer:", error);
-      alert("An error occurred while saving.");
+    console.error("Failed to save customer:", error);
+    // Field messages are shown next to their input; a 400 that names no field
+    // (a duplicate email, say) has to be told instead of silently dropped.
+    errors.value = fieldErrors(error);
+    if (Object.keys(errors.value).length === 0) {
+      alert(apiErrorMessage(error, "An error occurred while saving."));
     }
   } finally {
     submitting.value = false;

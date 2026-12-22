@@ -3,6 +3,7 @@ from marshmallow import EXCLUDE, fields, validate
 from ..extensions import db, ma
 from ..models.settings import Settings
 from ..models.user import User
+from ..utils.schema import OptionalEmail, OptionalString
 
 
 class UserSchema(ma.SQLAlchemyAutoSchema):
@@ -18,14 +19,15 @@ user_list_schema = UserSchema(many=True)
 
 class SettingsSchema(ma.SQLAlchemyAutoSchema):
     business_name = fields.String(required=True, validate=validate.Length(min=1, max=100))
-    address = fields.String(allow_none=True)
-    city = fields.String(allow_none=True, validate=validate.Length(max=100))
-    state = fields.String(allow_none=True, validate=validate.Length(max=100))
-    zip = fields.String(allow_none=True, validate=validate.Length(max=20))
-    email = fields.Email(allow_none=True, validate=validate.Length(max=100))
+    # Every field below is optional, so the form may send it blank.
+    address = OptionalString()
+    city = OptionalString(validate=validate.Length(max=100))
+    state = OptionalString(validate=validate.Length(max=100))
+    zip = OptionalString(validate=validate.Length(max=20))
+    email = OptionalEmail(validate=validate.Length(max=100))
     default_currency = fields.String(validate=validate.Length(equal=3))
-    app_logo_url = fields.String(allow_none=True, validate=validate.Length(max=255))
-    invoice_logo_url = fields.String(allow_none=True, validate=validate.Length(max=255))
+    app_logo_url = OptionalString(validate=validate.Length(max=255))
+    invoice_logo_url = OptionalString(validate=validate.Length(max=255))
 
     class Meta:
         model = Settings

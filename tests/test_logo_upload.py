@@ -280,7 +280,8 @@ class TestLogoOnSettings:
             headers=auth_headers,
         )
         assert updated.status_code == 200
-        assert updated.get_json()['app_logo_url'] == ""
+        # A blank value clears the reference and is stored as NULL.
+        assert updated.get_json()['app_logo_url'] is None
 
         # Clearing the reference does not delete the stored image, so the
         # endpoint keeps serving it until a new upload replaces it.

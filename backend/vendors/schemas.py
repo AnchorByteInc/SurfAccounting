@@ -2,14 +2,15 @@ from marshmallow import EXCLUDE, fields, validate
 
 from ..extensions import db, ma
 from ..models.vendor import Vendor
+from ..utils.schema import OptionalEmail, OptionalString
 
 
 class VendorSchema(ma.SQLAlchemyAutoSchema):
     name = fields.String(required=True, validate=validate.Length(min=1, max=100))
-    primary_contact_name = fields.String(allow_none=True, validate=validate.Length(max=100))
-    email = fields.Email(allow_none=True)
-    phone = fields.String(allow_none=True, validate=validate.Length(max=20))
-    address = fields.String(allow_none=True)
+    primary_contact_name = OptionalString(validate=validate.Length(max=100))
+    email = OptionalEmail()
+    phone = OptionalString(validate=validate.Length(max=20))
+    address = OptionalString()
     balance = fields.Decimal(dump_only=True)
     # Currency this vendor bills in; new bills default to it.
     currency = fields.String(validate=validate.Regexp(r'^[A-Za-z]{3}$'))

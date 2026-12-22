@@ -101,6 +101,7 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import accountService from "../../services/accountService";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 
 const route = useRoute();
 const router = useRouter();
@@ -174,14 +175,12 @@ const handleSubmit = async () => {
     }
     router.push("/settings/accounts");
   } catch (error) {
-    if (error.response && error.response.status === 400) {
-      errors.value = error.response.data;
-      if (typeof errors.value === "string") {
-        alert(errors.value);
-      }
-    } else {
-      console.error("Failed to save account:", error);
-      alert("An error occurred while saving.");
+    console.error("Failed to save account:", error);
+    // Field messages are shown next to their input; a 400 that names no field
+    // has to be told instead of silently dropped.
+    errors.value = fieldErrors(error);
+    if (Object.keys(errors.value).length === 0) {
+      alert(apiErrorMessage(error, "An error occurred while saving."));
     }
   } finally {
     submitting.value = false;
