@@ -1,5 +1,9 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-title">
+      <StatusPill :status="bill.status" :status-classes="billStatusClasses" />
+    </Teleport>
+
     <Teleport to="#navbar-actions">
       <NavbarActions :actions="navActions" />
     </Teleport>
@@ -82,14 +86,6 @@
               </select>
             </div>
           </template>
-          <div class="form-group">
-            <label class="form-label">Status</label>
-            <div
-              class="p-2 bg-primary/5 rounded font-bold capitalize text-primary text-center"
-            >
-              {{ bill.status }}
-            </div>
-          </div>
         </div>
       </div>
 
@@ -318,12 +314,14 @@ import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencySelect from "../../components/CurrencySelect.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
+import StatusPill from "../../components/StatusPill.vue";
 import itemService from "../../services/itemService";
 import vendorService from "../../services/vendorService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { billStatusClasses } from "../../utils/statusStyles";
 
 const route = useRoute();
 const router = useRouter();
