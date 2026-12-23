@@ -134,6 +134,29 @@
           <span class="material-icons text-[18px]">arrow_forward</span>
         </RouterLink>
       </div>
+
+      <!-- Data Transfer -->
+      <div class="card card-hover flex flex-col">
+        <div class="flex items-center gap-3 mb-4">
+          <div
+            class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary"
+          >
+            <span class="material-icons">import_export</span>
+          </div>
+          <h3 class="m-0">Data Transfer</h3>
+        </div>
+        <p class="text-sm text-muted mb-6 flex-1">
+          Export a snapshot of this database and restore one into another
+          environment.
+        </p>
+        <RouterLink
+          to="/settings/data-transfer"
+          class="text-primary font-bold hover:opacity-80 flex items-center gap-1 mt-auto"
+        >
+          Manage Data Transfer
+          <span class="material-icons text-[18px]">arrow_forward</span>
+        </RouterLink>
+      </div>
     </div>
   </div>
 </template>

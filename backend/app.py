@@ -92,6 +92,7 @@ def create_app(config_class=Config):
     from .reports import reports_bp
     from .settings import settings_bp
     from .taxes import taxes_bp
+    from .transfer import transfer_bp
     from .vendors import vendors_bp
 
     app.register_blueprint(auth_bp, url_prefix='/api')
@@ -111,6 +112,7 @@ def create_app(config_class=Config):
     app.register_blueprint(taxes_bp, url_prefix='/api')
     app.register_blueprint(items_bp, url_prefix='/api')
     app.register_blueprint(api_keys_bp, url_prefix='/api')
+    app.register_blueprint(transfer_bp, url_prefix='/api')
 
     # Global Error Handlers (10.1.3)
     @app.errorhandler(ValueError)
@@ -143,6 +145,21 @@ def create_app(config_class=Config):
     @app.errorhandler(404)
     def handle_404_error(e):
         return jsonify({"msg": "Resource not found", "error": "not_found"}), 404
+
+    @app.errorhandler(413)
+    def handle_request_too_large(e):
+        # Reached by any upload over MAX_CONTENT_LENGTH, most visibly a data
+        # snapshot. A JSON sentence is what the SPA can show; Flask's default is
+        # an HTML page it can only report as "request failed".
+        limit = app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+        return jsonify({
+            "msg": f"The upload is larger than {limit}MB.",
+            "message": (
+                f"The upload is larger than {limit}MB. Transfer a snapshot this size with "
+                "scripts/transfer.py instead."
+            ),
+            "error": "request_too_large",
+        }), 413
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(e):

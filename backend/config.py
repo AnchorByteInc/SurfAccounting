@@ -65,6 +65,13 @@ class Config:
     AUTH_USER = os.environ.get('AUTH_USER')
     AUTH_PASS = os.environ.get('AUTH_PASS')
 
+    # Importing a data snapshot into this deployment. Exporting is always
+    # allowed; importing replaces the books, so in production it stays off
+    # until someone turns it on (see backend/transfer/__init__.py).
+    DATA_TRANSFER_ALLOW_IMPORT = os.environ.get(
+        'DATA_TRANSFER_ALLOW_IMPORT', ''
+    ).strip().lower() in ('1', 'true', 'yes', 'on')
+
     # Mailgun (for password reset, etc.)
     MAILGUN_URL = os.environ.get('MAILGUN_URL')
     MAILGUN_KEY = os.environ.get('MAILGUN_KEY')

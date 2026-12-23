@@ -283,6 +283,12 @@ const routes = [
               backPath: "/settings/api-keys",
             },
           },
+          {
+            path: "data-transfer",
+            name: "DataTransfer",
+            component: () => import("../views/settings/DataTransferView.vue"),
+            meta: { pageTitle: "Data Transfer", backPath: "/settings" },
+          },
         ],
       },
     ],

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { apiErrorMessage, fieldErrors } from "../apiErrors";
+import { apiErrorMessage, blobErrorMessage, fieldErrors } from "../apiErrors";
 
 const axiosError = (data, status = 400) => ({
   response: { status, data },
@@ -69,5 +69,35 @@ describe("apiErrorMessage", () => {
     expect(apiErrorMessage(axiosError({}, 500), "Failed to save.")).toBe(
       "Failed to save.",
     );
+  });
+});
+
+describe("blobErrorMessage", () => {
+  it("reads the message out of the JSON an error body was wrapped in", async () => {
+    const error = {
+      response: {
+        status: 403,
+        data: new Blob([
+          JSON.stringify({ message: "Only administrators can export." }),
+        ]),
+      },
+    };
+
+    await expect(blobErrorMessage(error, "Failed to export.")).resolves.toBe(
+      "Only administrators can export.",
+    );
+  });
+
+  it("handles a failed download that is not a JSON body", async () => {
+    const error = {
+      response: { status: 502, data: new Blob(["<html>Bad gateway</html>"]) },
+    };
+
+    await expect(blobErrorMessage(error, "Failed to export.")).resolves.toBe(
+      "Failed to export.",
+    );
+    await expect(
+      blobErrorMessage(undefined, "Failed to export."),
+    ).resolves.toBe("Failed to export.");
   });
 });

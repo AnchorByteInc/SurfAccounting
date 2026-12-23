@@ -233,6 +233,7 @@ sudo chown -R 65532:65532 ./data
 | `RUN_MCP`                      | `true`                       | Run the MCP server; `false` makes `/mcp` answer `404`.         |
 | `MCP_HOST`, `MCP_PORT`         | `127.0.0.1`, `8000`          | Loopback address of the MCP server. Never bind it to `0.0.0.0`; nginx is the public entry point. |
 | `MCP_PUBLIC_URL`               | derived from the request     | Canonical origin advertised in the MCP server card, e.g. `https://accounting.example.com`. Set it when a TLS terminator sits in front of the container. |
+| `DATA_TRANSFER_ALLOW_IMPORT`   | `false`                      | Accept a data snapshot through Settings → Data Transfer in this deployment. Exporting is always allowed. Leave it off in production: importing replaces the books. |
 
 Database migrations and seeding run once at container start, before the MCP
 server is started and before nginx and gunicorn accept traffic.
@@ -251,6 +252,59 @@ discover servers from the server card follow `MCP_PUBLIC_URL`; without it the
 card falls back to the scheme and host of the incoming request.
 
 ## Administrative Utilities
+
+### Data transfer (export and import)
+
+A snapshot is one JSON file holding every row of every application table, and it
+is how a copy of production gets into a development environment:
+
+```bash
+# on the production machine — export the database this environment points at
+python3 scripts/transfer.py export -o prod-2026-03-19.json
+
+# on the development machine — check it first, then apply it
+python3 scripts/transfer.py inspect prod-2026-03-19.json
+python3 scripts/transfer.py import prod-2026-03-19.json --dry-run
+python3 scripts/transfer.py import prod-2026-03-19.json
+```
+
+Both commands act on the database the configuration selects, and both accept
+`--database-url` so one machine can drive two databases without editing `.env`:
+
+```bash
+python3 scripts/transfer.py export --database-url sqlite:///data.sqlite -o prod.json
+python3 scripts/transfer.py import prod.json --database-url sqlite:///dev.sqlite --yes
+```
+
+The same thing is available in the application under **Settings → Data Transfer**,
+where the snapshot is downloaded and uploaded through the API. Importing there is
+refused in a deployment configured as production unless
+`DATA_TRANSFER_ALLOW_IMPORT=true`; exporting is always allowed. Uploads go through
+the API's 16MB request limit, so move a larger database with the script.
+
+What the import guarantees:
+
+- **It is a copy, not a recalculation.** Rows are written as they were read, so
+  totals, balances, invoice numbers and ledger entries come back exactly as the
+  source had them. A snapshot is history — it is not re-posted, so an invoice in
+  a period that is closed today still restores.
+- **It is all or nothing.** The whole import runs in one transaction; a file the
+  database refuses leaves the target untouched.
+- **It verifies itself.** A checksum covers the rows, the columns are checked
+  against the target schema before anything is written, and afterwards the row
+  counts, the foreign keys and the trial balance are checked again.
+- **It is reversible.** Unless `--no-backup` is passed, the target is exported to
+  a `pre-import-backup-*.json` file first — that file restores the database as it
+  was.
+- **It asks before it destroys.** The CLI wants the mode typed back (`replace`),
+  and the screen wants an explicit confirmation.
+
+Two modes: `--mode replace` (the default) empties each table the snapshot covers
+and writes the snapshot's rows, so the target ends up equal to the source;
+`--mode merge` updates the rows whose primary key already exists, inserts the
+rest, and leaves rows the snapshot does not mention alone. A snapshot can be
+partial (`--exclude api_keys`), and the tables it does not cover are left
+untouched rather than emptied.
 
 ### Database Regeneration
 

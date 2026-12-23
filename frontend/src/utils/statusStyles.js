@@ -33,5 +33,16 @@ export const importRowStatusClasses = {
   error: "bg-red-100 text-red-800",
 };
 
+// What importing a snapshot does to one table: overwrite it ("replace"), upsert
+// into it ("merge"), fill it because it is currently empty ("insert"), or leave
+// it alone because the snapshot has no rows for it ("untouched"). Replace is the
+// destructive one, so it reads like an error.
+export const transferActionClasses = {
+  replace: "bg-red-100 text-red-800",
+  merge: "bg-blue-100 text-blue-800",
+  insert: "bg-green-100 text-green-800",
+  untouched: mutedStatusClasses,
+};
+
 export const resolveStatusClasses = (status, statusClasses) =>
   statusClasses?.[status] || fallbackStatusClasses;

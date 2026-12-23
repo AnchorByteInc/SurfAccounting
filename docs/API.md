@@ -110,6 +110,29 @@ An invoice or a bill is `draft` until it is posted. `approved`, `sent`, `paid` a
 - `GET /reports/balance-sheet`: Generate a Balance Sheet.
 - `GET /reports/profit-loss`: Generate a Profit and Loss statement.
 
+### Data transfer
+
+Moving a whole database between environments. Both endpoints accept one kind of
+caller only — a signed-in **administrator**; an API key is refused, because these
+requests read out and overwrite every row in the database. See
+[Data transfer](../README.md#data-transfer-export-and-import) for the CLI, which
+handles snapshots larger than the API's 16MB request limit.
+
+- `GET /transfer/summary`: The database this API is attached to — environment,
+  dialect, database name, migration revision, row counts, and whether importing is
+  allowed here.
+- `GET /transfer/export`: Download a snapshot as a file
+  (`Content-Disposition: attachment`). `?exclude=customers,invoices` leaves tables
+  out; a snapshot that omits a table leaves that table untouched when it is
+  imported.
+- `POST /transfer/preview` (multipart: `file`, `mode` = `replace` | `merge`):
+  What applying the snapshot would do — per-table row counts and action, plus any
+  reason it cannot be applied. Writes nothing.
+- `POST /transfer/import` (multipart: `file`, `mode`, `confirm` where `confirm`
+  repeats the mode): Apply the snapshot in one transaction. `409` means the
+  snapshot cannot be applied and carries the reasons; `403` means this deployment
+  does not accept imports (`DATA_TRANSFER_ALLOW_IMPORT`).
+
 ## Error Handling
 
 The API returns standard HTTP status codes:

@@ -66,3 +66,29 @@ export function apiErrorMessage(error, fallback = "Something went wrong.") {
   if (!error?.response && error?.message) return error.message;
   return fallback;
 }
+
+/**
+ * One sentence describing why a download failed.
+ *
+ * A request made with `responseType: "blob"` receives its error body as a Blob
+ * as well, so the JSON the API sent — and the `message` inside it — is invisible
+ * to `apiErrorMessage`. It is read back out here; a body that is not JSON (an
+ * HTML error page, or nothing at all) falls through to the normal handling.
+ */
+export async function blobErrorMessage(
+  error,
+  fallback = "Something went wrong.",
+) {
+  const data = error?.response?.data;
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const body = JSON.parse(await data.text());
+      if (typeof body?.message === "string" && body.message.trim()) {
+        return body.message.trim();
+      }
+    } catch {
+      // Not a JSON body; the message below is the best available.
+    }
+  }
+  return apiErrorMessage(error, fallback);
+}

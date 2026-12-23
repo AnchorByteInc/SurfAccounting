@@ -160,28 +160,11 @@
             </div>
           </div>
 
-          <div
-            v-if="results.errors && results.errors.length > 0"
-            class="border border-red-100 rounded-[14px] overflow-hidden"
-          >
-            <div
-              class="bg-red-50 px-4 py-2 border-b border-red-100 text-xs font-bold text-red-700"
-            >
-              Details / Errors ({{ results.errors.length }})
-            </div>
-            <ul class="max-h-40 overflow-y-auto p-4 space-y-1 bg-white">
-              <li
-                v-for="(error, index) in results.errors"
-                :key="index"
-                class="text-xs text-red-600 flex items-start gap-2"
-              >
-                <span class="material-icons text-[14px] mt-0.5"
-                  >error_outline</span
-                >
-                {{ error }}
-              </li>
-            </ul>
-          </div>
+          <MessageList
+            title="Details / Errors"
+            tone="error"
+            :messages="results.errors || []"
+          />
         </div>
       </div>
 
@@ -225,6 +208,7 @@
 import { ref, computed } from "vue";
 import api from "../services/api";
 import StatusPill from "./StatusPill.vue";
+import MessageList from "./MessageList.vue";
 import { importRowStatusClasses } from "../utils/statusStyles";
 
 const props = defineProps({
