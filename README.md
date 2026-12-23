@@ -15,6 +15,33 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
 - **Taxes**: Manage tax rates and tracking.
 - **MCP Server**: Integrated Model Context Protocol server for AI-assisted accounting tasks.
 
+## Scope
+
+Surf Accounting is built for **one organisation per installation**. There is no
+company or tenant identifier anywhere in the schema: a customer, an invoice, a
+journal entry and a user all belong to the installation, because there is only
+one set of books for them to belong to. Everyone signed in to an installation can
+see the whole ledger — that is what one company's bookkeeping means — and the
+roles described under [Security](#security) decide who may change it.
+
+Two companies means two installations. Each gets its own database, its own
+signing keys, its own origin and its own API keys, so the isolation between them
+is the deployment boundary — a container, a volume, a hostname — rather than a
+column that every query has to remember to filter on. Nothing is shared: the
+chart of accounts, the customers and vendors, the users, the accounting periods,
+the audit trail and the settings are per installation, and a data snapshot (see
+[Data transfer](#data-transfer-export-and-import)) moves one company's books at a
+time.
+
+That is also where the scale of this application deliberately ends. It is sized
+for a small business's bookkeeping: SQLite by default, one application and one
+database, reports computed in Python from journal lines, and no consolidation
+across entities. An organisation that wants a single login spanning several
+companies, or consolidated statements across them, needs a different product;
+combining exported snapshots outside the application is the supported answer. The
+decision, and what would have to change to revisit it, is recorded in
+[docs/issues-todo.md](docs/issues-todo.md#m-10).
+
 ## Tech Stack
 
 ### Backend

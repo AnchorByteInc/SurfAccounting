@@ -19,6 +19,11 @@ By participating in this project, you agree to abide by our code of conduct.
 
 - Open a new issue with the "feature request" template.
 - Explain why the enhancement would be useful.
+- Check the README's [Scope](README.md#scope) section first. The product's
+  deliberate limits are listed there — notably that one installation serves one
+  organisation — and a proposal that removes one of them is a proposal for a
+  different product, so please open it as a discussion rather than a pull
+  request.
 
 ### Pull Requests
 

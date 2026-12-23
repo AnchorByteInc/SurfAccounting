@@ -1438,6 +1438,9 @@ changed and which test pins it down.
 ## Part C — Missing features
 
 Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
+[C.4](#c4-scope-limits--decided) is the exception: it holds the limits that were
+considered and are now a **decision**, kept here so they are not re-opened by
+accident.
 
 ### C.1 Blocks day-to-day bookkeeping
 
@@ -1457,7 +1460,7 @@ Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
 
 | # | Missing | Detail |
 | --- | --- | --- |
-| **M-10** | **Multi-tenancy / company separation** | One global ledger: every user sees every customer, invoice and journal entry. There is no `company_id` anywhere. This is the single biggest architectural limitation — it makes the product single-organisation by construction. |
+| **M-10** | **Multi-tenancy / company separation** | **Decided — out of scope.** There is one global ledger and no `company_id` anywhere, and that is the design rather than an omission: every person signed in to an installation sees the whole ledger, because the installation *is* the company. Several companies means several installations, isolated by the deployment boundary — their own database, signing keys, origin and API keys — instead of by a column every query has to remember to filter on. The reasoning, the operational consequences and the scale ceiling that goes with it are recorded under [M-10](#m-10) in C.4. |
 | **M-11** | **Roles and permissions** | Two roles (member / administrator) are enforced as of [S-02](#s-02) ✅. Finer-grained permissions — per-module write rights, approval limits — are still absent. |
 | **M-12** | **Audit log / change history** | Written and append-only as of [S-17](#s-17) ✅. There is no screen that reads it yet: it is a table an operator queries. |
 | **M-13** | **Year-end close & opening balances** | No retained-earnings rollover, no period reopen, no guided opening-balance entry (only raw CSV imports). |
@@ -1476,6 +1479,52 @@ Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
 | **M-21** | **Background jobs** | No scheduler, which is why `status = 'overdue'` is never set by anything (grep: the value is only ever *read*). Invoice ageing, dunning and recurring documents all need one. |
 | **M-22** | **Export** | No CSV/Excel export for reports or document lists. |
 | **M-23** | **Frontend linting/type-checking** | `frontend/package.json` has no `lint` script and no type checker (plain JS), so nothing catches the 16 hard-coded `currency: "USD"` formatters or the float money math mechanically. |
+
+### C.4 Scope limits — decided
+
+Not every row in Part C is a gap waiting to be filled. This section records the
+limits that were considered and are now a **decision**, so they are not re-opened
+by accident and nobody starts a change that would have to be undone.
+
+<a id="m-10"></a>
+#### M-10 — One organisation per installation · **Decided, out of scope**
+
+- **Decision:** Surf Accounting is a single-organisation product. There is no
+  `company_id`, no tenant table and no per-company scoping in the API, the MCP
+  tools or the SPA. A customer, a vendor, an account, an invoice, a journal
+  entry, a user and an API key all belong to the installation, because the
+  installation is the company. Keeping the books of two companies means running
+  two installations.
+- **Why:** isolation is then something the deployment enforces instead of
+  something every query has to remember. A container, a volume, a hostname and a
+  set of signing keys cannot be forgotten in a `WHERE` clause; a `company_id`
+  can, and the one query that forgets it hands one company's ledger to another.
+  The controls this application is trusted through — the trial-balance
+  invariant, the closed-period lock, the append-only audit trail, the
+  subsidiary-to-GL reconciliation — are each stated *per ledger*, and every one
+  of them would have to be restated per tenant to stay true.
+- **What it means operationally:** one installation per company, each with its
+  own database (`DATABASE_URL`), its own `SECRET_KEY` / `JWT_SECRET_KEY`, its own
+  origin and TLS certificate and its own API keys. Nothing is shared: the chart
+  of accounts, the customers and vendors, the users, the accounting periods, the
+  audit trail and the settings row are all per installation, and a data snapshot
+  (`scripts/transfer.py`, Settings → Data Transfer) moves one company's books at
+  a time. `MCP_PUBLIC_URL` and the server card are per installation for the same
+  reason — a key is a key to exactly one company's ledger.
+- **The ceiling, stated:** the product is sized for one small business's
+  bookkeeping — SQLite by default, one application and one database, reports
+  computed in Python from journal lines, and no consolidation across entities.
+  That is where the scale of this application deliberately ends. An organisation
+  that wants one login spanning several companies, or consolidated statements
+  across them, needs a different product; exporting each installation's snapshot
+  and combining them outside the application is the supported answer.
+- **What would have to change to revisit it:** every table would gain a tenant
+  column, and every query, report, integrity check, MCP tool and audit-trail hook
+  would have to filter on it — and a partial version (documents scoped, journal
+  entries not, or the reverse) would break `get_integrity_check()`, which is the
+  control everything else is checked against. That is why this is a decision
+  rather than a backlog item: a half-built tenancy is worse than none, and the
+  answer here is a smaller surface rather than a larger one.
 
 ---
 
@@ -1522,7 +1571,9 @@ every path) ✅ · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ✅ 
 **M-01** bank reconciliation · **M-02** trial balance + GL detail ✅ ·
 **M-03** credit notes · **M-06**/**M-07** attachments and PDF
 delivery · **M-09** tax return ✅ · **M-13** year-end close ✅ (opening balances
-remain) · **M-10** multi-tenancy (architectural; decide deliberately).
+remain) · **M-10** multi-tenancy — **decided, out of scope**: one organisation
+per installation, several companies means several installations
+([C.4](#c4-scope-limits--decided)).
 
 **Done since this review.** [A.1 Payments](#a1-payments) in full —
 [F-01](#f-01), [F-10](#f-10), [F-11](#f-11), [F-12](#f-12) and
