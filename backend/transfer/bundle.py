@@ -44,7 +44,10 @@ SUPPORTED_FORMAT_VERSIONS = (1,)
 #: Tables that belong to the migration tooling rather than to the application.
 #: They are never exported: the target database keeps its own, because the
 #: revision it is stamped at has to describe the schema the *code* expects.
-SYSTEM_TABLES = ('alembic_version',)
+#: `audit_log` is excluded for the same reason in the other direction: it is the
+#: evidence of what happened *in this deployment*, and a file that can replace it
+#: can replace the trail (S-17).
+SYSTEM_TABLES = ('alembic_version', 'audit_log')
 
 
 class BundleError(ValueError):

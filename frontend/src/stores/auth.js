@@ -1,33 +1,187 @@
 import { defineStore } from "pinia";
-import api from "../services/api";
+import api, { refreshSession } from "../services/api";
+import setupService from "../services/setupService";
+import { apiErrorMessage } from "../utils/apiErrors";
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  storeTokens,
+} from "../utils/session";
 
+/**
+ * Who is signed in, and the two credentials that say so.
+ *
+ * The session is a pair now: a short access token for requests and a refresh
+ * token that is spent on every refresh. Both are kept in `localStorage` through
+ * `utils/session`, because the axios client has to read them without a store.
+ */
 export const useAuthStore = defineStore("auth", {
   state: () => ({
     user: null,
-    token: localStorage.getItem("token") || null,
+    accessToken: getAccessToken(),
+    refreshToken: getRefreshToken(),
+    /**
+     * The answer to `GET /api/setup/status`, or `null` until it has been asked.
+     * Cached because the router guard needs it on every navigation to a public
+     * screen, and invalidated by `markSetupComplete()` once it changes.
+     */
+    setupStatus: null,
   }),
+
   getters: {
-    isAuthenticated: (state) => !!state.token,
+    /** Kept alongside `accessToken`: the rest of the SPA reads `token`. */
+    token: (state) => state.accessToken,
+    isAuthenticated: (state) => Boolean(state.accessToken),
+    isAdmin: (state) => Boolean(state.user?.is_admin),
+    setupRequired: (state) => state.setupStatus?.required === true,
+    setupDefaultUsername: (state) =>
+      state.setupStatus?.default_username || "admin",
   },
+
   actions: {
+    /** Store a token pair, and the identity that goes with it when there is one. */
+    setSession(accessToken, refreshToken, user = null) {
+      this.accessToken = accessToken || null;
+      this.refreshToken = refreshToken || null;
+      storeTokens(accessToken, refreshToken);
+      if (user) this.user = user;
+    },
+
+    setUser(user) {
+      this.user = user;
+    },
+
+    clearSession() {
+      this.user = null;
+      this.accessToken = null;
+      this.refreshToken = null;
+      clearTokens();
+    },
+
+    /**
+     * Sign in.
+     *
+     * Rejects with the API's own sentence, so the screen can say that the
+     * account is locked for a minute, that it has been disabled, or that the
+     * password is wrong — three different problems that used to read the same.
+     */
     async login(username, password) {
       try {
         const response = await api.post("/auth/login", { username, password });
-        const { access_token, user } = response.data;
-        this.setUser(user, access_token);
+        const {
+          access_token: accessToken,
+          refresh_token,
+          user,
+        } = response.data || {};
+        this.setSession(accessToken, refresh_token, user);
+        return this.user;
       } catch (error) {
-        throw error;
+        throw new Error(
+          apiErrorMessage(error, "Sign-in failed. Please try again."),
+        );
       }
     },
-    setUser(user, token) {
-      this.user = user;
-      this.token = token;
-      localStorage.setItem("token", token);
+
+    /** Re-read the signed-in identity, which is where `is_admin` comes from. */
+    async fetchUser() {
+      const response = await api.get("/auth/me");
+      const data = response.data || {};
+      this.user = data.user || data;
+      return this.user;
     },
-    logout() {
-      this.user = null;
-      this.token = null;
-      localStorage.removeItem("token");
+
+    /**
+     * Exchange the refresh token for a new pair.
+     *
+     * The exchange is shared with the API client (one refresh in flight at a
+     * time, and the rotated pair is stored there), so this only mirrors the
+     * result into the store.
+     */
+    async refresh() {
+      const accessToken = await refreshSession();
+      if (!accessToken) throw new Error("There is no session to refresh.");
+      this.accessToken = accessToken;
+      this.refreshToken = getRefreshToken();
+      return accessToken;
+    },
+
+    /**
+     * Sign out: end the session on the server, then forget it here.
+     *
+     * Revoking server-side is what makes signing out mean something — the
+     * access token goes on the denylist and the refresh token is spent — but a
+     * request that fails (a session that has already ended, a server that is
+     * unreachable) must still leave the browser signed out.
+     */
+    async logout() {
+      const refreshToken = this.refreshToken || getRefreshToken();
+      try {
+        await api.post(
+          "/auth/logout",
+          refreshToken ? { refresh_token: refreshToken } : {},
+        );
+      } catch {
+        // Already ended, or the API is unreachable: local state is cleared below.
+      } finally {
+        this.clearSession();
+      }
+    },
+
+    /**
+     * Change the signed-in person's password.
+     *
+     * The call ends every session opened with the old password, this one
+     * included, so the pair it returns is what keeps them signed in rather than
+     * logging them out.
+     */
+    async changePassword(currentPassword, newPassword) {
+      try {
+        const response = await api.post("/auth/change-password", {
+          current_password: currentPassword,
+          new_password: newPassword,
+        });
+        const { access_token: accessToken, refresh_token: refreshToken } =
+          response.data || {};
+        this.setSession(accessToken, refreshToken);
+        return response.data;
+      } catch (error) {
+        throw new Error(
+          apiErrorMessage(error, "Could not change your password."),
+        );
+      }
+    },
+
+    /**
+     * Whether this installation still has to be claimed, asked once and cached.
+     *
+     * A status that cannot be read must not lock anybody out of the sign-in
+     * screen: a claimed installation answers `200`, so a failure here is a
+     * network or server problem rather than an empty database.
+     */
+    async checkSetup({ force = false } = {}) {
+      if (this.setupStatus && !force) return this.setupStatus.required;
+
+      try {
+        const response = await setupService.getStatus();
+        const data = response.data || {};
+        this.setupStatus = {
+          required: Boolean(data.required),
+          default_username: data.default_username || "admin",
+        };
+      } catch {
+        this.setupStatus = { required: false, default_username: "admin" };
+      }
+
+      return this.setupStatus.required;
+    },
+
+    /** Forget a cached "required" as soon as the account has been created. */
+    markSetupComplete() {
+      this.setupStatus = {
+        required: false,
+        default_username: this.setupDefaultUsername,
+      };
     },
   },
 });

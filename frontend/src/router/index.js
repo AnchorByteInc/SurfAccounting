@@ -211,7 +211,17 @@ const routes = [
             name: "BrandingSettings",
             component: () =>
               import("../views/settings/BrandingSettingsView.vue"),
-            meta: { pageTitle: "Branding & Business", backPath: "/settings" },
+            meta: {
+              pageTitle: "Branding & Business",
+              backPath: "/settings",
+              requiresAdmin: true,
+            },
+          },
+          {
+            path: "password",
+            name: "ChangePassword",
+            component: () => import("../views/settings/ChangePasswordView.vue"),
+            meta: { pageTitle: "Change Password", backPath: "/settings" },
           },
           {
             path: "accounts",
@@ -236,7 +246,11 @@ const routes = [
             name: "AccountingPeriodList",
             component: () =>
               import("../views/accounting_periods/AccountingPeriodListView.vue"),
-            meta: { pageTitle: "Accounting Periods", backPath: "/settings" },
+            meta: {
+              pageTitle: "Accounting Periods",
+              backPath: "/settings",
+              requiresAdmin: true,
+            },
           },
           {
             path: "taxes",
@@ -260,19 +274,31 @@ const routes = [
             path: "users",
             name: "UserList",
             component: () => import("../views/settings/UserListView.vue"),
-            meta: { pageTitle: "User Management", backPath: "/settings" },
+            meta: {
+              pageTitle: "User Management",
+              backPath: "/settings",
+              requiresAdmin: true,
+            },
           },
           {
             path: "users/new",
             name: "UserCreate",
             component: () => import("../views/settings/UserFormView.vue"),
-            meta: { pageTitle: "Add New User", backPath: "/settings/users" },
+            meta: {
+              pageTitle: "Add New User",
+              backPath: "/settings/users",
+              requiresAdmin: true,
+            },
           },
           {
             path: "api-keys",
             name: "ApiKeyList",
             component: () => import("../views/settings/ApiKeyListView.vue"),
-            meta: { pageTitle: "API Keys", backPath: "/settings" },
+            meta: {
+              pageTitle: "API Keys",
+              backPath: "/settings",
+              requiresAdmin: true,
+            },
           },
           {
             path: "api-keys/new",
@@ -281,13 +307,18 @@ const routes = [
             meta: {
               pageTitle: "Create API Key",
               backPath: "/settings/api-keys",
+              requiresAdmin: true,
             },
           },
           {
             path: "data-transfer",
             name: "DataTransfer",
             component: () => import("../views/settings/DataTransferView.vue"),
-            meta: { pageTitle: "Data Transfer", backPath: "/settings" },
+            meta: {
+              pageTitle: "Data Transfer",
+              backPath: "/settings",
+              requiresAdmin: true,
+            },
           },
         ],
       },
@@ -305,6 +336,12 @@ const routes = [
     component: () => import("../views/LoginView.vue"),
     meta: { requiresGuest: true },
   },
+  {
+    path: "/setup",
+    name: "Setup",
+    component: () => import("../views/SetupView.vue"),
+    meta: { requiresGuest: true, pageTitle: "Set Up" },
+  },
 ];
 
 const router = createRouter({
@@ -312,17 +349,57 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach((to, from, next) => {
+/**
+ * The navigation guard.
+ *
+ * Async, because two of the answers it needs are not in the store: whether this
+ * installation has been claimed yet, and who the access token belongs to.
+ * Returning a location redirects there; returning `true` lets the navigation
+ * through.
+ *
+ * `to.meta` is merged down the matched route records, so a child of the `/`
+ * layout inherits `requiresAuth` from it.
+ */
+export async function authGuard(to) {
   const authStore = useAuthStore();
-  const isAuthenticated = authStore.isAuthenticated;
 
-  if (to.meta.requiresAuth && !isAuthenticated) {
-    next("/login");
-  } else if (to.meta.requiresGuest && isAuthenticated) {
-    next("/");
-  } else {
-    next();
+  if (to.meta.requiresGuest) {
+    // An empty installation cannot be signed into — there is no account yet —
+    // so the setup screen is the only way in, and the only way out is to claim
+    // the installation.
+    if (await authStore.checkSetup()) {
+      return to.name === "Setup" ? true : { path: "/setup" };
+    }
+
+    // Setup is done: the screen has nothing left to do, and a signed-in person
+    // has no business on the sign-in form.
+    if (to.name === "Setup") return { path: "/login" };
+    return authStore.isAuthenticated ? { path: "/" } : true;
   }
-});
+
+  if (to.meta.requiresAuth) {
+    if (!authStore.isAuthenticated) return { path: "/login" };
+
+    // The role is not in the token: it is re-read from the API, which also
+    // notices a session that ended while the tab was closed.
+    if (!authStore.user) {
+      try {
+        await authStore.fetchUser();
+      } catch {
+        // The client has already ended a session it could not refresh; the
+        // sign-in screen is where that belongs.
+        return { path: "/login" };
+      }
+    }
+
+    // A member does the bookkeeping; only an administrator decides who else may
+    // use the installation, and what it is configured as.
+    if (to.meta.requiresAdmin && !authStore.isAdmin) return { path: "/" };
+  }
+
+  return true;
+}
+
+router.beforeEach(authGuard);
 
 export default router;

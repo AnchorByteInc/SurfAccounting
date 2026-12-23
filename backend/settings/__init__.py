@@ -1,6 +1,6 @@
 import hashlib
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from marshmallow import ValidationError
 from werkzeug.utils import secure_filename
 
@@ -8,6 +8,7 @@ from ..extensions import db
 from ..models.logo import LOGO_KINDS, Logo
 from ..models.settings import Settings
 from ..models.user import User
+from ..utils.passwords import validate_password
 from .schemas import settings_list_schema, settings_schema, user_list_schema, user_schema
 
 settings_bp = Blueprint('settings', __name__)
@@ -15,12 +16,27 @@ settings_bp = Blueprint('settings', __name__)
 # Content types we are willing to store and serve back. Derived from the file
 # extension instead of the client supplied Content-Type so an upload can never
 # be replayed to a browser as something other than the image it claims to be.
+#
+# SVG is deliberately absent (S-09). An SVG is a scriptable document: opened
+# directly it runs on the application's own origin, where the session token
+# lives, and the only thing standing in its way was a CSP in one deployment
+# file. A raster image cannot do that, so only raster formats are accepted, and
+# the bytes have to match the format the extension claims.
 ALLOWED_IMAGE_TYPES = {
     'png': 'image/png',
     'jpg': 'image/jpeg',
     'jpeg': 'image/jpeg',
     'gif': 'image/gif',
-    'svg': 'image/svg+xml',
+}
+
+#: What the first bytes of each accepted format look like. Trusting the
+#: extension alone lets a script (or anything else) be stored and served back
+#: under an image content type.
+IMAGE_SIGNATURES = {
+    'png': (b'\x89PNG\r\n\x1a\n',),
+    'jpg': (b'\xff\xd8\xff',),
+    'jpeg': (b'\xff\xd8\xff',),
+    'gif': (b'GIF87a', b'GIF89a'),
 }
 
 # Logos are kept in the database, so cap them well below MAX_CONTENT_LENGTH.
@@ -33,14 +49,22 @@ def get_users():
 
 @settings_bp.route('/users', methods=['POST'])
 def create_user():
-    data = request.get_json()
+    data = request.get_json(silent=True)
     if not data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     password = data.pop('password', None)
     if not password:
         return jsonify({"message": "Password is required"}), 400
-        
+
+    username = data.get('username')
+    try:
+        # One policy, applied wherever a password is set (S-14). Without it the
+        # API accepted any string at all, including the empty one.
+        validate_password(password, username=username, email=data.get('email'))
+    except ValueError as error:
+        return jsonify({"message": str(error)}), 400
+
     try:
         new_user = user_schema.load(data)
         new_user.set_password(password)
@@ -48,16 +72,30 @@ def create_user():
         db.session.commit()
         return user_schema.jsonify(new_user), 201
     except ValidationError as err:
-        return jsonify(err.messages), 400
-    except Exception as e:
         db.session.rollback()
-        return jsonify({"message": str(e)}), 400
+        return jsonify(err.messages), 400
+    except Exception:
+        db.session.rollback()
+        # The database's own message stays in the log; the caller gets a
+        # sentence, not a schema (S-14).
+        current_app.logger.exception("Could not create user %r", username)
+        return jsonify({"message": "The user could not be created."}), 400
 
 @settings_bp.route('/users/<int:id>', methods=['DELETE'])
 def delete_user(id):
     user = db.get_or_404(User, id)
-    # Don't allow deleting the last admin or yourself? 
-    # For now, just allow deleting.
+
+    # Deleting the last administrator, or yourself, locks the installation out
+    # of its own administration (S-02).
+    if user.is_admin and User.query.filter_by(is_admin=True).count() <= 1:
+        return jsonify({
+            "message": "This is the only administrator, so it cannot be deleted. "
+                       "Make another user an administrator first."
+        }), 400
+
+    if getattr(g, 'current_user', None) is not None and g.current_user.id == user.id:
+        return jsonify({"message": "You cannot delete the account you are signed in with."}), 400
+
     db.session.delete(user)
     db.session.commit()
     return jsonify({"message": "User deleted"}), 200
@@ -67,7 +105,7 @@ def create_settings():
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     try:
         new_settings = settings_schema.load(json_data)
         db.session.add(new_settings)
@@ -81,17 +119,17 @@ def get_all_settings():
     # Filtering
     business_name_filter = request.args.get('business_name')
     currency_filter = request.args.get('default_currency')
-    
+
     query = Settings.query
     if business_name_filter:
         query = query.filter(Settings.business_name.ilike(f'%{business_name_filter}%'))
     if currency_filter:
         query = query.filter(Settings.default_currency.ilike(f'%{currency_filter}%'))
-        
+
     # Pagination
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 10, type=int)
-    
+
     if per_page <= 0:
         settings_items = query.all()
         return jsonify({
@@ -104,7 +142,7 @@ def get_all_settings():
 
     pagination = query.paginate(page=page, per_page=per_page, error_out=False)
     settings_items = pagination.items
-    
+
     return jsonify({
         "settings": settings_list_schema.dump(settings_items),
         "total": pagination.total,
@@ -124,7 +162,7 @@ def update_settings(id):
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     try:
         updated_settings = settings_schema.load(json_data, instance=settings, partial=True)
         db.session.commit()
@@ -143,11 +181,27 @@ def delete_settings(id):
 def status():
     return jsonify({"status": "settings blueprint active"}), 200
 
-def image_mimetype(filename):
-    """Return the mimetype for an allowed image filename, or None."""
+def image_mimetype(filename, data=None):
+    """Return the mimetype for an allowed image filename, or None.
+
+    When `data` is given, the bytes also have to look like the format the
+    extension claims (S-09): an extension is a claim by the client, and this is
+    the check that makes it one the application verified.
+    """
     if not filename or '.' not in filename:
         return None
-    return ALLOWED_IMAGE_TYPES.get(filename.rsplit('.', 1)[1].lower())
+
+    extension = filename.rsplit('.', 1)[1].lower()
+    mimetype = ALLOWED_IMAGE_TYPES.get(extension)
+    if mimetype is None:
+        return None
+
+    if data is not None:
+        signatures = IMAGE_SIGNATURES.get(extension, ())
+        if not any(data.startswith(signature) for signature in signatures):
+            return None
+
+    return mimetype
 
 
 @settings_bp.route('/settings/upload-logo', methods=['POST'])
@@ -172,8 +226,7 @@ def upload_logo():
     if file.filename == '':
         return jsonify({"message": "No selected file"}), 400
 
-    mimetype = image_mimetype(file.filename)
-    if mimetype is None:
+    if image_mimetype(file.filename) is None:
         return jsonify({"message": "File type not allowed"}), 400
 
     data = file.read()
@@ -183,6 +236,12 @@ def upload_logo():
         return jsonify({
             "message": f"Logo must be {MAX_LOGO_BYTES // (1024 * 1024)}MB or smaller"
         }), 413
+
+    mimetype = image_mimetype(file.filename, data)
+    if mimetype is None:
+        return jsonify({
+            "message": "That file is not the image its name says it is."
+        }), 400
 
     logo = Logo.query.filter_by(kind=kind).first()
     if logo is None:
@@ -221,6 +280,9 @@ def get_logo(kind):
     response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     response.headers['Content-Disposition'] = 'inline'
     response.headers['X-Content-Type-Options'] = 'nosniff'
+    # Defence in depth for a format that turns out to be scriptable after all:
+    # nothing in the response may load or run anything (S-09).
+    response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
     response.set_etag(logo.checksum)
     response.make_conditional(request)
     return response

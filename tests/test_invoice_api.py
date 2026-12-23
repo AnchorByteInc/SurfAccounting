@@ -12,6 +12,7 @@ from backend.models.invoice import Invoice
 from backend.models.item import Item
 from backend.models.settings import Settings
 from backend.models.tax import Tax
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -43,12 +44,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 def test_create_invoice(client, auth_headers, app):
     with app.app_context():

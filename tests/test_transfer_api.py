@@ -14,7 +14,15 @@ from backend.config import Config
 from backend.extensions import db
 from backend.models import ApiKey, Customer, User
 from backend.transfer.bundle import FORMAT_NAME, parse_bundle
-from tests.transfer_helpers import export_from, make_app, retamper, seed_books
+from tests.auth_helpers import admin_headers
+from tests.transfer_helpers import (
+    SOURCE_ADMIN_PASSWORD,
+    SOURCE_ADMIN_USERNAME,
+    export_from,
+    make_app,
+    retamper,
+    seed_books,
+)
 
 
 class TestConfig(Config):
@@ -40,11 +48,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123",
-    })
-    return {"Authorization": f"Bearer {response.get_json()['access_token']}"}
+    return admin_headers(client)
 
 
 @pytest.fixture
@@ -194,7 +198,17 @@ def test_import_applies_the_snapshot(client, auth_headers, snapshot):
     }
     assert any(row['table'] == 'invoices' and row['inserted'] == 1 for row in body['tables'])
 
-    customers = client.get('/api/customers', headers=auth_headers).get_json()
+    # A replace import makes the target equal to the source, users included, so
+    # the session that started it is gone: whoever imported signs in as the
+    # source's administrator.
+    source_headers = {
+        'Authorization': 'Bearer ' + client.post('/api/auth/login', json={
+            'username': SOURCE_ADMIN_USERNAME,
+            'password': SOURCE_ADMIN_PASSWORD,
+        }).get_json()['access_token']
+    }
+
+    customers = client.get('/api/customers', headers=source_headers).get_json()
     assert [customer['name'] for customer in customers['customers']] == ['Acme Widgets']
 
 

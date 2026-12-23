@@ -24,6 +24,7 @@ from backend.services.bill_service import post_bill
 from backend.services.fx_service import FX_GAIN_ACCOUNT, FX_LOSS_ACCOUNT
 from backend.services.payment_service import apply_vendor_payment
 from backend.utils.currency import get_base_currency
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -65,12 +66,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 
 def _vendor(name):

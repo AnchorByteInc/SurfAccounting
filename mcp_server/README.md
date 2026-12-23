@@ -4,13 +4,30 @@ This directory contains the Model Context Protocol (MCP) server for Surf Account
 
 ## Features
 
-The MCP server exposes several tools that allow an AI to:
+The MCP server exposes two kinds of tool, and a key's scope decides which of them
+it may call.
+
+**Read** — what an assistant needs to answer a question about the books:
 
 - **Accounting**: View the Chart of Accounts and search it by name, code, type or subtype.
 - **Customers & Vendors**: List, search, and retrieve details for business contacts.
 - **Invoices & Bills**: Query financial documents and their status.
 - **Payments**: Check payment history and associations.
 - **Health**: Monitor the status of the MCP server and its connection to the database.
+
+**Write** — everything that changes the books: creating and updating drafts,
+approving, sending, voiding, deleting, recording payments and marking a document
+paid. These need a key created with the **write** scope
+(Settings → API Keys → Scopes); a read-only key is refused with a sentence naming
+the tool it tried to call. `tools/scopes.py` is the classification, and a tool
+that is not listed there is treated as a write, so a tool added later cannot
+silently become reachable by a read-only key.
+
+Write tools go through the same service functions as the REST API, so they refuse
+exactly what it refuses — a posted document is voided rather than deleted, a void
+keeps and reverses its ledger entry, and a status cannot be set through an update.
+Every write is attributed: the audit trail records the key's id and the tool name
+(`source = "mcp:<tool>"`) against each row the call changed.
 
 ## Setup
 
@@ -51,7 +68,8 @@ Endpoints:
 - `POST /mcp` — the streamable HTTP endpoint. Every tool call must present an
   `Authorization: Bearer <key>` header holding a key created in the application
   (Settings → API Keys); the middleware validates it against the `api_keys`
-  table and rejects anything missing or expired. API keys are bearer
+  table and rejects anything missing, expired or belonging to a disabled account,
+  and enforces the key's scopes (see [Features](#features)). API keys are bearer
   credentials, so the header is the same one the REST API accepts for JWTs.
 - `GET /.well-known/mcp/server-card.json` — the server card MCP clients discover
   first. It is unauthenticated and lists the tool names, so it is also used as
@@ -96,7 +114,8 @@ _Note: Ensure you provide the absolute path to your `data.sqlite` file._
 
 - `server.py`: The entry point for the MCP server.
 - `instance.py`: Initializes the FastMCP instance.
-- `middleware.py`: API-key authentication for tool calls.
-- `tools/`: Contains the implementation of various MCP tools.
+- `middleware.py`: API-key authentication and scope enforcement for tool calls.
+- `tools/`: Contains the implementation of various MCP tools, and `tools/scopes.py`,
+  which classifies each of them as read or write.
 - `utils/`: Database session handling and account search.
 - `schemas.py`: Data models and schemas.

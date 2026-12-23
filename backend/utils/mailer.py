@@ -42,7 +42,11 @@ def send_email(to, subject, text, html=None):
     req.add_header('Content-Type', 'application/x-www-form-urlencoded')
 
     try:
-        with urllib.request.urlopen(req) as response:
+        # A blocking send with no timeout stalls the request thread that made it
+        # for as long as the mail provider feels like taking.
+        with urllib.request.urlopen(
+            req, timeout=current_app.config.get('MAILGUN_TIMEOUT', 10)
+        ) as response:
             status = response.getcode()
             if 200 <= status < 300:
                 current_app.logger.info(f"Email sent to {to} successfully.")

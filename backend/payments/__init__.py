@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import db
 from ..models.payment import Payment, VendorPayment
 from ..services import payment_service
+from ..utils.errors import describe_integrity_error
 from .schemas import (
     payment_schema,
     payments_schema,
@@ -21,7 +22,7 @@ def _validation_error(error):
 
 
 def _integrity_error(error):
-    return jsonify({"message": "Integrity error", "details": str(error)}), 400
+    return jsonify({"message": "Integrity error", "details": describe_integrity_error(error)}), 400
 
 
 # ---- Customer Payments ----

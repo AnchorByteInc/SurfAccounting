@@ -25,6 +25,7 @@ from backend.models import (
     Item,
     Logo,
     Tax,
+    User,
     Vendor,
 )
 from backend.services.invoice_service import post_invoice
@@ -40,6 +41,14 @@ class MemoryConfig(Config):
     TESTING = True
 
 
+#: The administrator the seeded database belongs to. A snapshot of a real
+#: installation carries its accounts, so the fixture has one, and a test that
+#: imports the snapshot can sign in afterwards as the source's administrator.
+SOURCE_ADMIN_USERNAME = 'owner'
+SOURCE_ADMIN_EMAIL = 'owner@surf.example'
+SOURCE_ADMIN_PASSWORD = 'Source-Administrator-Passphrase!'
+
+
 def make_app(config_class=MemoryConfig):
     """An app with its own in-memory database and the schema in place."""
     app = create_app(config_class)
@@ -52,6 +61,14 @@ def seed_books(app, paid=Decimal('50.00')):
     """Fill `app`'s database and return the ids the assertions need."""
     with app.app_context():
         seed_only_logic(app)
+
+        admin = User(
+            username=SOURCE_ADMIN_USERNAME,
+            email=SOURCE_ADMIN_EMAIL,
+            is_admin=True,
+        )
+        admin.set_password(SOURCE_ADMIN_PASSWORD)
+        db.session.add(admin)
 
         tax = Tax(
             name='HST 13%',
@@ -105,6 +122,7 @@ def seed_books(app, paid=Decimal('50.00')):
         db.session.commit()
 
         return {
+            'admin_id': admin.id,
             'customer_id': customer.id,
             'vendor_id': vendor.id,
             'item_id': item.id,
@@ -150,8 +168,15 @@ def retamper(bundle, mutate):
 
 
 def table_counts(app):
-    """`{table: rows}` for every table in `app`'s database."""
+    """`{table: rows}` for every table a snapshot carries.
+
+    `SYSTEM_TABLES` are left out: `audit_log` is the evidence of what happened in
+    *this* deployment and a snapshot never replaces it (S-17), so the source and
+    the target are expected to differ there.
+    """
     from sqlalchemy import func, select
+
+    from backend.transfer.bundle import SYSTEM_TABLES
 
     with app.app_context(), db.engine.connect() as connection:
         return {
@@ -159,4 +184,5 @@ def table_counts(app):
                 select(func.count()).select_from(table)
             ).scalar_one()
             for table in db.metadata.sorted_tables
+            if table.name not in SYSTEM_TABLES
         }

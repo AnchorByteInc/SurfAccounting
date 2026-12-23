@@ -25,6 +25,7 @@ from decimal import Decimal
 from sqlalchemy import event, inspect
 
 from ..extensions import db
+from ..utils.audit import AuthoredMixin
 from ..utils.money import to_decimal
 from ..utils.validation import validate_date_is_open
 from .base import BaseModel
@@ -63,7 +64,7 @@ def check_journal_lines(lines):
         )
 
 
-class JournalEntry(db.Model, BaseModel):
+class JournalEntry(AuthoredMixin, db.Model, BaseModel):
     __tablename__ = 'journal_entries'
     
     date = db.Column(db.Date, nullable=False, index=True)

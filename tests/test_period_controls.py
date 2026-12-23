@@ -17,6 +17,7 @@ from backend.extensions import db
 from backend.models.account import Account
 from backend.models.accounting_period import AccountingPeriod
 from backend.utils.validation import validate_date_is_open
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -48,11 +49,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    return {"Authorization": f"Bearer {response.get_json()['access_token']}"}
+    return admin_headers(client)
 
 
 def _create_period(client, auth_headers, start, end, name="Period"):

@@ -1,7 +1,7 @@
 import csv
 import io
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
 
@@ -148,6 +148,13 @@ def bulk_import_customers():
             "count": count,
             "errors": errors
         }), 201
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500
+        # The reason stays in the log: a CSV is processed by a person who cannot
+        # act on a database message, and an internal one is not theirs to read
+        # (S-14).
+        current_app.logger.exception("Could not process the customer CSV import")
+        return jsonify({
+            "message": "The file could not be processed. Check the rows it lists "
+                       "and try again."
+        }), 500

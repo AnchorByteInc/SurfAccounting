@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.bank import BankAccount
+from ..utils.errors import describe_integrity_error
 from .schemas import bank_account_schema, bank_accounts_schema
 
 bank_accounts_bp = Blueprint('bank_accounts', __name__)
@@ -23,7 +24,7 @@ def create_bank_account():
         return jsonify(err.messages), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @bank_accounts_bp.route('/bank_accounts', methods=['GET'])
 def get_bank_accounts():
@@ -85,7 +86,7 @@ def update_bank_account(id):
         return jsonify(err.messages), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @bank_accounts_bp.route('/bank_accounts/<int:id>', methods=['DELETE'])
 def delete_bank_account(id):

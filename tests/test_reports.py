@@ -15,6 +15,7 @@ from backend.models.vendor import Vendor
 from backend.services import report_service
 from backend.services.bill_service import post_bill
 from backend.services.invoice_service import post_invoice
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -59,13 +60,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    # Get token from auth.login
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 def test_income_statement(app):
     with app.app_context():

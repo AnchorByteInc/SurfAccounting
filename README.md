@@ -109,7 +109,27 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
     ```bash
     python3 -m backend.app
     ```
-    The API will be available at `http://localhost:5001`.
+    The API will be available at `http://localhost:5001`. It binds to loopback
+    with the debugger off; set `FLASK_DEBUG=true` and `FLASK_RUN_HOST=0.0.0.0` if
+    you want them, deliberately.
+
+### First run — the administrator account
+
+Nothing is seeded with a password. A database with no users reports that it has
+not been set up, and the SPA sends the first visit to a setup screen where you
+choose the administrator's username, e-mail address and password (at least 12
+characters, and not your username or e-mail address). That account is created as
+an administrator; every account after it is created from **Settings → Users** by
+an administrator.
+
+To provision the same account without a browser:
+
+```bash
+python3 scripts/create_admin.py --username admin --email you@example.com
+```
+
+The password is read from a prompt (or `--password-stdin`), never from the
+command line, so it stays out of `ps` and the shell history.
 
 ### Frontend Setup
 
@@ -145,6 +165,10 @@ It listens on `http://127.0.0.1:8000/mcp` and advertises itself at
 `/.well-known/mcp/server-card.json`. Every tool call must carry an
 `Authorization: Bearer <key>` header holding a key created in the application;
 the server validates it against the `api_keys` table.
+
+Keys are scoped: a key created with **read** alone can query the books, and a
+tool that creates, approves, voids or pays needs a key created with **write**.
+Every write a key makes is recorded in the audit trail against that key.
 
 `MCP_HOST`, `MCP_PORT` and `MCP_PUBLIC_URL` override the bind address, the port
 and the origin advertised in the server card.
@@ -229,14 +253,19 @@ sudo chown -R 65532:65532 ./data
 | `DATABASE_URL`                 | `sqlite:////app/data.sqlite` | SQLAlchemy URL; `POSTGRES_*` variables are also honoured.      |
 | `GUNICORN_WORKERS`             | CPU based, max 4             | Number of API worker processes.                                |
 | `RUN_MIGRATIONS`               | `true`                       | Run `flask db upgrade` on start; set to `false` for extra replicas. |
-| `SEED_DATABASE`                | `true`                       | Seed the default chart of accounts/admin user when the DB is empty. |
+| `SEED_DATABASE`                | `true`                       | Seed the default chart of accounts when the DB is empty. No account is ever seeded: the first visit creates the administrator. |
 | `RUN_MCP`                      | `true`                       | Run the MCP server; `false` makes `/mcp` answer `404`.         |
 | `MCP_HOST`, `MCP_PORT`         | `127.0.0.1`, `8000`          | Loopback address of the MCP server. Never bind it to `0.0.0.0`; nginx is the public entry point. |
 | `MCP_PUBLIC_URL`               | derived from the request     | Canonical origin advertised in the MCP server card, e.g. `https://accounting.example.com`. Set it when a TLS terminator sits in front of the container. |
 | `DATA_TRANSFER_ALLOW_IMPORT`   | `false`                      | Accept a data snapshot through Settings → Data Transfer in this deployment. Exporting is always allowed. Leave it off in production: importing replaces the books. |
+| `CORS_ORIGINS`                 | – (none)                     | Comma-separated origins allowed to call the API cross-origin. Leave it empty: the container serves the SPA and the API from one origin. |
+| `LOGIN_MAX_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`, `LOGIN_MAX_LOCKOUT_SECONDS` | `5`, `60`, `900` | Sign-in throttling: consecutive failures before an account is locked, the first lockout, and the ceiling the doubling stops at. |
+| `JWT_ACCESS_TOKEN_EXPIRES`, `JWT_REFRESH_TOKEN_EXPIRES` | `3600`, `1209600` | Session lifetimes in seconds. A password change or reset ends every session regardless. |
 
 Database migrations and seeding run once at container start, before the MCP
-server is started and before nginx and gunicorn accept traffic.
+server is started and before nginx and gunicorn accept traffic. Seeding creates
+the chart of accounts; the administrator account is created on the first visit
+(see [First run](#first-run--the-administrator-account)).
 
 ### Connecting an MCP client
 
@@ -321,6 +350,35 @@ We welcome contributions! Please see our [CONTRIBUTING.md](CONTRIBUTING.md) for 
 ## Security
 
 To report security vulnerabilities, please see our [SECURITY.md](SECURITY.md).
+
+The application ships with these controls on by default:
+
+- **No default credentials.** The first visit creates the administrator with a
+  password the person choosing it has to meet (12+ characters, not their username
+  or e-mail address, not a common password). The policy applies to every password
+  the application sets.
+- **Two roles.** A member does the bookkeeping; an administrator additionally
+  manages users, API keys, settings, accounting periods and the data snapshot.
+  Those are refused for an API key even when an administrator minted it.
+- **Scoped API keys.** A key is read-only unless it was created with the `write`
+  scope, it always has an expiry, and only an administrator signed in with their
+  own session can create or revoke one.
+- **Sessions that end.** Access tokens are short lived, refresh tokens are rotated
+  on use, signing out revokes the token, and a password change or reset ends every
+  session at once. A disabled account is refused on the next request, not at the
+  next sign-in.
+- **Throttled sign-in.** Repeated failures lock the account for a doubling delay,
+  and nginx rate-limits the sign-in routes per address.
+- **An audit trail.** Every change is recorded in `audit_log` with the actor, the
+  credential, the API key and the field-level before/after. The table is
+  append-only and a data snapshot never replaces it.
+- **Hardened defaults.** Signing keys are required outside `FLASK_ENV=development`,
+  CORS is an allow-list, security headers are set by the application as well as by
+  nginx, credentials never travel in a URL, and the access logs record the path
+  without its query string.
+
+The review that produced these, with the reasoning behind each one, is in
+[docs/issues-todo.md](docs/issues-todo.md).
 
 ## License
 

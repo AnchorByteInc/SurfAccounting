@@ -19,6 +19,7 @@ from backend.models.invoice import Invoice, InvoiceLine
 from backend.models.journal import JournalEntry
 from backend.models.settings import Settings
 from backend.services.invoice_service import mark_invoice_paid, post_invoice, send_invoice
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -52,11 +53,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    return {"Authorization": f"Bearer {response.get_json()['access_token']}"}
+    return admin_headers(client)
 
 
 def _draft_invoice(notes=None):

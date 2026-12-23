@@ -7,7 +7,7 @@ shell nor a package manager.  This script therefore replaces the former
 
 1. renders the nginx configuration into ``/tmp`` so the container can run with a
    read-only root filesystem,
-2. applies database migrations and seeds bootstrap data,
+2. applies database migrations and seeds the chart of accounts,
 3. starts the MCP server and waits for it to answer, then
 4. starts nginx and gunicorn and forwards termination signals to all of them.
 
@@ -19,7 +19,10 @@ specific configuration is baked into the image:
 ``API_UPSTREAM``             ``host:port`` of the gunicorn API
                              (default: ``GUNICORN_BIND``).
 ``RUN_MIGRATIONS``           ``flask db upgrade`` on start (default on).
-``SEED_DATABASE``            Seed bootstrap data on start (default on).
+``SEED_DATABASE``            Seed the chart of accounts and settings on start
+                             (default on). No user account is ever seeded: the
+                             first administrator is created through the setup
+                             screen, or by ``scripts/create_admin.py``.
 ``RUN_MCP``                  Supervise the MCP server (default on).  When
                              disabled, nginx answers ``/mcp`` with 404.
 ``MCP_HOST``, ``MCP_PORT``   Loopback address of the MCP server
@@ -83,7 +86,7 @@ def prepare_database():
         )
     if flag("SEED_DATABASE"):
         run_step(
-            "Seeding bootstrap data",
+            "Seeding the chart of accounts",
             [sys.executable, str(APP_DIR / "scripts" / "seed_db.py")],
         )
 

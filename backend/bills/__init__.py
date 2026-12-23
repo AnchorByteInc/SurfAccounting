@@ -12,6 +12,7 @@ from ..services.bill_service import (
     validate_bill_update,
     void_bill,
 )
+from ..utils.errors import describe_integrity_error
 from ..utils.query import document_number_order, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import bill_line_schema, bill_lines_schema, bill_schema, bills_schema
@@ -33,7 +34,7 @@ def create_bill():
         return jsonify(err.messages), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Bill number already exists or integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Bill number already exists or integrity error", "details": describe_integrity_error(e)}), 400
 
 @bills_bp.route('/bills', methods=['GET'])
 def get_bills():
@@ -144,7 +145,7 @@ def void_bill_endpoint(id):
         return jsonify({"message": str(err)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @bills_bp.route('/bills/<int:id>/post', methods=['POST'])
 def post_bill_endpoint(id):
@@ -158,7 +159,7 @@ def post_bill_endpoint(id):
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @bills_bp.route('/bills/status', methods=['GET'])
 def status():
@@ -189,7 +190,7 @@ def create_bill_line():
         return jsonify({"message": str(err)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @bills_bp.route('/bill_lines', methods=['GET'])
 def get_bill_lines():

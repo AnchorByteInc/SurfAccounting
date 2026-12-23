@@ -3,6 +3,7 @@ import contextlib
 from sqlalchemy import event
 
 from ..extensions import db
+from ..utils.audit import AuthoredMixin
 from .base import BaseModel
 from .document import DocumentLineMixin, DocumentMixin, prepare_documents
 from .document_sequence import DocumentSequence
@@ -34,7 +35,7 @@ def _highest_invoice_number():
     return highest
 
 
-class Invoice(DocumentMixin, db.Model, BaseModel):
+class Invoice(AuthoredMixin, DocumentMixin, db.Model, BaseModel):
     """A customer invoice.
 
     The totals (3.2.1 subtotal, 3.2.2 tax), the balance rules and the currency

@@ -18,6 +18,7 @@ from backend.services import report_service
 from backend.services.bill_service import post_bill
 from backend.services.invoice_service import post_invoice, send_invoice
 from backend.services.payment_service import apply_payment, apply_vendor_payment
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -65,12 +66,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 def test_9_4_1_full_invoice_lifecycle(app, client, auth_headers):
     """9.4.1 Simulate full invoice lifecycle"""

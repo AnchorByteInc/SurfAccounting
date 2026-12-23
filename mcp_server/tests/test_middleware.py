@@ -34,7 +34,7 @@ def build_request(headers=None):
     })
 
 
-def call_tool(headers=None, with_request=True):
+def call_tool(headers=None, with_request=True, tool="ping"):
     """Run a tool call through the middleware.
 
     Returns the tool result and the list of contexts handed to ``call_next``.
@@ -48,9 +48,9 @@ def call_tool(headers=None, with_request=True):
     async def main():
         middleware = ApiKeyAuthMiddleware()
         if not with_request:
-            return await middleware.on_call_tool({"name": "ping"}, call_next)
+            return await middleware.on_call_tool({"name": tool}, call_next)
         with set_http_request(build_request(headers)):
-            return await middleware.on_call_tool({"name": "ping"}, call_next)
+            return await middleware.on_call_tool({"name": tool}, call_next)
 
     return asyncio.run(main()), handled
 

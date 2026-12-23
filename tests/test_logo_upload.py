@@ -7,6 +7,7 @@ from backend.config import Config
 from backend.extensions import db
 from backend.models.logo import Logo
 from backend.settings import MAX_LOGO_BYTES
+from tests.auth_helpers import admin_headers
 
 UPLOAD_URL = '/api/settings/upload-logo'
 
@@ -37,12 +38,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 
 def upload(client, auth_headers, data=PNG_BYTES, filename='logo.png', kind='app'):
@@ -193,19 +189,39 @@ class TestLogoDelivery:
         assert response.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
         assert response.headers['X-Content-Type-Options'] == 'nosniff'
         assert response.headers['Content-Disposition'] == 'inline'
+        # Defence in depth: even a format that turned out to be scriptable could
+        # not load or run anything from this response (S-09).
+        assert response.headers['Content-Security-Policy'] == "default-src 'none'; sandbox"
         assert len(response.headers['ETag']) > 0
 
-    def test_serves_svg_with_its_own_content_type(self, client, auth_headers):
-        svg = b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'
-        url = upload(
-            client, auth_headers, data=svg, filename='logo.svg'
-        ).get_json()['url']
+    def test_an_svg_is_refused_outright(self, client, auth_headers, app):
+        """An SVG is a scriptable document, so it is not an accepted image (S-09).
 
-        response = client.get(logo_path(url))
+        Served inline from the application origin it would run with the session
+        token in reach; the only thing that used to stop it was a CSP in one
+        deployment file.
+        """
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 
-        assert response.status_code == 200
-        assert response.mimetype == 'image/svg+xml'
-        assert response.data == svg
+        response = upload(client, auth_headers, data=svg, filename='logo.svg')
+
+        assert response.status_code == 400
+        assert response.get_json()['message'] == "File type not allowed"
+        with app.app_context():
+            assert Logo.query.count() == 0
+
+    def test_a_file_that_is_not_the_image_it_claims_to_be_is_refused(
+        self, client, auth_headers, app
+    ):
+        """The extension is a claim by the client; the bytes are the evidence."""
+        response = upload(
+            client, auth_headers, data=b'<script>alert(1)</script>', filename='logo.png'
+        )
+
+        assert response.status_code == 400
+        assert 'not the image' in response.get_json()['message']
+        with app.app_context():
+            assert Logo.query.count() == 0
 
     def test_revalidates_with_an_etag(self, client, auth_headers):
         url = upload(client, auth_headers).get_json()['url']

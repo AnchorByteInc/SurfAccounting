@@ -563,6 +563,27 @@ input:checked + .slider:before {
   font-variation-settings: "FILL" 1;
 }
 
+/*
+ * The entrance used by the unauthenticated screens (`AuthLayout`), so a form
+ * arrives rather than appearing. Shared rather than repeated in each view's
+ * scoped block: slot content is styled by the view that writes it, and the
+ * sign-in, setup and reset forms are all written in different files.
+ */
+.animate-fade-in {
+  animation: fadeIn 0.5s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Mobile / touch devices */
 @media (max-width: 767px) {
   /*

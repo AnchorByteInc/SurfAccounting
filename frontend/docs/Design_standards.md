@@ -76,11 +76,16 @@ The colors are derived from a custom implementation of Material Design 3 palette
 ### 3.3 Navigation Patterns
 
 - **Sidenav**: Sidebar navigation with `100px` radius on the active state (flush to the left).
-- **Sidenav Profile**: The signed-in user and the sign-out action live at the bottom of the sidenav (`SidenavProfile.vue`), never in the topnav. The sidenav is a full-height column: the links scroll, the profile block stays against the bottom of the browser window whether or not the links overflow.
+- **Sidenav Profile**: The signed-in user and the actions that belong to the account — change password, sign out — live at the bottom of the sidenav (`SidenavProfile.vue`), never in the topnav. The sidenav is a full-height column: the links scroll, the profile block stays against the bottom of the browser window whether or not the links overflow.
 - **Topnav**: Floating "Pill-nav" elements for view-specific actions.
 - **Navbar Actions**: Views declare their actions as data and render `NavbarActions.vue` into the topnav. On desktop every action is shown inline with its label; below the sidenav breakpoint only the primary action stays inline (as an icon) and the rest collapse into a triple-dot menu, so the bar never runs off the side of a phone. The `#leading` slot carries custom inline content (e.g. the invoice lifecycle button).
 - **Back Button**: A circular arrow button located in the top left, often within a "Pill-nav" container.
 - **Offcanvas Drawer**: On mobile, navigation and categories move to a slide-out drawer triggered by a "menu" icon. The drawer mirrors the sidenav: scrolling links, profile pinned to the bottom, page scroll locked while it is open.
+
+### 3.4 Unauthenticated Screens
+
+- **Auth Layout**: Every screen shown before sign-in — the sign-in form, the password reset and the first-run setup — is drawn inside `AuthLayout.vue`: the Deep Wave branding panel beside one column of form content, with `max-w-md` on the form. A new unauthenticated screen slots its form into that layout rather than inventing a page of its own.
+- **First-run Setup**: An installation with no users answers `GET /api/setup/status` with `required: true` and the router sends every public route to `/setup`. There is no seeded account: the administrator's password is chosen on that screen.
 
 ---
 
@@ -126,6 +131,7 @@ The colors are derived from a custom implementation of Material Design 3 palette
 - **Select Fields**: Minimum width of `100px`, matching the button style variant (Primary, Secondary, Light).
 - **Switches**: Track color `#CFEBFD`, active track color `#1A5F7A`, active handle white.
 - **Chips**: Used for filtering and labels with a `20px` border radius.
+- **Scopes (API keys)**: `ScopeSelector.vue` renders the scopes of a key as a checkbox group inside the form, each option with its own one-line explanation. `read` is fixed on — the API grants it when nothing is asked for — and `write` is opt-in, because a credential that can pay an invoice should be a decision rather than a default.
 
 ### 4.6 Feedback & Progress
 

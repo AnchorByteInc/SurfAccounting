@@ -10,6 +10,8 @@ Two guards are deliberately stricter than the rest of the API:
   every row of the database — password hashes included — and overwrite all of it.
   An API key authenticates elsewhere, but a credential minted for an integration
   or an AI assistant is not a person taking responsibility for replacing the books.
+  That rule is `utils.authz`'s (`transfer` is an administrator-only blueprint) and
+  the request gate in `app.py` applies it before a route here is reached.
 * **Importing is refused in production** unless `DATA_TRANSFER_ALLOW_IMPORT` is
   set. Exporting from production is the whole point of the feature; importing
   *into* it is a mistake waiting to happen, so it has to be switched on
@@ -21,40 +23,15 @@ to decide whether to overwrite a database.
 
 import json
 
-from flask import Blueprint, current_app, g, jsonify, request
-from flask_jwt_extended import get_jwt_identity
+from flask import Blueprint, current_app, jsonify, request
 
-from ..models.user import User
+from ..utils.audit import record
 from .bundle import BundleError, describe_bundle
 from .database import describe_target
 from .exporter import export_bundle, load_snapshot, snapshot_filename
 from .importer import MODES, apply_import, plan_import
 
 transfer_bp = Blueprint('transfer', __name__)
-
-
-def _admin_denial():
-    """A refusal unless the request comes from an administrator's own session."""
-    if getattr(g, 'api_key_auth', False):
-        return jsonify({
-            "message": "Data transfer needs a signed-in administrator, not an API key."
-        }), 403
-
-    username = get_jwt_identity()
-    user = User.query.filter_by(username=username).first() if username else None
-
-    if user is None:
-        # The bootstrap credential of a database that has no users yet: there is
-        # nobody for it to be a non-administrator of, and importing into a fresh
-        # development database is exactly what this feature is for.
-        if User.query.count() == 0:
-            return None
-        return jsonify({"message": "User not found"}), 403
-
-    if not user.is_admin:
-        return jsonify({"message": "Only an administrator can export or import data."}), 403
-
-    return None
 
 
 def _import_denial():
@@ -97,10 +74,6 @@ def _requested_mode():
 @transfer_bp.route('/transfer/summary', methods=['GET'])
 def get_summary():
     """What the Data Transfer screen shows about the database it is attached to."""
-    denial = _admin_denial()
-    if denial:
-        return denial
-
     target = describe_target()
     return jsonify({
         'environment': current_app.config.get('ENV'),
@@ -116,10 +89,6 @@ def get_summary():
 @transfer_bp.route('/transfer/export', methods=['GET'])
 def export_data():
     """Download every application table as a snapshot file."""
-    denial = _admin_denial()
-    if denial:
-        return denial
-
     try:
         bundle = export_bundle(
             exclude=_excluded_tables(), environment=current_app.config.get('ENV')
@@ -141,10 +110,6 @@ def export_data():
 @transfer_bp.route('/transfer/preview', methods=['POST'])
 def preview_import():
     """Report what applying the uploaded snapshot would do, without writing."""
-    denial = _admin_denial()
-    if denial:
-        return denial
-
     try:
         mode = _requested_mode()
         bundle = _uploaded_bundle()
@@ -167,7 +132,7 @@ def preview_import():
 @transfer_bp.route('/transfer/import', methods=['POST'])
 def import_data():
     """Apply the uploaded snapshot to this database."""
-    denial = _admin_denial() or _import_denial()
+    denial = _import_denial()
     if denial:
         return denial
 
@@ -191,5 +156,14 @@ def import_data():
         result = apply_import(bundle, mode=mode)
     except BundleError as exc:
         return jsonify({"message": str(exc)}), 409
+
+    # The import writes through Core statements, so the ORM's audit hook does
+    # not see it. Replacing the books is the single most consequential write in
+    # the application, so it says so in the trail itself (S-17).
+    record('import', 'database', None, {
+        'mode': mode,
+        'total_rows': result.get('total_rows'),
+        'tables': sorted(result.get('counts', {})),
+    }, commit=True)
 
     return jsonify(result), 200

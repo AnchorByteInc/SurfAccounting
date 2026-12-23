@@ -50,6 +50,7 @@
           <tr>
             <th>Name</th>
             <th>Key Prefix</th>
+            <th>Scopes</th>
             <th>Status</th>
             <th>Last Used</th>
             <th>Expires</th>
@@ -64,6 +65,18 @@
             </td>
             <td class="whitespace-nowrap text-muted font-mono">
               {{ key.key_prefix }}...
+            </td>
+            <td class="whitespace-nowrap">
+              <div class="flex flex-wrap gap-1">
+                <span
+                  v-for="scope in scopesOf(key)"
+                  :key="scope"
+                  class="badge"
+                  :class="scopeClass(scope)"
+                >
+                  {{ scope }}
+                </span>
+              </div>
             </td>
             <td class="whitespace-nowrap">
               <span
@@ -96,7 +109,7 @@
             </td>
           </tr>
           <tr v-if="apiKeys.length === 0">
-            <td colspan="7" class="px-6 py-10 text-center text-muted">
+            <td colspan="8" class="px-6 py-10 text-center text-muted">
               No API keys yet. Create one to get started.
             </td>
           </tr>
@@ -108,12 +121,12 @@
 
 <script setup>
 import { ref, onMounted } from "vue";
-import { useRoute } from "vue-router";
 import apiKeyService from "../../services/apiKeyService";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
+import { useNewApiKeyStore } from "../../stores/newApiKey";
 
-const route = useRoute();
+const newApiKeyStore = useNewApiKeyStore();
 
 const navActions = [
   {
@@ -179,14 +192,27 @@ const statusClass = (key) => {
   return "bg-success/20 text-success";
 };
 
+// The API answers with `scopes` as an array; a key minted before scopes existed
+// has none, and reads as a key that can only read.
+const scopesOf = (key) =>
+  Array.isArray(key.scopes) && key.scopes.length ? key.scopes : ["read"];
+
+const scopeClass = (scope) =>
+  scope === "write"
+    ? "bg-secondary/20 text-secondary"
+    : "bg-primary/10 text-primary";
+
 const formatDate = (dateStr) => {
   if (!dateStr) return "";
   return new Date(dateStr).toLocaleDateString();
 };
 
 onMounted(() => {
-  if (route.query.newKey) {
-    newlyCreatedKey.value = route.query.newKey;
+  // The key is handed over in memory, once: reading it clears it, so coming
+  // back to this page cannot show it a second time.
+  const created = newApiKeyStore.takeKey();
+  if (created) {
+    newlyCreatedKey.value = created;
     copied.value = false;
   }
   fetchKeys();

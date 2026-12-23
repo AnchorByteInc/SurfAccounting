@@ -2,6 +2,11 @@
   <div class="max-w-2xl mx-auto">
     <div class="card">
       <h2 class="mb-6">Create API Key</h2>
+
+      <p v-if="errorMessage" class="text-error text-sm mb-4" role="alert">
+        {{ errorMessage }}
+      </p>
+
       <form @submit.prevent="handleSubmit" class="space-y-4">
         <div class="form-group">
           <label for="name">Name</label>
@@ -15,6 +20,8 @@
           />
         </div>
 
+        <ScopeSelector v-model="scopes" />
+
         <div class="form-group">
           <label for="expires_at">Expiration (optional)</label>
           <DateInput
@@ -22,21 +29,17 @@
             v-model="apiKey.expires_at"
             :min="minDate"
           />
+          <p class="text-xs text-muted mt-1">
+            A key that is never used again should still stop working: without a
+            date here it expires one year from today.
+          </p>
         </div>
 
         <div class="flex justify-end gap-3 pt-4">
-          <button
-            type="button"
-            @click="router.back()"
-            class="px-6 py-2 rounded-full border border-divider hover:bg-surface-variant font-medium"
-          >
+          <button type="button" @click="router.back()" class="btn-secondary">
             Cancel
           </button>
-          <button
-            type="submit"
-            class="px-6 py-2 rounded-full bg-primary text-white font-medium hover:opacity-90 disabled:opacity-50"
-            :disabled="submitting"
-          >
+          <button type="submit" class="btn-primary" :disabled="submitting">
             {{ submitting ? "Creating..." : "Create API Key" }}
           </button>
         </div>
@@ -50,14 +53,23 @@ import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
 import apiKeyService from "../../services/apiKeyService";
 import DateInput from "../../components/DateInput.vue";
+import ScopeSelector from "../../components/ScopeSelector.vue";
+import { useNewApiKeyStore } from "../../stores/newApiKey";
+import { apiErrorMessage } from "../../utils/apiErrors";
 
 const router = useRouter();
+const newApiKeyStore = useNewApiKeyStore();
 const submitting = ref(false);
+const errorMessage = ref(null);
 
 const apiKey = ref({
   name: "",
   expires_at: "",
 });
+
+// A key starts read-only: writing has to be asked for, so an assistant wired up
+// to read the ledger cannot pay an invoice by accident.
+const scopes = ref(["read"]);
 
 const minDate = computed(() => {
   const d = new Date();
@@ -67,19 +79,21 @@ const minDate = computed(() => {
 
 const handleSubmit = async () => {
   submitting.value = true;
+  errorMessage.value = null;
   try {
-    const payload = { name: apiKey.value.name };
+    const payload = { name: apiKey.value.name, scopes: [...scopes.value] };
     if (apiKey.value.expires_at) {
       payload.expires_at = new Date(apiKey.value.expires_at).toISOString();
     }
     const response = await apiKeyService.createApiKey(payload);
-    router.push({
-      path: "/settings/api-keys",
-      query: { newKey: response.data.key },
-    });
+
+    // The key is shown once, so it is handed to the list through a one-shot
+    // store rather than a query string: a URL would leave a working credential
+    // in the browser's history and in every log on the way.
+    newApiKeyStore.setKey(response.data?.key);
+    router.push("/settings/api-keys");
   } catch (error) {
-    console.error("Failed to create API key:", error);
-    alert(error.response?.data?.message || "Failed to create API key.");
+    errorMessage.value = apiErrorMessage(error, "Failed to create API key.");
   } finally {
     submitting.value = false;
   }

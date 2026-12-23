@@ -1,9 +1,10 @@
 from ..extensions import db
+from ..utils.audit import AuthoredMixin
 from ..utils.money import to_decimal
 from .base import BaseModel
 
 
-class Payment(db.Model, BaseModel):
+class Payment(AuthoredMixin, db.Model, BaseModel):
     __tablename__ = 'payments'
     __table_args__ = (
         db.CheckConstraint('amount > 0', name='check_payment_amount_positive'),
@@ -43,7 +44,7 @@ class Payment(db.Model, BaseModel):
     def __repr__(self):
         return f'<Payment {self.id} - {self.amount}>'
 
-class VendorPayment(db.Model, BaseModel):
+class VendorPayment(AuthoredMixin, db.Model, BaseModel):
     __tablename__ = 'vendor_payments'
     __table_args__ = (
         db.CheckConstraint('amount > 0', name='check_vendor_payment_amount_positive'),

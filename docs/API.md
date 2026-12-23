@@ -24,11 +24,42 @@ The API tells the two apart by the `sk_` prefix. The legacy `X-API-Key: sk_...`
 header is still accepted for existing integrations; new clients should use the
 `Authorization` header.
 
+A key carries **scopes**: `read` (the default) and `write`. A request that is not
+a `GET`, `HEAD` or `OPTIONS` is refused with `403 scope_required` unless the key
+was created with `write`. A key always has an expiry. Only an administrator
+signed in with their own session can list, create or revoke keys — an API key
+cannot, even an administrator's.
+
+### Roles
+
+Two roles. A **member** does the bookkeeping. An **administrator** additionally
+manages users, API keys, settings, accounting periods and the data snapshot;
+those endpoints answer `403 admin_required` for a member, and `403` for any API
+key. `GET /auth/me` reports the role.
+
+### Sessions
+
+`POST /auth/login` returns an **access token** (short lived) and a **refresh
+token**. Send the access token as the bearer token; when it expires, exchange the
+refresh token for a new pair with `POST /auth/refresh` — the refresh token you
+present is spent, so always store the new one. Signing out revokes the access
+token, and a password change or reset invalidates every token issued before it
+(`401 session_ended`).
+
 ### Auth Endpoints
 
-- `POST /auth/login`: Authenticate a user and receive a JWT token.
-- `POST /auth/forgot-password`: Request a password reset link.
-- `POST /auth/reset-password`: Reset a password using a token.
+- `GET /setup/status`: `{"required": bool}` — whether this installation still has
+  to be claimed. Public.
+- `POST /setup`: Create the first administrator (`username`, `email`, `password`).
+  Public, and only while the database has no users; `409` afterwards.
+- `POST /auth/login`: Authenticate a user and receive an access and a refresh token.
+- `POST /auth/refresh`: Exchange a refresh token for a new pair.
+- `POST /auth/logout`: End the session the request was made with.
+- `POST /auth/change-password`: Change your own password (also ends your other sessions).
+- `GET /auth/me`: The signed-in user, including `is_admin`.
+- `POST /auth/forgot-password`: Request a password reset link. The link carries the
+  token in the URL **fragment** (`/login#token=…`).
+- `POST /auth/reset-password`: Reset a password using a token. Single use.
 
 ## Resources
 

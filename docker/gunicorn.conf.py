@@ -32,7 +32,13 @@ worker_tmp_dir = os.environ.get("GUNICORN_WORKER_TMP_DIR", "/dev/shm")
 accesslog = "-"
 errorlog = "-"
 loglevel = os.environ.get("GUNICORN_LOG_LEVEL", "info")
-access_log_format = '%(h)s %(l)s %(u)s %(t)s "%(r)s" %(s)s %(b)s "%(f)s" "%(a)s"'
+# `%(r)s` is the whole request line, query string included, so a credential that
+# travelled in a URL was written to this log (S-15). `%(m)s` and `%(U)s` give the
+# method and the path without the query string, which is everything the log
+# needs.
+access_log_format = (
+    '%(h)s %(l)s %(u)s %(t)s "%(m)s %(U)s %(H)s" %(s)s %(b)s "%(f)s" "%(a)s"'
+)
 
 # Load the application per worker: the master process stays free of application
 # state (database connections, caches) and picks up config changes on reload.

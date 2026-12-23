@@ -25,8 +25,10 @@ services:
       # Keep the SQLite database inside the mounted volume; the root filesystem
       # is read-only, so the image default (/app/data.sqlite) cannot be used.
       DATABASE_URL: sqlite:////app/data/data.sqlite
-      AUTH_USER: ${AUTH_USER:-}
-      AUTH_PASS: ${AUTH_PASS:-}
+      # There is no seeded account: the first administrator is created through
+      # the setup screen on first visit, with a password they choose. To
+      # provision one without a browser, run scripts/create_admin.py in the
+      # container instead.
       MAILGUN_URL: ${MAILGUN_URL:-}
       MAILGUN_KEY: ${MAILGUN_KEY:-}
       MAILGUN_SEND_FROM_ADDRESS: ${MAILGUN_SEND_FROM_ADDRESS:-}

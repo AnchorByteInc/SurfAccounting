@@ -1,3 +1,13 @@
+"""Bootstrap data for a fresh database.
+
+Deliberately *no user*. The application used to seed `admin` / `admin123` here
+and the container seeded it by default, so every fresh deployment started with a
+published password (S-01). There is nothing to seed instead: the first
+administrator is created by whoever opens the installation, through the setup
+screen (`backend/setup`), with a password they choose. A deployment that has to
+be provisioned without a browser runs `scripts/create_admin.py`.
+"""
+
 import os
 import sys
 
@@ -9,25 +19,13 @@ if root_dir not in sys.path:
 from backend.app import create_app  # noqa: E402
 from backend.extensions import db  # noqa: E402
 from backend.models.account import Account  # noqa: E402
-from backend.models.user import User  # noqa: E402
 
 
 def seed_data(app=None):
     if app is None:
         app = create_app()
-    
-    with app.app_context():
-        # Seed Admin User if not exists
-        if not User.query.filter_by(username='admin').first():
-            print("Seeding default admin user...")
-            admin = User(
-                username='admin',
-                email='admin@example.com',
-                is_admin=True
-            )
-            admin.set_password('admin123')
-            db.session.add(admin)
 
+    with app.app_context():
         # Check if accounts already exist
         if Account.query.first():
             print("Database already seeded.")
@@ -41,16 +39,16 @@ def seed_data(app=None):
             {'name': 'Accounts Receivable', 'code': '1200', 'type': 'Asset', 'subtype': 'Accounts Receivable'},
             {'name': 'Inventory', 'code': '1400', 'type': 'Asset', 'subtype': 'Current Asset'},
             {'name': 'Prepaid Expenses', 'code': '1600', 'type': 'Asset', 'subtype': 'Current Asset'},
-            
+
             # LIABILITIES
             {'name': 'Accounts Payable', 'code': '2000', 'type': 'Liability', 'subtype': 'Accounts Payable'},
             {'name': 'Sales Tax Payable', 'code': '2200', 'type': 'Liability', 'subtype': 'Current Liability'},
             {'name': 'Credit Card', 'code': '2300', 'type': 'Liability', 'subtype': 'Credit Card'},
-            
+
             # EQUITY
             {'name': 'Owner\'s Equity', 'code': '3000', 'type': 'Equity', 'subtype': 'Equity'},
             {'name': 'Retained Earnings', 'code': '3100', 'type': 'Equity', 'subtype': 'Equity'},
-            
+
             # REVENUE
             {'name': 'Sales', 'code': '4000', 'type': 'Revenue', 'subtype': 'Revenue'},
             {'name': 'Service Revenue', 'code': '4100', 'type': 'Revenue', 'subtype': 'Revenue'},
@@ -58,7 +56,7 @@ def seed_data(app=None):
             # Foreign bills settled at a better rate than they were recorded at.
             {'name': 'Foreign Exchange Gain', 'code': '4900', 'type': 'Revenue',
              'subtype': 'Other Income', 'is_system': True},
-            
+
             # EXPENSES
             {'name': 'Cost of Goods Sold', 'code': '5000', 'type': 'Expense', 'subtype': 'Cost of Goods Sold'},
             {'name': 'Advertising', 'code': '5100', 'type': 'Expense', 'subtype': 'Operating Expense'},

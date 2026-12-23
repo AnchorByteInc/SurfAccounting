@@ -12,6 +12,14 @@
       </div>
     </div>
 
+    <RouterLink
+      to="/settings/password"
+      class="mt-2 w-full flex items-center gap-3 px-3 py-2 rounded-[100px] text-sm font-bold text-on-surface hover:bg-primary/8 transition-colors"
+    >
+      <span class="material-icons text-[20px]">lock_reset</span>
+      Change password
+    </RouterLink>
+
     <button
       type="button"
       class="mt-2 w-full flex items-center gap-3 px-3 py-2 rounded-[100px] text-sm font-bold text-error hover:bg-error/5 transition-colors"
@@ -24,8 +32,11 @@
 </template>
 
 <script setup>
-// The signed-in user's identity and the sign-out action, shown at the bottom of
-// the sidenav (and of the mobile drawer) instead of in the top navigation bar.
+// The signed-in user's identity and the actions that belong to the account —
+// change the password, sign out — shown at the bottom of the sidenav (and of the
+// mobile drawer) instead of in the top navigation bar.
+import { RouterLink } from "vue-router";
+
 defineProps({
   username: { type: String, default: "" },
   email: { type: String, default: "" },

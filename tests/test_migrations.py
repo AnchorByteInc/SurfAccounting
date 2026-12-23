@@ -75,6 +75,16 @@ def legacy_sqlite(tmp_path_factory):
             "insert into vendor_payments (date, amount, vendor_id, bill_id)"
             " values ('2026-02-01', 40, 1, 1)"
         )
+        # A key minted before scopes existed: it keeps the reach it had, because
+        # narrowing a released credential would break whatever is using it.
+        connection.execute(
+            "insert into users (username, email, password_hash)"
+            " values ('keyholder', 'keyholder@example.com', 'x')"
+        )
+        connection.execute(
+            "insert into api_keys (name, key_prefix, key_hash, is_active, created_by)"
+            " values ('legacy', 'sk_abcde', 'legacy-hash', 1, 1)"
+        )
 
     _upgrade(env)
     return db_path
@@ -274,3 +284,111 @@ def test_a_foreign_bill_may_be_saved_without_a_rate(migrated_sqlite):
     # `exchange_rate` is column index 1; nullability is what lets the draft exist.
     assert columns["exchange_rate"][3] == 0
     assert stored == ("EUR", None)
+
+
+def test_a_session_and_its_password_have_the_columns_they_need(migrated_sqlite):
+    """Sessions are revocable and throttled, and a reset token is only a hash."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        users = {row[1]: row for row in connection.execute("pragma table_info(users)")}
+        api_keys = _columns(connection, "api_keys")
+
+    assert {'token_version', 'failed_login_attempts', 'locked_until',
+            'last_login_at'} <= set(users)
+    # The plaintext token column is gone: reading the table is not enough to
+    # reset an account any more (S-05).
+    assert 'reset_token' not in users
+    assert 'reset_token_hash' in users
+    # A key without a scope would be a key nobody can use, and one that can do
+    # anything is what the scope is there to prevent (S-07).
+    assert 'scopes' in api_keys
+
+
+def test_a_user_defaults_to_the_first_session_generation(migrated_sqlite):
+    """The column is NOT NULL, so an insert that omits it must still land."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into users (username, email, password_hash)"
+            " values ('legacy', 'legacy@example.com', 'x')"
+        )
+        row = connection.execute(
+            "select token_version, failed_login_attempts from users where username = 'legacy'"
+        ).fetchone()
+
+    assert row == (0, 0)
+
+
+def test_an_existing_api_key_keeps_the_reach_it_had(legacy_sqlite):
+    """Backfilling a released key as read-only would break whatever uses it."""
+    with sqlite3.connect(legacy_sqlite) as connection:
+        scopes = connection.execute(
+            "select scopes from api_keys where name = 'legacy'"
+        ).fetchone()[0]
+
+    assert set(scopes.split(',')) == {'read', 'write'}
+
+
+def test_a_new_api_key_is_read_only_by_default(migrated_sqlite):
+    """The default has to be the least privilege, not the historical behaviour."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into users (username, email, password_hash)"
+            " values ('newholder', 'newholder@example.com', 'x')"
+        )
+        user_id = connection.execute(
+            "select id from users where username = 'newholder'"
+        ).fetchone()[0]
+        connection.execute(
+            "insert into api_keys (name, key_prefix, key_hash, is_active, created_by)"
+            " values ('fresh', 'sk_fresh', 'fresh-hash', 1, ?)",
+            (user_id,),
+        )
+        scopes = connection.execute(
+            "select scopes from api_keys where name = 'fresh'"
+        ).fetchone()[0]
+
+    assert scopes == 'read'
+
+
+def test_the_audit_trail_and_its_authorship_columns_exist(migrated_sqlite):
+    """One row per change, and who made it on the record itself (S-17)."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        audit = _columns(connection, "audit_log")
+        invoices = _columns(connection, "invoices")
+        bills = _columns(connection, "bills")
+        payments = _columns(connection, "payments")
+        vendor_payments = _columns(connection, "vendor_payments")
+        journal_entries = _columns(connection, "journal_entries")
+
+    assert {
+        'actor', 'credential', 'api_key_id', 'action', 'entity', 'entity_id',
+        'changes', 'request_id', 'source', 'method', 'path', 'ip',
+    } <= audit
+    for columns in (invoices, bills, payments, vendor_payments, journal_entries):
+        assert {'created_by', 'updated_by'} <= columns
+
+
+def test_an_audit_entry_can_be_written_without_any_optional_context(migrated_sqlite):
+    """A change made by a script has no request, so every context column is null."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into audit_log (actor, action, entity) values ('system', 'insert', 'accounts')"
+        )
+        row = connection.execute(
+            "select actor, credential, request_id from audit_log"
+        ).fetchone()
+
+    assert row == ('system', 'system', None)
+
+
+def test_a_revoked_token_is_recorded_once(migrated_sqlite):
+    """Signing out twice is a no-op, not a second row (S-06)."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into revoked_tokens (jti, expires_at) values ('abc', '2026-01-01 00:00:00')"
+        )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "insert into revoked_tokens (jti, expires_at)"
+                " values ('abc', '2026-01-02 00:00:00')"
+            )

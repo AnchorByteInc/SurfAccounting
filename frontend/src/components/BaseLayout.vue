@@ -263,8 +263,10 @@ onUnmounted(() => {
   document.body.classList.remove("nav-open");
 });
 
-const handleLogout = () => {
-  authStore.logout();
+const handleLogout = async () => {
+  // Ending the session server-side is part of signing out; the store clears the
+  // local state either way.
+  await authStore.logout();
   router.push("/login");
 };
 

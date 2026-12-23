@@ -17,6 +17,7 @@ from backend.config import Config
 from backend.extensions import db
 from backend.models.account import Account
 from backend.models.journal import JournalEntry, JournalEntryLine
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -55,12 +56,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 
 @pytest.fixture

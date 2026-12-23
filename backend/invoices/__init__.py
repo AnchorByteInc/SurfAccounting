@@ -14,6 +14,7 @@ from ..services.invoice_service import (
     validate_invoice_update,
     void_invoice,
 )
+from ..utils.errors import describe_integrity_error
 from ..utils.query import document_number_order, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import invoice_line_schema, invoice_lines_schema, invoice_schema, invoices_schema
@@ -35,7 +36,7 @@ def create_invoice():
         return jsonify(err.messages), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Invoice number already exists or integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Invoice number already exists or integrity error", "details": describe_integrity_error(e)}), 400
 
 @invoices_bp.route('/invoices', methods=['GET'])
 def get_invoices():
@@ -146,7 +147,7 @@ def void_invoice_endpoint(id):
         return jsonify({"message": str(err)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @invoices_bp.route('/invoices/<int:id>/post', methods=['POST'])
 def post_invoice_endpoint(id):
@@ -160,7 +161,7 @@ def post_invoice_endpoint(id):
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @invoices_bp.route('/invoices/<int:id>/send', methods=['POST'])
 def send_invoice_endpoint(id):
@@ -174,7 +175,7 @@ def send_invoice_endpoint(id):
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @invoices_bp.route('/invoices/<int:id>/mark-paid', methods=['POST'])
 def mark_paid_endpoint(id):
@@ -188,7 +189,7 @@ def mark_paid_endpoint(id):
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @invoices_bp.route('/invoices/status', methods=['GET'])
 def status():
@@ -219,7 +220,7 @@ def create_invoice_line():
         return jsonify({"message": str(err)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 @invoices_bp.route('/invoice_lines', methods=['GET'])
 def get_invoice_lines():

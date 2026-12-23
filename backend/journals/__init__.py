@@ -32,6 +32,7 @@ from ..extensions import db
 from ..models.account import Account
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..services.journal_service import reverse_journal_entry, validate_journal_entry
+from ..utils.errors import describe_integrity_error
 from ..utils.ledger import SOURCE_MODELS
 from ..utils.money import to_decimal
 from ..utils.validation import parse_date
@@ -90,7 +91,7 @@ def create_journal_entry():
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 
 @journals_bp.route('/journal_entries', methods=['GET'])
@@ -199,7 +200,7 @@ def update_journal_entry(id):
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 
 @journals_bp.route('/journal_entries/<int:id>', methods=['DELETE'])
@@ -250,7 +251,7 @@ def reverse_journal_entry_endpoint(id):
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+        return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
 
 
 @journals_bp.route('/journal_entries/status', methods=['GET'])

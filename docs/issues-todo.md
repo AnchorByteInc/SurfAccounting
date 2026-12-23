@@ -11,12 +11,12 @@ first items are the ones that can silently lose or misstate money.
 - **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
   `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
   defects below are covered by it.
-- **Since then:** 408 backend and 257 frontend tests pass, the migration head is
-  `d41c8e7f0a52` (ledger controls, reporting detail and foreign-currency
-  invoices), and [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
+- **Since then:** 566 backend and 313 frontend tests pass, the migration head is
+  `b8e4f1c60d92` (sessions, API-key scopes and the audit trail), and
+  [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
   [A.3](#a3-journal-entries-and-the-general-ledger),
-  [A.4](#a4-posting-rules-taxes-and-currency) and
-  [A.5](#a5-periods-fx-and-controls) are fixed in full — see
+  [A.4](#a4-posting-rules-taxes-and-currency), [A.5](#a5-periods-fx-and-controls)
+  and **all of [Part B](#part-b--security)** are fixed in full — see
   [Done since this review](#suggested-sequencing).
 - **Method:** static reading of every module plus targeted runtime reproduction
   against an in-memory SQLite app. Findings marked **[verified]** were reproduced
@@ -60,13 +60,14 @@ Severity legend:
    draft exists — and the built-in integrity check therefore always fails.
    `[verified]` → [F-07](#f-07) · ✅ **Fixed**
 8. **A default `admin` / `admin123` user is seeded and the container seeds by
-   default.** → [S-01](#s-01)
+   default.** → [S-01](#s-01) · ✅ **Fixed** (there is no seeded account; the first
+   visit creates the administrator with a chosen password)
 9. **There is no authorisation model.** `is_admin` is never checked anywhere: any
    authenticated user (or any API key) can create other users *including admins*,
-   mint and revoke API keys, and rewrite settings. `[verified]` → [S-02](#s-02)
+   mint and revoke API keys, and rewrite settings. `[verified]` → [S-02](#s-02) · ✅ **Fixed**
 10. **API keys are unscoped master keys, and the MCP server exposes write tools.**
     A key minted for read-only AI assistance can approve, void and pay invoices.
-    → [S-07](#s-07), [S-08](#s-08)
+    → [S-07](#s-07), [S-08](#s-08) · ✅ **Fixed**
 
 ---
 
@@ -935,10 +936,20 @@ foreign key the database ignores are all decoration.
 
 ## Part B — Security
 
+**Status:** every finding in this part is fixed — [S-01](#s-01), [S-02](#s-02),
+[S-03](#s-03), [S-04](#s-04), [S-05](#s-05), [S-06](#s-06), [S-07](#s-07),
+[S-08](#s-08), [S-09](#s-09), [S-10](#s-10), [S-10b](#s-10b), [S-12](#s-12),
+[S-13](#s-13), [S-14](#s-14), [S-15](#s-15), [S-17](#s-17), [S-18](#s-18). The
+through-line is that a permission is enforced where the request enters the
+application rather than at the route that happens to remember, a credential says
+what it may do instead of inheriting everything its creator could, and every
+change leaves a record of who made it. Each item's **Fixed** note says what
+changed and which test pins it down.
+
 ### B.1 Authentication and authorisation
 
 <a id="s-01"></a>
-#### S-01 — A default `admin` / `admin123` account is seeded, and the container seeds by default · **P0**
+#### S-01 — A default `admin` / `admin123` account is seeded, and the container seeds by default · **P0** · ✅ **Fixed**
 
 - **Where:** `backend/seed.py:21-29`; `docker/entrypoint.py:84-88`
   (`SEED_DATABASE` defaults on); `compose.yaml` does not disable it.
@@ -948,9 +959,27 @@ foreign key the database ignores are all decoration.
   or require `ADMIN_PASSWORD` and refuse to seed without it; or force a password
   change on first login. Set `SEED_DATABASE=false` in `compose.yaml` once an
   instance is initialised.
+- **Fixed:** nothing is seeded. A password in the log was the other half of the
+  suggestion and it is not much better — a log is a file that ends up in a support
+  ticket — so the installation is claimed instead. `backend/setup/` adds
+  `GET /api/setup/status` (`{"required": true}` while the database has no users)
+  and `POST /api/setup`, which creates the first administrator with a password the
+  person opening the application chooses, validated by the same policy every other
+  password goes through. Once one user exists the endpoint answers `409`, so it is
+  a first-run door and not a second front door; it is also throttled per address,
+  because it is an unauthenticated form. The SPA sends a first visit to a setup
+  screen (`frontend/src/views/SetupView.vue`), and a deployment that has to be
+  provisioned without a browser runs `scripts/create_admin.py` (password on stdin,
+  never in `argv`, so it stays out of `ps` and the shell history).
+  `backend/seed.py` now seeds the chart of accounts and nothing else, and
+  `compose.yaml` no longer passes `AUTH_USER`/`AUTH_PASS`.
+  Covered by `tests/test_auth.py::TestSetup` (the empty database reports itself,
+  the account is created as an administrator, the policy applies, a second attempt
+  is `409`, the address throttle) and
+  `tests/test_authorisation.py::TestNoBootstrapCredential`.
 
 <a id="s-02"></a>
-#### S-02 — There is no authorisation model at all `[verified]` · **P0**
+#### S-02 — There is no authorisation model at all `[verified]` · **P0** · ✅ **Fixed**
 
 - **Where:** `backend/app.py:36-77` (the only gate is "has a valid credential"),
   `backend/models/user.py:15` (`is_admin` exists), and **no** use of `is_admin`
@@ -966,9 +995,30 @@ foreign key the database ignores are all decoration.
   apply it to user management, API keys, settings and period close. The frontend
   must gate the same routes (`frontend/src/router/index.js:228-253` currently
   exposes `/settings/users` and `/settings/api-keys` to everyone).
+- **Fixed:** `utils/authz.py` holds the model as data — two administrator-only
+  blueprints (`api_keys`, `transfer`) and a set of individually gated endpoints
+  (user management, the configuration writes, and the accounting-period lifecycle)
+  — and the request gate in `app.py` applies it to every request, so a route added
+  to one of those blueprints inherits the rule instead of silently escaping it.
+  The model is deliberately two-sided: a **member** does the bookkeeping, an
+  **administrator** decides who else may use the installation and what it is
+  configured as. `GET /api/settings` stays open to members because every page of
+  the SPA needs the branding, which is why the rule is per endpoint rather than
+  per blueprint. On top of the role, an administrator is a *person*: a change to
+  users, keys, settings, periods or the data snapshot is refused for an API key
+  even when an administrator minted it. Two further guards keep the installation
+  administrable: the last administrator cannot be deleted, and neither can the
+  account you are signed in with. The SPA gates the same routes
+  (`meta.requiresAdmin` on `/settings/users`, `/settings/api-keys`,
+  `/settings/data-transfer`, `/settings/branding`, `/settings/accounting-periods`)
+  and hides those tiles for a member — the guard is what makes the UI honest, the
+  API is what makes it true.
+  Covered by `tests/test_authorisation.py` (the reported escalation, user
+  management, settings writes, period close, data transfer, key management) and
+  `frontend/src/router/__tests__/authGuard.test.js`.
 
 <a id="s-04"></a>
-#### S-04 — No brute-force protection `[verified]` · **P1**
+#### S-04 — No brute-force protection `[verified]` · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/auth/__init__.py:13-34`.
 - **Observed:** 20 consecutive bad logins all returned `401`; there is no lockout,
@@ -976,9 +1026,26 @@ foreign key the database ignores are all decoration.
   `docker/nginx.conf.template` for `/api/auth/`.
 - **Fix:** per-IP and per-account throttling (`flask-limiter` or nginx
   `limit_req`), exponential backoff, and an audit record of failed attempts.
+- **Fixed:** two counters, at the two layers that can each be trusted for
+  different reasons. **Per account** lives in the database
+  (`users.failed_login_attempts`, `users.locked_until`), so it is shared by every
+  gunicorn worker and survives a restart, and it escalates — one minute, then two,
+  four, … up to `LOGIN_MAX_LOCKOUT_SECONDS` — so an automated attempt gets
+  steadily slower while a person who mistyped twice is barely delayed. **Per
+  address** is `utils/throttle.py`, a fixed window in process memory, which is
+  coarse on purpose: `docker/nginx.conf.template` adds `limit_req` (10r/m, burst
+  5) in front of `/api/auth/login`, `/api/auth/forgot-password`,
+  `/api/auth/reset-password` and `/api/setup`, and that is the layer that covers
+  the whole deployment. A refused sign-in answers `429` with `Retry-After`. A
+  failed attempt is recorded in the audit trail (S-17) whether or not the username
+  exists, and an unknown username spends the same hash comparison as a known one
+  so the two cannot be told apart by timing.
+  Covered by `tests/test_auth.py::TestLoginThrottling` (the lock, the escalation,
+  the other account that is not locked, the trail entry) and
+  `tests/test_hardening.py::TestAccessLogsDoNotRecordQueryStrings`.
 
 <a id="s-05"></a>
-#### S-05 — Password reset is weak in four ways · **P1**
+#### S-05 — Password reset is weak in four ways · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/auth/__init__.py:36-74`.
 - **Issues:**
@@ -996,9 +1063,26 @@ foreign key the database ignores are all decoration.
   fragment or a POST body rather than the query string, enforce a minimum length
   (and ideally a breached-password check), and add a `token_version` claim to
   JWTs so a reset invalidates every session.
+- **Fixed:** all four. `users.reset_token` is now `users.reset_token_hash` — the
+  plaintext column is dropped, so a copy of the table is no longer a set of
+  working reset links, and the lookup is a hash comparison rather than a
+  string `==`. The token is **single use** (cleared in the same transaction that
+  sets the password) and the link carries it in the **fragment**
+  (`/login#token=…`), which a browser never sends to a server, so it cannot reach
+  an access log or a `Referer`; the SPA reads it and clears it from the address
+  bar with `history.replaceState`. `utils/passwords.py` is the one policy — at
+  least 12 characters, not the username or e-mail address, not a common password,
+  not a single repeated character or a simple sequence, at least five distinct
+  characters — and it is applied by the setup screen, user creation, the reset
+  flow and the change-password screen alike. A reset bumps `token_version`
+  ([S-06](#s-06)), so it ends every session that existed before it. The response
+  to a reset request is identical whether or not the address is registered.
+  Covered by `tests/test_auth.py::TestPasswordReset` (the stored hash, the
+  fragment, the single use, the ended sessions, the empty password, the identical
+  answer) and `TestPasswordPolicy`.
 
 <a id="s-06"></a>
-#### S-06 — JWT lifecycle is minimal · **P1**
+#### S-06 — JWT lifecycle is minimal · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/auth/__init__.py:23`, `backend/config.py:57`,
   `backend/app.py:73-76`, `frontend/src/stores/auth.js:25`,
@@ -1012,9 +1096,36 @@ foreign key the database ignores are all decoration.
 - **Fix:** add `jti` + a short-lived access token with a rotating refresh token,
   re-check `is_active` (and a `token_version`) per request, and consider an
   `HttpOnly` cookie + CSRF token instead of `localStorage`.
+- **Fixed:** the session is now a pair of tokens with three controls behind it.
+  Every token carries a `jti` and the account's `token_version`; the request gate
+  re-reads the user on **every** request and refuses a disabled account, a token
+  from before a password change, and a `jti` on the denylist — so `POST
+  /api/auth/logout` ends one session, and a password change or reset ends all of
+  them at once with no row per token. `POST /api/auth/refresh` exchanges a refresh
+  token for a new pair and spends the one it was given, so a stolen refresh token
+  is worth exactly one exchange and the legitimate client sees the theft on its
+  next refresh; the access token stays short lived
+  (`JWT_ACCESS_TOKEN_EXPIRES`), which is what makes the denylist cheap enough to
+  be the primary control. The SPA stores both tokens, refreshes **once** per
+  burst of requests (`frontend/src/services/api.js`), retries the failed call, and
+  only then ends the session — and it no longer redirects on a `401` from
+  `/auth/login`, which is why a wrong password used to look like nothing had
+  happened.
+  The `HttpOnly` cookie suggestion is deliberately **not** taken: the same
+  credential has to work for an API key in a header and for an MCP client that
+  never sees a browser, and a cookie would introduce a CSRF surface that does not
+  exist today. What the finding is really about — a stolen token being usable
+  until it expires, and a disabled user staying signed in — is what the three
+  controls above fix. The frontend has no `v-html`/`innerHTML`/`eval` anywhere
+  (Appendix B), so the `localStorage` exposure is confined to the upload path
+  fixed in [S-09](#s-09).
+  Covered by `tests/test_auth.py::TestSessions` (jti and generation in the claims,
+  logout, rotation and replay, the refresh-only endpoint, a password change ending
+  every other session, a disabled account refused immediately) and
+  `frontend/src/stores/__tests__/auth.test.js`.
 
 <a id="s-07"></a>
-#### S-07 — API keys are unscoped master credentials · **P1**
+#### S-07 — API keys are unscoped master credentials · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/models/api_key.py`, `backend/app.py:57-71`,
   `backend/api_keys/__init__.py`.
@@ -1031,9 +1142,28 @@ foreign key the database ignores are all decoration.
 - **Fix:** add `scopes` (e.g. `read`, `write:invoices`, `write:payments`) and
   enforce them in the same place as RBAC; restrict key management to admins and
   JWTs; require an expiry; log `key_id` on every write for attribution.
+- **Fixed:** `api_keys.scopes` exists, defaults to `read`, and is enforced by the
+  same request gate as [S-02](#s-02)'s roles: a request that is not a `GET`,
+  `HEAD` or `OPTIONS` is refused with `403 scope_required` unless the key was
+  minted with `write`. Two scopes rather than a per-resource vocabulary, because
+  this application has two kinds of use for a key — an assistant that reads the
+  ledger and an integration that posts to it — and a scope nobody checks is worse
+  than no scope. Key management moved behind [S-02](#s-02)'s rule, so only an
+  administrator signed in with their own session can list, mint or revoke a key;
+  a key can no longer enumerate the others, and the `RuntimeError`/`500` that
+  creating a key with a key used to raise is gone with it (the route reads
+  `g.current_user`, which the gate has already resolved, instead of calling
+  `get_jwt_identity()` outside a verified request). A new key always has an
+  expiry — a year when the caller does not say, and a date in the past is
+  refused — because a credential that never expires outlives the integration that
+  used it. Every write a key makes is attributed to it: `audit_log.api_key_id`
+  plus `credential='api-key'` ([S-17](#s-17)). A key whose owner has been
+  disabled stops working immediately, because the gate re-reads the owner.
+  Covered by `tests/test_authorisation.py::TestApiKeysAreAdministratorOnly` and
+  `::TestApiKeyScopes`.
 
 <a id="s-08"></a>
-#### S-08 — The MCP server is a write API, not a read-only assistant · **P1**
+#### S-08 — The MCP server is a write API, not a read-only assistant · **P1** · ✅ **Fixed**
 
 - **Where:** `mcp_server/tools/invoices.py:68-174`, `:178-247` (create, update,
   delete, approve, send, mark-paid, **void**), plus the bill/payment/customer
@@ -1046,15 +1176,27 @@ foreign key the database ignores are all decoration.
 - **Fix:** split the tool surface into read-only and write tools; require a key
   with a write scope for the latter; forbid status/void operations that bypass the
   service layer; log every write with the key id and tool name.
-- **Partly fixed:** the tools no longer bypass the services — `update_invoice` /
+- **Fixed:** the tools no longer bypass the services — `update_invoice` /
   `update_bill` lost their `status` parameter, and `void_invoice` / `void_bill` /
-  `delete_invoice` / `delete_bill` now call the same lifecycle functions as the
-  REST API, so they refuse exactly what it refuses (a void keeps the entry and
-  reverses it; a delete is drafts-only). The read/write split, the key scopes and
-  the write audit remain open — they are [S-07](#s-07)'s scope model.
+  `delete_invoice` / `delete_bill` call the same lifecycle functions as the REST
+  API, so they refuse exactly what it refuses (a void keeps the entry and reverses
+  it; a delete is drafts-only).
+  The split the finding asks for is `mcp_server/tools/scopes.py`: every tool is
+  named in `READ_TOOLS` or `WRITE_TOOLS`, and `ApiKeyAuthMiddleware` refuses a
+  write tool for a key without the `write` scope
+  ([S-07](#s-07)) with a sentence naming the tool. A tool nobody classified is
+  treated as a **write**, so a tool added later cannot silently default to
+  "allowed", and `mcp_server/tests/test_scopes.py` asserts that every registered
+  tool appears in one of the two sets. Writes are attributed: the middleware
+  registers the key and the tool name with `utils/audit.py`, so every row a call
+  changes carries `api_key_id`, `credential='api-key'`, the actor
+  (`api-key:<user id>`) and `source='mcp:<tool name>'`. `mcp_server/README.md`
+  now describes the two surfaces instead of calling the whole server
+  query-focused.
+  Covered by `mcp_server/tests/test_scopes.py`.
 
 <a id="s-03"></a>
-#### S-03 — CORS is wide open · **P1**
+#### S-03 — CORS is wide open · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/extensions.py:10` (`cors = CORS()`), `backend/app.py:32`
   (`cors.init_app(app)` — no origins configured).
@@ -1066,9 +1208,15 @@ foreign key the database ignores are all decoration.
 - **Fix:** restrict `CORS_ORIGINS` to the deployment's own origin (the Docker
   image serves the SPA same-origin, so production needs no CORS at all), and only
   allow it in development.
+- **Fixed:** CORS is an allow-list with an empty default. `Config.CORS_ORIGINS`
+  reads a comma-separated `CORS_ORIGINS` variable, defaults to the Vite dev server
+  only when `FLASK_ENV=development`, and `create_app` does not install the CORS
+  extension at all when the list is empty — the container serves the SPA and the
+  API from one origin, so production needs no cross-origin access and now grants
+  none. Covered by `tests/test_hardening.py::TestCorsIsAnAllowList`.
 
 <a id="s-13"></a>
-#### S-13 — The bootstrap login path mints tokens for a non-existent identity · **P2**
+#### S-13 — The bootstrap login path mints tokens for a non-existent identity · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/auth/__init__.py:26-32`.
 - **What happens:** when `User.query.count() == 0` and `AUTH_USER`/`AUTH_PASS` are
@@ -1078,9 +1226,18 @@ foreign key the database ignores are all decoration.
   (`backend/api_keys/__init__.py:28-39`).
 - **Fix:** seed the bootstrap user once, properly hashed, and drop the runtime
   fallback; compare with `hmac.compare_digest` if it is kept.
+- **Fixed:** the runtime fallback is gone, along with `AUTH_USER`/`AUTH_PASS` and
+  the `User.query.count() == 0` branch that compared them with `==`. A token is
+  only ever issued for a `User` row that exists, is active, and whose password
+  hash matched — which the setup flow ([S-01](#s-01)) makes possible on an empty
+  database without a second credential path. The placeholder user with an empty
+  password hash went with it: `create_api_key` reads `g.current_user`, which the
+  request gate has already resolved, so there is no "JWT is valid but there is no
+  such user" state left to paper over.
+  Covered by `tests/test_authorisation.py::TestNoBootstrapCredential`.
 
 <a id="s-14"></a>
-#### S-14 — No password policy, and internal errors are returned to clients · **P2**
+#### S-14 — No password policy, and internal errors are returned to clients · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/settings/__init__.py:34-54` (`create_user`, and
   `except Exception as e: return jsonify({"message": str(e)}), 400`),
@@ -1091,9 +1248,22 @@ foreign key the database ignores are all decoration.
 - **Fix:** a shared password validator (length ≥ 12, not the username, not a
   common password) and a generic message for unexpected failures, with the detail
   going to the log only.
+- **Fixed:** `utils/passwords.py::validate_password` is the one policy and every
+  path that sets a password calls it ([S-05](#s-05)), so the API can no longer be
+  given an empty one. Internal errors no longer describe themselves:
+  `utils/errors.py::describe_integrity_error` maps an `IntegrityError` to a
+  sentence a person can act on (duplicate, still referenced, a required field, a
+  refused value) and puts the database's own message in the log, and every route
+  that used to answer `"details": str(e)` now goes through it — sixteen call
+  sites across invoices, bills, payments, journals and bank accounts, not only the
+  four the finding names. `create_user`'s blanket `except Exception` and the
+  customer CSV import's `Error processing CSV: {e}` were replaced the same way.
+  Covered by
+  `tests/test_authorisation.py::TestPasswordPolicyOnUserCreation` (the policy and
+  the non-leaking message) and `tests/test_hardening.py`.
 
 <a id="s-15"></a>
-#### S-15 — Credentials end up in URLs and therefore in logs · **P1**
+#### S-15 — Credentials end up in URLs and therefore in logs · **P1** · ✅ **Fixed**
 
 - **Where:** `frontend/src/views/settings/ApiKeyFormView.vue:76-79` pushes the
   freshly created key as `?newKey=…`; `frontend/src/views/LoginView.vue:21-27`
@@ -1105,9 +1275,22 @@ foreign key the database ignores are all decoration.
 - **Fix:** pass the new key through Pinia/in-memory state (a one-shot store or
   `history.replaceState`), strip the reset token from the URL after use, and
   redact query strings in the access log.
+- **Fixed:** the freshly created key never enters the address bar —
+  `frontend/src/stores/newApiKey.js` is a one-shot store that the create form
+  fills and the list reads (and clears), so returning to the list cannot show it
+  again and neither history nor a bookmark can hold it. The reset token travels in
+  the URL **fragment** (`/login#token=…`), which a browser never sends to a
+  server, and the SPA strips it from the address bar with `history.replaceState`
+  after reading it. Both access logs now record the path without its query string:
+  gunicorn's `access_log_format` uses `%(m)s %(U)s` instead of `%(r)s`, and nginx's
+  `log_format` uses `$request_method $uri` instead of `$request`. The response to
+  key creation is a JSON body, which is where the SPA reads it from.
+  Covered by `frontend/src/stores/__tests__/newApiKey.test.js`,
+  `frontend/src/views/__tests__/LoginView.test.js` (the fragment) and
+  `tests/test_hardening.py::TestAccessLogsDoNotRecordQueryStrings`.
 
 <a id="s-09"></a>
-#### S-09 — SVG logo uploads are served inline from the app origin · **P2**
+#### S-09 — SVG logo uploads are served inline from the app origin · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/settings/__init__.py:18-24` (`svg → image/svg+xml`),
   `:206-226` (public endpoint, `Content-Disposition: inline`),
@@ -1122,11 +1305,22 @@ foreign key the database ignores are all decoration.
 - **Fix:** drop SVG from `ALLOWED_IMAGE_TYPES` (or re-serve it as
   `application/octet-stream` with `Content-Disposition: attachment`), and validate
   the actual file magic bytes rather than trusting the extension.
+- **Fixed:** SVG is gone from `ALLOWED_IMAGE_TYPES` — only PNG, JPEG and GIF are
+  accepted — and the bytes now have to match the format the extension claims
+  (`IMAGE_SIGNATURES`), so a script named `logo.png` is refused instead of being
+  stored and served back under an image content type. The extension was a claim by
+  the client; this is the check that makes it one the application verified. The
+  logo response also carries `Content-Security-Policy: default-src 'none';
+  sandbox` as defence in depth, so a format that turns out to be scriptable after
+  all still cannot load or run anything. The mitigation no longer depends on the
+  container's nginx configuration.
+  Covered by `tests/test_logo_upload.py::TestLogoDelivery` (an SVG is refused, a
+  mislabelled file is refused) and the CSP assertion in the delivery test.
 
 ### B.2 Application-level hardening
 
 <a id="s-10"></a>
-#### S-10 — The global `Exception` handler swallows HTTP errors `[verified]` · **P1**
+#### S-10 — The global `Exception` handler swallows HTTP errors `[verified]` · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/app.py:145-150`.
 - **What happens:** registering a handler for `Exception` catches Werkzeug's
@@ -1137,9 +1331,17 @@ foreign key the database ignores are all decoration.
 - **Fix:** re-raise when `isinstance(e, HTTPException)` (or register
   `HTTPException` explicitly and keep the generic handler for everything else),
   and log with `exc_info=True`.
+- **Fixed:** `app.py` registers an `HTTPException` handler beside the generic
+  one, so Flask's specific-match rule keeps the status Werkzeug chose — a wrong
+  method is `405`, an oversized upload `413`, a missing route `404` — and answers
+  it as JSON for `/api/` paths. The generic handler logs with
+  `logger.exception(...)`, which is `exc_info=True`, so the traceback is in the
+  log; the response carries a `request_id` (also in the `X-Request-Id` header) so
+  a report can be matched to that trace, and says nothing else about the failure.
+  Covered by `tests/test_hardening.py::TestHttpErrorsKeepTheirStatus`.
 
 <a id="s-10b"></a>
-#### S-10b — `main()` runs the dev server with `debug=True` on `0.0.0.0` · **P2**
+#### S-10b — `main()` runs the dev server with `debug=True` on `0.0.0.0` · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/app.py:158-160`.
 - **What happens:** `python3 -m backend.app` — the command the README documents —
@@ -1147,9 +1349,14 @@ foreign key the database ignores are all decoration.
   bound to every interface.
 - **Fix:** bind to `127.0.0.1`, `debug=False` by default, gated behind an explicit
   `FLASK_DEBUG` env var.
+- **Fixed:** `main()` binds to `FLASK_RUN_HOST` (`127.0.0.1` by default) and runs
+  with `debug=False` unless `FLASK_DEBUG` says otherwise, so the interactive
+  traceback console — which executes code — is something you ask for rather than
+  something the documented command turns on for every interface.
+  Covered by `tests/test_hardening.py::TestDevelopmentServerDefaults`.
 
 <a id="s-12"></a>
-#### S-12 — Transport hardening is deployment-dependent · **P3**
+#### S-12 — Transport hardening is deployment-dependent · **P3** · ✅ **Fixed**
 
 - **Where:** `docker/nginx.conf.template:54-60`.
 - **Notes:** the container sets `X-Content-Type-Options`, `X-Frame-Options`,
@@ -1160,9 +1367,18 @@ foreign key the database ignores are all decoration.
   sets no security headers, so any non-nginx deployment has none.
 - **Fix:** `strict-origin-when-cross-origin` (or `no-referrer`), and add the
   headers via `after_request` in Flask as well so they do not depend on the proxy.
+- **Fixed:** `Referrer-Policy` is `strict-origin-when-cross-origin` in nginx, so a
+  same-scheme cross-origin request no longer sends the full URL — the case
+  [S-15](#s-15) was exposed to. The same headers are also set by an
+  `after_request` hook in Flask (`SECURITY_HEADERS` in `app.py`, applied with
+  `setdefault` so a deployment can add to them), so the Vite dev server, a
+  non-Docker install and any future proxy get them too. HSTS is still not set,
+  which is right: TLS terminates in front of the container and a HSTS header from
+  an HTTP origin is meaningless.
+  Covered by `tests/test_hardening.py::TestSecurityHeaders`.
 
 <a id="s-17"></a>
-#### S-17 — No audit trail anywhere · **P1**
+#### S-17 — No audit trail anywhere · **P1** · ✅ **Fixed**
 
 - **Where:** no `created_by`/`updated_by` on any business model
   (`backend/models/`), no activity/audit table, and no logging of write
@@ -1175,9 +1391,29 @@ foreign key the database ignores are all decoration.
 - **Fix:** an append-only `audit_log` (actor, credential type, key id, entity,
   action, before/after diff, request id) written from one choke point, plus
   `created_by`/`updated_by` on documents and journal entries.
+- **Fixed:** `audit_log` records one row per changed record, with the actor
+  (username, `api-key:<id>` or `system`), the credential type, the API key, the
+  action, the entity and its id, the field-level before/after, the request id, the
+  surface (`api`, `mcp:<tool>`, `system`), the method, the path and the address.
+  It is written from **one** choke point — a session `before_flush` hook in
+  `utils/audit.py` — so the REST API, the MCP tools, the services and the seed all
+  produce the same record without any of them remembering to; a delete records the
+  row that was removed, and a secret is written as `[redacted]`. It is
+  **append-only** in the strong sense: a flush that edits or deletes a row is
+  refused, and a data snapshot never carries it
+  (`transfer.bundle.SYSTEM_TABLES`), because a trail a file can replace is not
+  evidence. The one write that bypasses the ORM — the snapshot import, which
+  inserts through Core statements — says what it did itself. `AuthoredMixin` puts
+  `created_by`/`updated_by` on invoices, bills, payments, vendor payments and
+  journal entries, so the answer is on the row itself for the common question and
+  in the trail for everything else.
+  Covered by `tests/test_audit_trail.py` (authorship through the API and through
+  a key, the before/after, a delete, a posted document and its ledger entry, a
+  redacted secret, append-only, the snapshot exclusion, a failed sign-in) and
+  `mcp_server/tests/test_scopes.py::TestWriteAttribution`.
 
 <a id="s-18"></a>
-#### S-18 — A missing `FLASK_ENV=production` silently enables development keys · **P2**
+#### S-18 — A missing `FLASK_ENV=production` silently enables development keys · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/config.py:14-20`, `:50-55`.
 - **What happens:** the "fail fast" behaviour only triggers when
@@ -1187,6 +1423,15 @@ foreign key the database ignores are all decoration.
 - **Fix:** invert the default — require the secrets unless an explicit
   `FLASK_ENV=development` is set — and refuse to start in Docker if they are
   missing.
+- **Fixed:** the default is inverted. `Config.ENV` is `production` unless
+  `FLASK_ENV=development` says otherwise, and outside development a missing (or
+  empty) `SECRET_KEY` or `JWT_SECRET_KEY` raises at import — the application does
+  not start, and there is no published key to fall back to. The development keys
+  still exist, but they now have to be asked for by name. `.env.example` says so,
+  and the test suites set `FLASK_ENV=development` in their `conftest.py` rather
+  than relying on a developer's `.env`.
+  Covered by
+  `tests/test_hardening.py::TestSecretsAreRequiredOutsideDevelopment`.
 
 ---
 
@@ -1213,13 +1458,13 @@ Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
 | # | Missing | Detail |
 | --- | --- | --- |
 | **M-10** | **Multi-tenancy / company separation** | One global ledger: every user sees every customer, invoice and journal entry. There is no `company_id` anywhere. This is the single biggest architectural limitation — it makes the product single-organisation by construction. |
-| **M-11** | **Roles and permissions** | See [S-02](#s-02). `is_admin` is decorative. |
-| **M-12** | **Audit log / change history** | See [S-17](#s-17). |
+| **M-11** | **Roles and permissions** | Two roles (member / administrator) are enforced as of [S-02](#s-02) ✅. Finer-grained permissions — per-module write rights, approval limits — are still absent. |
+| **M-12** | **Audit log / change history** | Written and append-only as of [S-17](#s-17) ✅. There is no screen that reads it yet: it is a table an operator queries. |
 | **M-13** | **Year-end close & opening balances** | No retained-earnings rollover, no period reopen, no guided opening-balance entry (only raw CSV imports). |
 | **M-14** | **Estimates/quotes, purchase orders, recurring documents, dunning** | None of these exist, so the app covers invoicing only, not the sales or purchasing cycle around it. |
 | **M-15** | **Document metadata for compliance** | `Settings` has no tax registration number, no payment terms, no invoice footer/terms, no fiscal-year start, no numbering scheme. `Customer`/`Vendor` have no tax ID. Invoices produced by this app would not satisfy VAT-invoice requirements in the EU/UK. |
 | **M-16** | **Payment terms & credit limits** | No `payment_terms` on customer/vendor, no due-date defaulting, no credit-limit warning. |
-| **M-17** | **Password change, MFA, session management** | There is no way for a logged-in user to change their own password (only the e-mail reset flow), and no second factor. |
+| **M-17** | **Password change, MFA, session management** | A signed-in person can change their own password as of [S-06](#s-06) ✅ (`POST /api/auth/change-password`, and Settings → Change password), which also ends their other sessions. There is still no second factor. |
 | **M-18** | **Inventory, payroll, fixed assets** | Out of scope so far; worth stating explicitly in the README so expectations are set. |
 
 ### C.3 Operability and developer experience
@@ -1254,8 +1499,9 @@ Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
 ## Suggested sequencing
 
 **Phase 1 — stop the bleeding (P0, small diffs, big effect).**
-[S-01](#s-01) default admin · [S-02](#s-02) admin enforcement on
-`/api/users`, `/api/api-keys`, `/api/settings` · [F-01](#f-01) remove the payment
+[S-01](#s-01) default admin ✅ (no seeded account; the first visit claims the
+installation) · [S-02](#s-02) admin enforcement on `/api/users`,
+`/api/api-keys`, `/api/settings` ✅ · [F-01](#f-01) remove the payment
 fallback ✅ · [F-02](#f-02) `status`/number fields `dump_only` ✅ ·
 [F-03](#f-03) line-level balance listeners ✅ · [F-04](#f-04) delete drafts only ✅ ·
 [F-05](#f-05)/[F-06](#f-06) reverse instead of delete; clean up `PAY`/`VPAY` ✅.
@@ -1267,9 +1513,9 @@ dashboard on the report functions ✅ · [F-16](#f-16) snapshot tax rates ✅ ·
 [F-17](#f-17) guard account type changes ✅.
 
 **Phase 3 — controls and evidence.**
-[S-17](#s-17) audit log · [F-24](#f-24) periods (validate, reopen, enforce in
-every path) ✅ · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ·
-[S-07](#s-07)/[S-08](#s-08) API-key scopes · [S-03](#s-03) CORS allow-list ·
+[S-17](#s-17) audit log ✅ · [F-24](#f-24) periods (validate, reopen, enforce in
+every path) ✅ · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ✅ ·
+[S-07](#s-07)/[S-08](#s-08) API-key scopes ✅ · [S-03](#s-03) CORS allow-list ✅ ·
 **Q-07** tests for each invariant fixed above ✅ (for every item fixed so far).
 
 **Phase 4 — close the product gaps.**
@@ -1291,12 +1537,19 @@ remain) · **M-10** multi-tenancy (architectural; decide deliberately).
 [A.5](#a5-periods-fx-and-controls) ([F-24](#f-24), [F-25](#f-25),
 [F-09](#f-09)) — with the regression tests in `tests/test_ledger_controls.py`,
 `tests/test_period_controls.py`, `tests/test_report_detail.py` and
-`tests/test_currency_rounding.py`. The suite is now 408 backend tests and 257
-frontend tests, all green, `flask db heads` == `flask db current` ==
-`d41c8e7f0a52`, and `tests/test_migrations.py` covers the schema every fix added —
-the void dates and the number counter, and now the cash-flow category, the exact
-tax rate, the audited period close, the foreign-currency invoice columns and the
-widened monetary precision.
+`tests/test_currency_rounding.py`; and **[Part B](#part-b--security) in full** —
+[S-01](#s-01), [S-02](#s-02), [S-03](#s-03), [S-04](#s-04), [S-05](#s-05),
+[S-06](#s-06), [S-07](#s-07), [S-08](#s-08), [S-09](#s-09), [S-10](#s-10),
+[S-10b](#s-10b), [S-12](#s-12), [S-13](#s-13), [S-14](#s-14), [S-15](#s-15),
+[S-17](#s-17) and [S-18](#s-18) — with the regression tests in
+`tests/test_authorisation.py`, `tests/test_auth.py`, `tests/test_audit_trail.py`,
+`tests/test_hardening.py` and `mcp_server/tests/test_scopes.py`. The suite is now
+566 backend and 313 frontend tests, all green, `flask db heads` == `flask db
+current` == `b8e4f1c60d92`, and `tests/test_migrations.py` covers the schema every
+fix added — the void dates and the number counter, the cash-flow category, the
+exact tax rate, the audited period close, the foreign-currency invoice columns,
+the widened monetary precision, and now the session generation, the hashed reset
+token, the API-key scopes, the token denylist and the audit trail.
 
 The shape of the A.2 fix, in one paragraph: a document's `status` is now the
 ledger's view of it rather than a field a client may write, so only a `draft` can
@@ -1325,6 +1578,30 @@ invoice, like a foreign bill, is posted at a recorded rate, realised on payment
 and revalued at a period end. The Appendix A recipes for F-03, F-14, F-24 and
 F-25 have been added, and F-03's has been rewritten to the behaviour it now
 produces.
+
+The shape of the Part B fix, in one paragraph: authentication and authorisation
+happen once, in the request gate in `app.py`, which resolves the credential (a
+JWT, a refresh token or an API key), re-reads the account behind it, refuses a
+disabled user, a token issued before a password change and a revoked session, and
+then applies the role and scope rules from `utils/authz.py` and
+`models/api_key.py` — so a new route inherits the rule instead of escaping it.
+There is no seeded account any more: an empty installation is claimed through
+`POST /api/setup` with a password the person choosing it has to meet, and a
+password is set nowhere without `utils/passwords.py`. A session is two tokens —
+a short-lived access token carrying a `jti` and the account's `token_version`, and
+a refresh token that is spent when it is exchanged — so signing out ends one
+session and a password change ends all of them. An API key is `read` unless
+`write` was asked for, always expires, and is managed only by an administrator
+signed in with their own session; the MCP server classifies every tool as read or
+write for the same reason. Credentials stay out of URLs (the reset token is in the
+fragment, the new key is in a one-shot store, both access logs record the path
+without its query string), and everything else that used to leak — an SVG that
+could run script, a debugger on `0.0.0.0`, a missing `FLASK_ENV` enabling the
+published signing keys, a database message returned to a caller — is closed.
+Every change is recorded in `audit_log` from a single session hook, with the
+actor, the credential, the API key and the field-level before/after, and the
+records a person edits carry `created_by`/`updated_by`; the trail is append-only
+and a data snapshot never replaces it.
 
 ---
 
@@ -1512,18 +1789,58 @@ client.post('/api/fx/revaluation', json={"as_of_date": d.isoformat(),
 # -> 400 on a second run for a date in a closed period, or for a base currency
 ```
 
-**S-02 — privilege escalation**
+**S-01 — the first-run door** *(fixed: the installation is claimed, not shipped)*
+
+```python
+client.get('/api/setup/status')            # -> {"required": true, "default_username": "admin"}
+client.post('/api/setup', json={"username": "admin", "email": "you@example.com",
+                                "password": "short"})
+# -> 400 {"message": "The password must be at least 12 characters long."}
+client.post('/api/setup', json={"username": "admin", "email": "you@example.com",
+                                "password": "A-Chosen-Passphrase!"})
+# -> 201 {"user": {...}, "message": "Setup complete. Sign in with the password you chose."}
+client.post('/api/setup', json={...})      # -> 409 {"error": "already_set_up"}
+```
+
+**S-02 — privilege escalation** *(fixed: 403, and the role is unchanged)*
 
 ```python
 # logged in as a non-admin user
 client.post('/api/users', json={"username": "eve", "email": "e@e.c",
-                                "password": "x", "is_admin": True})   # -> 201
+                                "password": "An-Ordinary-Passphrase!",
+                                "is_admin": True}, headers=MEMBER)
+# -> 403 {"message": "Only an administrator can do this.", "error": "admin_required"}
+# User(username='member').is_admin is still False
 ```
 
-**S-10 — HTTP errors become 500**
+**S-06 — a session that ends when it should**
 
 ```python
-client.delete('/api/invoices', headers=H)   # -> 500 (expected 405)
+headers = login_as('admin')                # access + refresh token
+client.post('/api/auth/logout', headers=headers)          # -> 200
+client.get('/api/customers', headers=headers)             # -> 401 (the jti is on the denylist)
+
+other = login_as('admin')
+client.post('/api/auth/change-password', headers=other,
+            json={"current_password": "...", "new_password": "Another-Passphrase!"})
+client.get('/api/customers', headers=other)               # -> 401 {"error": "session_ended"}
+```
+
+**S-07 — a read-only key cannot write**
+
+```python
+key = client.post('/api/api-keys', json={"name": "reader"}, headers=H).get_json()['key']
+client.get('/api/customers', headers={'Authorization': f'Bearer {key}'})   # -> 200
+client.post('/api/customers', json={"name": "nope"},
+            headers={'Authorization': f'Bearer {key}'})
+# -> 403 {"message": "... read-only ...", "error": "scope_required"}
+```
+
+**S-10 — HTTP errors become 500** *(fixed: the status is preserved)*
+
+```python
+client.delete('/api/invoices', headers=H)   # -> 405, not 500
+client.get('/api/nothing-here', headers=H)  # -> 404 {"error": "not_found"}
 ```
 
 **Q-01 — unbounded listing**

@@ -26,10 +26,21 @@ http {
     include /etc/nginx/mime.types;
     default_type application/octet-stream;
 
-    log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+    # `$request` is the whole request line, query string included, so a
+    # credential that ever travelled in a URL ended up in this log (S-15). The
+    # method and the path are all the access log needs, and `$uri` is the path
+    # without its query string.
+    log_format main '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
                     '$status $body_bytes_sent "$http_referer" '
                     '"$http_user_agent" "$http_x_forwarded_for"';
     access_log /dev/stdout main;
+
+    # The sign-in endpoints are the ones a password is guessed against (S-04).
+    # The API throttles per account and per address itself; this is the layer
+    # that covers the whole deployment, so the two together cannot be walked
+    # around by opening a second connection.
+    limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/m;
+    limit_req_status 429;
 
     # Request bodies and proxied responses are buffered on disk; keep those
     # temporary files on the writable tmpfs.
@@ -53,7 +64,10 @@ http {
     # `expires` for caching.
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header Referrer-Policy "no-referrer-when-downgrade" always;
+    # `no-referrer-when-downgrade` still sent the full URL on a same-scheme
+    # cross-origin request, which is exactly the case a token in a query string
+    # was exposed to (S-12, S-15).
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), geolocation=(), microphone=()" always;
     # The SPA bundles all of its own script/style assets; the only external
     # origin it needs is Google Fonts (Material Icons, see frontend/index.html).
@@ -88,6 +102,23 @@ http {
         # asset URLs from a release that no longer exists.
         location = /index.html {
             expires -1;
+        }
+
+        # Guessing a password is a request per guess; ten a minute is generous
+        # for a person and useless for a script. `burst` absorbs a page's worth
+        # of legitimate retries without opening the door.
+        location ~ ^/api/(auth/login|auth/forgot-password|auth/reset-password|setup)$ {
+            limit_req zone=auth burst=5 nodelay;
+            proxy_pass http://surf_api;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 5s;
+            proxy_read_timeout 60s;
+            proxy_send_timeout 60s;
         }
 
         location /api/ {

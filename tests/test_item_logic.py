@@ -1,7 +1,6 @@
 from decimal import Decimal
 
 import pytest
-from flask_jwt_extended import create_access_token
 
 from backend.app import create_app
 from backend.config import Config
@@ -9,6 +8,7 @@ from backend.extensions import db
 from backend.models.account import Account
 from backend.models.item import Item
 from backend.models.tax import Tax
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -27,9 +27,7 @@ def client():
 
 @pytest.fixture
 def auth_headers(client):
-    with client.application.app_context():
-        token = create_access_token(identity='test-user')
-        return {'Authorization': f'Bearer {token}'}
+    return admin_headers(client)
 
 def test_item_api(client, auth_headers):
     with client.application.app_context():

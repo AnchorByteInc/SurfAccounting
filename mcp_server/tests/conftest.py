@@ -1,6 +1,12 @@
 import os
 import sys
 
+# The application refuses to start without real signing keys outside development
+# (S-18), and a test run has neither.
+os.environ.setdefault('FLASK_ENV', 'development')
+os.environ.setdefault('SECRET_KEY', 'test-secret-key-that-is-long-enough-for-tests')
+os.environ.setdefault('JWT_SECRET_KEY', 'test-jwt-secret-key-that-is-long-enough')
+
 import pytest
 
 # Add the project root to sys.path

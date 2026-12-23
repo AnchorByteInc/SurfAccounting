@@ -35,6 +35,7 @@ from backend.services.invoice_service import post_invoice
 from backend.services.payment_service import apply_payment, apply_vendor_payment, delete_payment
 from backend.services.report_service import get_ar_aging, get_integrity_check
 from backend.utils.ledger import get_account_balance
+from tests.auth_helpers import admin_headers
 
 
 class TestConfig(Config):
@@ -75,12 +76,7 @@ def client(app):
 
 @pytest.fixture
 def auth_headers(client):
-    response = client.post('/api/auth/login', json={
-        "username": "admin",
-        "password": "admin123"
-    })
-    token = response.get_json()['access_token']
-    return {"Authorization": f"Bearer {token}"}
+    return admin_headers(client)
 
 
 # --- Fixtures for the documents under test -----------------------------------

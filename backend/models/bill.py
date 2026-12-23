@@ -1,12 +1,13 @@
 from sqlalchemy import event
 
 from ..extensions import db
+from ..utils.audit import AuthoredMixin
 from .base import BaseModel
 from .document import DocumentLineMixin, DocumentMixin, prepare_documents
 from .payment import VendorPayment
 
 
-class Bill(DocumentMixin, db.Model, BaseModel):
+class Bill(AuthoredMixin, DocumentMixin, db.Model, BaseModel):
     """A bill received from a vendor.
 
     The totals (3.4.1), the balance rules and the currency conversion are shared

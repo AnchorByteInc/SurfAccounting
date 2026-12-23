@@ -12,7 +12,7 @@ class UserSchema(ma.SQLAlchemyAutoSchema):
         load_instance = True
         sqla_session = db.session
         unknown = EXCLUDE
-        exclude = ('password_hash', 'reset_token', 'reset_token_expiry')
+        exclude = ('password_hash', 'reset_token_hash', 'reset_token_expiry')
 
 user_schema = UserSchema()
 user_list_schema = UserSchema(many=True)
