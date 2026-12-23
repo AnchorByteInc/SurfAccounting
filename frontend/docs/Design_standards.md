@@ -76,11 +76,13 @@ The colors are derived from a custom implementation of Material Design 3 palette
 ### 3.3 Navigation Patterns
 
 - **Sidenav**: Sidebar navigation with `100px` radius on the active state (flush to the left).
-- **Sidenav Profile**: The signed-in user and the actions that belong to the account — change password, sign out — live at the bottom of the sidenav (`SidenavProfile.vue`), never in the topnav. The sidenav is a full-height column: the links scroll, the profile block stays against the bottom of the browser window whether or not the links overflow.
+- **Sidenav Profile**: The signed-in user lives at the bottom of the sidenav (`SidenavProfile.vue`), never in the topnav, and the row is a **button**: clicking the profile opens a menu with **Account settings** and **Sign out**. Everything that acts on the person rather than on the books is behind it, so the sidenav stays a column of destinations. The menu closes on Escape (returning the focus to the profile), on a click outside it, and after an item is chosen. The sidenav is a full-height column: the links scroll, the profile block stays against the bottom of the browser window whether or not the links overflow.
 - **Topnav**: Floating "Pill-nav" elements for view-specific actions.
 - **Navbar Actions**: Views declare their actions as data and render `NavbarActions.vue` into the topnav. On desktop every action is shown inline with its label; below the sidenav breakpoint only the primary action stays inline (as an icon) and the rest collapse into a triple-dot menu, so the bar never runs off the side of a phone. The `#leading` slot carries custom inline content (e.g. the invoice lifecycle button).
 - **Back Button**: A circular arrow button located in the top left, often within a "Pill-nav" container.
 - **Offcanvas Drawer**: On mobile, navigation and categories move to a slide-out drawer triggered by a "menu" icon. The drawer mirrors the sidenav: scrolling links, profile pinned to the bottom, page scroll locked while it is open.
+
+- **Account Settings**: One page at `/settings/account` (`AccountSettingsView.vue`) holds everything about the signed-in person — the identity card (username, e-mail, role, status, member since, last sign-in), the password form (`ChangePasswordCard.vue`) and signing out. It is reached from the profile menu, and it is the only place a password is changed from a signed-in session. It is **not** administrator-only: every signed-in person manages their own account. `/settings/password` redirects here, so an old link still works.
 
 ### 3.4 Unauthenticated Screens
 

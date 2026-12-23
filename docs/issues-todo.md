@@ -1464,7 +1464,7 @@ Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
 | **M-14** | **Estimates/quotes, purchase orders, recurring documents, dunning** | None of these exist, so the app covers invoicing only, not the sales or purchasing cycle around it. |
 | **M-15** | **Document metadata for compliance** | `Settings` has no tax registration number, no payment terms, no invoice footer/terms, no fiscal-year start, no numbering scheme. `Customer`/`Vendor` have no tax ID. Invoices produced by this app would not satisfy VAT-invoice requirements in the EU/UK. |
 | **M-16** | **Payment terms & credit limits** | No `payment_terms` on customer/vendor, no due-date defaulting, no credit-limit warning. |
-| **M-17** | **Password change, MFA, session management** | A signed-in person can change their own password as of [S-06](#s-06) ✅ (`POST /api/auth/change-password`, and Settings → Change password), which also ends their other sessions. There is still no second factor. |
+| **M-17** | **Password change, MFA, session management** | A signed-in person can change their own password as of [S-06](#s-06) ✅ (`POST /api/auth/change-password`, and Settings → Your Account), which also ends their other sessions. There is still no second factor. |
 | **M-18** | **Inventory, payroll, fixed assets** | Out of scope so far; worth stating explicitly in the README so expectations are set. |
 
 ### C.3 Operability and developer experience

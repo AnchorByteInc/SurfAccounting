@@ -40,11 +40,11 @@ describe("SettingsView.vue", () => {
     expect(destinations(wrapper)).toEqual([
       "/settings/accounts",
       "/settings/taxes",
-      "/settings/password",
+      "/settings/account",
     ]);
   });
 
-  it("offers an administrator everything, including the password screen", () => {
+  it("offers an administrator everything, including their own account", () => {
     const wrapper = mountAs({ username: "root", is_admin: true });
 
     expect(destinations(wrapper)).toEqual([
@@ -55,7 +55,17 @@ describe("SettingsView.vue", () => {
       "/settings/users",
       "/settings/api-keys",
       "/settings/data-transfer",
-      "/settings/password",
+      "/settings/account",
     ]);
+  });
+
+  it("sends everyone to the account page that holds their password", () => {
+    const wrapper = mountAs({ username: "ada", is_admin: false });
+
+    const account = wrapper
+      .findAll(".card")
+      .find((card) => card.text().includes("Your Account"));
+
+    expect(account.text()).toContain("Open Account Settings");
   });
 });

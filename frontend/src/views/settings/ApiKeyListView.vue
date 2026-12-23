@@ -124,6 +124,7 @@ import { ref, onMounted } from "vue";
 import apiKeyService from "../../services/apiKeyService";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
+import { formatDate } from "../../utils/dates";
 import { useNewApiKeyStore } from "../../stores/newApiKey";
 
 const newApiKeyStore = useNewApiKeyStore();
@@ -201,11 +202,6 @@ const scopeClass = (scope) =>
   scope === "write"
     ? "bg-secondary/20 text-secondary"
     : "bg-primary/10 text-primary";
-
-const formatDate = (dateStr) => {
-  if (!dateStr) return "";
-  return new Date(dateStr).toLocaleDateString();
-};
 
 onMounted(() => {
   // The key is handed over in memory, once: reading it clears it, so coming

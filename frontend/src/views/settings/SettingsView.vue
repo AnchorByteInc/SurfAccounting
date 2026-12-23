@@ -98,12 +98,13 @@ const sections = [
     adminOnly: true,
   },
   {
-    key: "password",
-    icon: "lock_reset",
-    title: "Your Password",
-    description: "Change the password you sign in with.",
-    to: "/settings/password",
-    action: "Change Password",
+    key: "account",
+    icon: "account_circle",
+    title: "Your Account",
+    description:
+      "Your profile, your password, and signing out of this browser.",
+    to: "/settings/account",
+    action: "Open Account Settings",
   },
 ];
 

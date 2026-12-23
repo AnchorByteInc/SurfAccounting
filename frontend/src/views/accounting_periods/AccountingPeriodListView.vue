@@ -212,6 +212,7 @@ import { ref, onMounted } from "vue";
 import { accountingPeriodService } from "../../services/accountingPeriodService";
 import { reportService } from "../../services/reportService";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatDate, formatDateTime } from "../../utils/dates";
 import DateInput from "../../components/DateInput.vue";
 import TableCard from "../../components/TableCard.vue";
 
@@ -337,17 +338,6 @@ const handleYearEndClose = async () => {
   } finally {
     closingYear.value = false;
   }
-};
-
-const formatDate = (dateString) => {
-  if (!dateString) return "";
-  return new Date(dateString).toLocaleDateString();
-};
-
-// `closed_at` / `reopened_at` are timestamps, so they keep the time of day.
-const formatDateTime = (dateString) => {
-  if (!dateString) return "";
-  return new Date(dateString).toLocaleString();
 };
 
 onMounted(() => {

@@ -218,10 +218,17 @@ const routes = [
             },
           },
           {
+            path: "account",
+            name: "AccountSettings",
+            component: () =>
+              import("../views/settings/AccountSettingsView.vue"),
+            meta: { pageTitle: "Account settings", backPath: "/settings" },
+          },
+          {
+            // The password form lives on the account page now; this keeps an old
+            // link or a bookmark working instead of landing on a blank route.
             path: "password",
-            name: "ChangePassword",
-            component: () => import("../views/settings/ChangePasswordView.vue"),
-            meta: { pageTitle: "Change Password", backPath: "/settings" },
+            redirect: { name: "AccountSettings" },
           },
           {
             path: "accounts",

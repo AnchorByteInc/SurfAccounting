@@ -151,6 +151,7 @@
           :username="profile.username"
           :email="profile.email"
           @logout="handleLogout"
+          @navigate="closeMobileNav"
         />
       </div>
     </div>
@@ -180,6 +181,7 @@
             :username="profile.username"
             :email="profile.email"
             @logout="handleLogout"
+            @navigate="closeMobileNav"
           />
         </div>
       </div>
