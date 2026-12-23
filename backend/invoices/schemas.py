@@ -3,6 +3,7 @@ from marshmallow import EXCLUDE, ValidationError, fields, post_load, validate, v
 from ..customers.schemas import CustomerSchema
 from ..extensions import db, ma
 from ..models.account import Account
+from ..models.document import RATE_SOURCES
 from ..models.invoice import Invoice, InvoiceLine
 from ..models.tax import Tax
 from ..taxes.schemas import TaxSchema
@@ -59,11 +60,26 @@ class InvoiceSchema(ma.SQLAlchemyAutoSchema):
     notes = fields.String(required=False, allow_none=True)
     #: Set by the void endpoint, which is what dates the reversing entry.
     cancelled_date = fields.Date(dump_only=True)
+    # The currency the customer was billed in, and the rate it is converted at.
+    # An invoice is entered in the currency its customer is billed in; the totals
+    # above are the same amounts converted to the ledger's currency.
+    currency = fields.String(validate=validate.Regexp(r'^[A-Za-z]{3}$'))
+    exchange_rate = fields.Decimal(as_string=True, allow_none=True)
+    rate_source = fields.String(validate=validate.OneOf(RATE_SOURCES))
+    rate_date = fields.Date(allow_none=True)
+    currency_subtotal = fields.Decimal(dump_only=True)
+    currency_tax = fields.Decimal(dump_only=True)
+    currency_total = fields.Decimal(dump_only=True)
     subtotal = fields.Decimal(dump_only=True)
     tax = fields.Decimal(dump_only=True)
     tax_breakdown = fields.List(fields.Dict(), dump_only=True)
+    # The same breakdown in the document's own currency, for the printed
+    # document: a customer's invoice has to add up in the customer's unit.
+    currency_tax_breakdown = fields.List(fields.Dict(), dump_only=True)
     total = fields.Decimal(dump_only=True)
     balance = fields.Decimal(dump_only=True)
+    #: The currency the converted totals above are kept in, for display.
+    base_currency = fields.String(dump_only=True)
     
     lines = fields.Nested(InvoiceLineSchema, many=True)
     customer = fields.Nested(CustomerSchema, dump_only=True)

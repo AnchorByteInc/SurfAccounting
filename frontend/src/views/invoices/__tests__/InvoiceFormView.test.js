@@ -6,6 +6,7 @@ import customerService from "../../../services/customerService";
 import accountService from "../../../services/accountService";
 import taxService from "../../../services/taxService";
 import itemService from "../../../services/itemService";
+import settingsService from "../../../services/settingsService";
 import { useRouter, useRoute } from "vue-router";
 
 vi.mock("vue-router", () => ({
@@ -25,6 +26,7 @@ vi.mock("../../../services/customerService");
 vi.mock("../../../services/accountService");
 vi.mock("../../../services/taxService");
 vi.mock("../../../services/itemService");
+vi.mock("../../../services/settingsService");
 
 // `NavbarActions` collapses every action but the primary one into the overflow
 // menu on phones, so the tests below pin the viewport to a desktop width and
@@ -102,6 +104,9 @@ describe("InvoiceFormView.vue", () => {
     });
     itemService.getItems.mockResolvedValue({
       data: { items: mockItems },
+    });
+    settingsService.getSettingsList.mockResolvedValue({
+      data: { settings: [{ default_currency: "USD" }] },
     });
   });
 
@@ -609,5 +614,127 @@ describe("InvoiceFormView.vue", () => {
     expect(alertSpy).toHaveBeenCalledWith(message);
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
+  });
+
+  // Currency support, and the per-line rounding that keeps the preview equal to
+  // what the API posts.
+
+  const rateInput = (wrapper) =>
+    wrapper.find('input[placeholder="e.g. 1.0700"]');
+
+  it("takes its currency from the customer and asks for a rate when it is foreign", async () => {
+    customerService.getCustomers.mockResolvedValue({
+      data: {
+        customers: [
+          { id: 1, name: "Euro Co", currency: "EUR" },
+          { id: 2, name: "Local Co", currency: null },
+        ],
+      },
+    });
+    invoiceService.createInvoice.mockResolvedValue({ data: { id: 1 } });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: { stubs: ["RouterLink", "PaymentModal"] },
+    });
+    await flushPromises();
+
+    // A customer in the ledger's own currency keeps the invoice there, with no
+    // rate to enter.
+    await wrapper.find("select").setValue(2);
+    await flushPromises();
+    expect(wrapper.findAll("select")[1].element.value).toBe("USD");
+    expect(rateInput(wrapper).exists()).toBe(false);
+
+    // A customer billed in euros makes the invoice a foreign one.
+    await wrapper.find("select").setValue(1);
+    await flushPromises();
+    expect(wrapper.findAll("select")[1].element.value).toBe("EUR");
+    expect(wrapper.text()).toContain("Exchange Rate (EUR → USD)");
+    expect(wrapper.text()).toContain("In USD");
+
+    await rateInput(wrapper).setValue(1.085);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = invoiceService.createInvoice.mock.calls[0][0];
+    expect(payload.currency).toBe("EUR");
+    expect(payload.exchange_rate).toBe(1.085);
+    // Blank means "the API dates the rate on the issue date".
+    expect(payload.rate_date).toBeNull();
+  });
+
+  it("sends no rate on an invoice in the ledger's own currency", async () => {
+    invoiceService.createInvoice.mockResolvedValue({ data: { id: 1 } });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: { stubs: ["RouterLink", "PaymentModal"] },
+    });
+    await flushPromises();
+
+    await wrapper.find("select").setValue(1);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = invoiceService.createInvoice.mock.calls[0][0];
+    expect(payload.currency).toBe("USD");
+    expect(payload.exchange_rate).toBeNull();
+  });
+
+  it("rounds each line to the invoice currency before taxing and summing it", async () => {
+    const wrapper = mount(InvoiceFormView, {
+      global: { stubs: ["RouterLink", "PaymentModal"] },
+    });
+    await flushPromises();
+
+    // Yen has no minor unit: the cents of a line have to go before the tax is
+    // computed, which is what the API posts.
+    await wrapper.findAll("select")[1].setValue("JPY");
+    await flushPromises();
+
+    const row = () => wrapper.findAll("tbody tr")[0];
+    const numbers = row().findAll('input[type="number"]');
+    await numbers[0].setValue(1); // Quantity
+    await numbers[1].setValue(100.6); // Unit price
+    await row().find('input[type="checkbox"]').setValue(true); // VAT at 10 %
+    await flushPromises();
+
+    const text = wrapper.text();
+    expect(text).toContain("¥101"); // the line total, rounded to whole yen
+    expect(text).toContain("¥10"); // 10 % of the rounded line, not of 100.6
+    expect(text).toContain("¥111");
+  });
+
+  it("shows the posted total in the ledger's currency once a rate is known", async () => {
+    customerService.getCustomers.mockResolvedValue({
+      data: { customers: [{ id: 1, name: "Euro Co", currency: "EUR" }] },
+    });
+
+    const wrapper = mount(InvoiceFormView, {
+      global: { stubs: ["RouterLink", "PaymentModal"] },
+    });
+    await flushPromises();
+
+    await wrapper.find("select").setValue(1); // Customer billed in euros
+    const numbers = wrapper
+      .findAll("tbody tr")[0]
+      .findAll('input[type="number"]');
+    await numbers[0].setValue(1); // Quantity
+    await numbers[1].setValue(100); // Unit price
+    await flushPromises();
+
+    // A foreign draft may be saved before its rate is known, but the figure the
+    // ledger will carry is only knowable once one is entered.
+    expect(wrapper.text()).toContain("In USD");
+    expect(wrapper.text()).toContain(
+      "Enter an exchange rate to see the posted amount",
+    );
+
+    await rateInput(wrapper).setValue(1.5);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("$150.00");
+    expect(wrapper.text()).not.toContain(
+      "Enter an exchange rate to see the posted amount",
+    );
   });
 });

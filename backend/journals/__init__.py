@@ -1,5 +1,28 @@
+"""The general journal API.
+
+Two rules shape this module, both from F-03.
+
+A posting is written as a complete, balanced set of lines. The individual line
+endpoints are therefore read-only: adding, editing or deleting one line of a
+balanced entry leaves it unbalanced by definition, and the ledger refuses that
+everywhere else, so offering it here would only be a way to get a `400` after
+half a change. The whole entry is edited through `PUT /api/journal_entries/<id>`,
+and a correction to a posting that has already been reported is a *reversal*
+(`POST /api/journal_entries/<id>/reverse`), which leaves the original in place.
+
+Entries the ledger derived from a document or a payment belong to that record.
+They are read-only here — rewriting one would restate what was reported and would
+be overwritten by the next sync — and they carry their own correction path: void
+the document, delete the payment.
+
+The CSV import applies the same rules one entry at a time: each entry is its own
+savepoint, so a bad row costs that row and nothing else, the accounting period
+has to be open, and provenance is the server's to assign rather than the file's.
+"""
+
 import csv
 import io
+from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
@@ -8,8 +31,10 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import db
 from ..models.account import Account
 from ..models.journal import JournalEntry, JournalEntryLine
-from ..services.journal_service import validate_journal_entry
+from ..services.journal_service import reverse_journal_entry, validate_journal_entry
+from ..utils.ledger import SOURCE_MODELS
 from ..utils.money import to_decimal
+from ..utils.validation import parse_date
 from .schemas import (
     journal_entries_schema,
     journal_entry_line_schema,
@@ -18,6 +43,28 @@ from .schemas import (
 )
 
 journals_bp = Blueprint('journals', __name__)
+
+#: Guidance repeated by every endpoint that refuses a line-level change.
+WHOLE_ENTRY_GUIDANCE = (
+    "A journal entry is posted as a complete, balanced set of lines. Edit the "
+    "whole entry with PUT /api/journal_entries/<id>, or reverse it with "
+    "POST /api/journal_entries/<id>/reverse and post a corrected entry."
+)
+
+
+def is_ledger_owned(entry):
+    """Whether the ledger derived this entry from a document or a payment.
+
+    Those entries are written by `utils.ledger` from the record they belong to,
+    so the record is the only thing that may change them: editing or deleting one
+    here would restate a reported period and be undone by the next sync.
+    """
+    return entry.source_module in SOURCE_MODELS
+
+
+def _refuse_line_change():
+    return jsonify({"message": WHOLE_ENTRY_GUIDANCE}), 405
+
 
 # --- JournalEntry Routes ---
 
@@ -96,6 +143,24 @@ def get_journal_entry(id):
     return journal_entry_schema.jsonify(entry), 200
 
 
+def _replacement_lines(line_payloads):
+    """The lines a whole-entry edit puts in place of the entry's own.
+
+    An `id` in the payload is deliberately ignored: the list is the entry's new
+    content, not a patch of the old rows, and reusing a row's identity would leave
+    the row being deleted and the row being inserted fighting over the same key.
+    """
+    lines = []
+    for line_payload in line_payloads:
+        cleaned = {
+            key: value
+            for key, value in dict(line_payload).items()
+            if key not in ('id', 'journal_entry_id')
+        }
+        lines.append(journal_entry_line_schema.load(cleaned))
+    return lines
+
+
 @journals_bp.route('/journal_entries/<int:id>', methods=['PUT'])
 def update_journal_entry(id):
     entry = db.get_or_404(JournalEntry, id)
@@ -103,194 +168,346 @@ def update_journal_entry(id):
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
 
+    if is_ledger_owned(entry):
+        return jsonify({
+            "message": (
+                f"Journal entry {entry.id} was posted by the ledger from "
+                f"{entry.source_module} {entry.source_id} and is read-only. Change "
+                "the record it belongs to instead."
+            )
+        }), 400
+
+    payload = dict(json_data)
+    line_payloads = payload.pop('lines', None)
+
     try:
-        updated_entry = journal_entry_schema.load(json_data, instance=entry, partial=True)
-        # Validate balance before commit
+        updated_entry = journal_entry_schema.load(payload, instance=entry, partial=True)
+        if line_payloads is not None:
+            # A journal entry is edited as a whole, because no single line of a
+            # balanced entry can change on its own. The lines sent therefore
+            # replace the ones the entry has, rather than being appended to them.
+            updated_entry.lines = _replacement_lines(line_payloads)
+        # Validate balance and the accounting period before commit
         validate_journal_entry(updated_entry)
         db.session.commit()
         return journal_entry_schema.jsonify(updated_entry), 200
     except ValidationError as err:
+        db.session.rollback()
         return jsonify(err.messages), 400
     except ValueError as e:
         db.session.rollback()
         return jsonify({"message": str(e)}), 400
+    except IntegrityError as e:
+        db.session.rollback()
+        return jsonify({"message": "Integrity error", "details": str(e)}), 400
 
 
 @journals_bp.route('/journal_entries/<int:id>', methods=['DELETE'])
 def delete_journal_entry(id):
     entry = db.get_or_404(JournalEntry, id)
+
+    if is_ledger_owned(entry):
+        return jsonify({
+            "message": (
+                f"Journal entry {entry.id} was posted by the ledger from "
+                f"{entry.source_module} {entry.source_id} and cannot be deleted "
+                "here. Void the record it belongs to instead."
+            )
+        }), 400
+
     db.session.delete(entry)
     db.session.commit()
     return jsonify({"message": "Journal entry deleted"}), 200
+
+
+@journals_bp.route('/journal_entries/<int:id>/reverse', methods=['POST'])
+def reverse_journal_entry_endpoint(id):
+    """Post the mirror image of an entry, leaving the original where it is (F-03).
+
+    A posting that has been reported on is not rewritten: a reversal dated in an
+    open period takes it back, so both what was reported and what changed remain
+    visible. An optional `{"date": "YYYY-MM-DD"}` sets the reversal date; it
+    defaults to today.
+    """
+    entry = db.get_or_404(JournalEntry, id)
+
+    if is_ledger_owned(entry):
+        return jsonify({
+            "message": (
+                f"Journal entry {entry.id} was posted by the ledger from "
+                f"{entry.source_module} {entry.source_id}. Void the record it "
+                "belongs to instead of reversing its entry."
+            )
+        }), 400
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        reversal = reverse_journal_entry(entry, parse_date(payload.get('date'), "Reversal date"))
+        db.session.commit()
+        return journal_entry_schema.jsonify(reversal), 201
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({"message": str(e)}), 400
+    except IntegrityError as e:
+        db.session.rollback()
+        return jsonify({"message": "Integrity error", "details": str(e)}), 400
 
 
 @journals_bp.route('/journal_entries/status', methods=['GET'])
 def status():
     return jsonify({"status": "journals blueprint active"}), 200
 
+
+# --- CSV import ---
+
+#: The optional counterparty columns an imported entry may carry. Provenance
+#: (`source_module`/`source_id`) is deliberately not among them: it is what lets
+#: the ledger find the entry a document posted, and a file must not be able to
+#: claim it (F-21).
+_IMPORT_COUNTERPARTY_FIELDS = ('vendor_id', 'customer_id')
+
+
+class _RowError(ValueError):
+    """A problem with one row of the import, reported against that row."""
+
+
+def _clean(row, key):
+    value = row.get(key)
+    return value.strip() if isinstance(value, str) else value
+
+
+def _optional_int(row, key):
+    raw = _clean(row, key)
+    if raw in (None, ''):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError) as error:
+        raise _RowError(f"'{key}' must be a whole number, not {raw!r}") from error
+
+
+def _amount(row, key):
+    raw = _clean(row, key)
+    if raw in (None, ''):
+        return Decimal('0.00')
+    try:
+        return to_decimal(raw)
+    except (InvalidOperation, TypeError, ValueError) as error:
+        raise _RowError(f"'{key}' must be an amount, not {raw!r}") from error
+
+
+def _parse_import(reader):
+    """Split the CSV into entries, each a header row followed by its lines.
+
+    A row carrying a `date` starts a new entry; a row without one adds a line to
+    the entry above it. Returns `(entries, errors)` where every error names the
+    spreadsheet row it came from, so a rejected row is never a mystery.
+    """
+    entries = []
+    errors = []
+    current = None
+
+    for row_number, row in enumerate(reader, start=2):  # row 1 is the header
+        if not any((value or '').strip() for value in row.values() if isinstance(value, str)):
+            continue
+
+        try:
+            if _clean(row, 'date'):
+                current = {
+                    'row': row_number,
+                    'date': _clean(row, 'date'),
+                    'reference': _clean(row, 'reference') or None,
+                    'memo': _clean(row, 'memo') or None,
+                    'transaction_type': _clean(row, 'transaction_type') or 'Journal Entry',
+                    'lines': [],
+                    'error': None,
+                }
+                for field in _IMPORT_COUNTERPARTY_FIELDS:
+                    current[field] = _optional_int(row, field)
+                entries.append(current)
+            elif current is None:
+                raise _RowError("has no date and does not follow an entry")
+
+            account_code = _clean(row, 'account_code')
+            debit = _amount(row, 'debit')
+            credit = _amount(row, 'credit')
+
+            if not account_code and debit == 0 and credit == 0:
+                continue
+
+            if not account_code:
+                raise _RowError("has an amount but no account_code")
+
+            current['lines'].append({
+                'row': row_number,
+                'account_code': account_code,
+                'debit': debit,
+                'credit': credit,
+                'description': _clean(row, 'description') or None,
+            })
+        except _RowError as error:
+            # A row that could not be read makes the whole entry it belongs to
+            # unusable, so it is reported once rather than twice: once for the
+            # cell and again for the balance the missing line would break.
+            if current is None:
+                errors.append({'row': row_number, 'status': 'error', 'message': str(error)})
+            elif current['error'] is None:
+                current['error'] = f"row {row_number} {error}"
+
+    return entries, errors
+
+
+def _build_import_entry(data):
+    """Turn one parsed entry into a `JournalEntry`, refusing anything invalid."""
+    try:
+        entry_date = parse_date(data['date'], "Date")
+    except ValueError as error:
+        raise ValueError(f"Invalid date {data['date']!r}; use YYYY-MM-DD.") from error
+
+    if not data['lines']:
+        raise ValueError("the entry has no lines")
+
+    entry = JournalEntry(
+        date=entry_date,
+        reference=data['reference'],
+        memo=data['memo'],
+        transaction_type=data['transaction_type'],
+        vendor_id=data.get('vendor_id'),
+        customer_id=data.get('customer_id'),
+    )
+
+    for line_data in data['lines']:
+        account = Account.query.filter_by(code=line_data['account_code']).first()
+        if account is None:
+            raise ValueError(f"account code {line_data['account_code']} not found")
+
+        entry.lines.append(JournalEntryLine(
+            account_id=account.id,
+            debit=line_data['debit'],
+            credit=line_data['credit'],
+            description=line_data['description'],
+        ))
+
+    # The same rules every other posting path applies, including the closed
+    # accounting period the import used to be able to write straight through.
+    validate_journal_entry(entry)
+    return entry
+
+
 @journals_bp.route('/journal_entries/bulk-import', methods=['POST'])
 def bulk_import_journals():
+    """Import a CSV of journal entries, one savepoint per entry (F-21).
+
+    Each entry is committed on its own, so a rejected row costs that row and
+    leaves the rest of the file alone; `?dry_run=1` validates and reports without
+    writing anything. Provenance is never taken from the file.
+    """
     if 'file' not in request.files:
         return jsonify({"message": "No file part"}), 400
     file = request.files['file']
     if file.filename == '':
         return jsonify({"message": "No selected file"}), 400
-    
+
     if not file.filename.endswith('.csv'):
         return jsonify({"message": "File must be a CSV"}), 400
 
+    dry_run = request.args.get('dry_run', '').strip().lower() in ('1', 'true', 'yes')
+
     try:
         content = file.stream.read().decode("utf-8-sig")
-        stream = io.StringIO(content, newline=None)
-        reader = csv.DictReader(stream)
-        
-        # Normalize headers: lowercase, strip, and replace spaces with underscores
-        if reader.fieldnames:
-            reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
-        
-        entries_data = {} # Keyed by (date, reference, memo, transaction_type, index)
-        current_key = None
-        last_key = None
-        
-        for i, row in enumerate(reader):
-            # A row is a "header row" if it has a date
-            # But we only treat it as a *new* entry if it has (date AND (reference OR memo)) 
-            # OR if it's the very first row with a date.
-            
-            date = row.get('date')
-            reference = row.get('reference', '')
-            memo = row.get('memo', '')
-            transaction_type = row.get('transaction_type', 'Journal Entry') or 'Journal Entry'
-            
-            is_new_entry = False
-            if date:
-                if not current_key:
-                    is_new_entry = True
-                else:
-                    # Header fields from current entry's start row
-                    curr_date, curr_ref, curr_memo, curr_ttype, _ = current_key
-                    if (date != curr_date or 
-                        reference != curr_ref or 
-                        memo != curr_memo or 
-                        transaction_type != curr_ttype):
-                        is_new_entry = True
-            
-            if is_new_entry:
-                current_key = (date, reference, memo, transaction_type, i)
-            
-            if not current_key:
-                continue
-            
-            if current_key not in entries_data:
-                # If we just started a new entry, we use the values from the current row
-                # If the current row is a continuation row (blank date/ref/memo), 
-                # we don't hit this block because it would already be in entries_data.
-                # However, if we forced is_new_entry, we hit this.
-                entries_data[current_key] = {
-                    "date": date or entries_data.get(last_key, {}).get("date"), # Fallback for safety
-                    "reference": reference or None,
-                    "memo": memo or None,
-                    "transaction_type": transaction_type,
-                    "source_module": row.get('source_module') or None,
-                    "source_id": int(row.get('source_id')) if row.get('source_id') else None,
-                    "vendor_id": int(row.get('vendor_id')) if row.get('vendor_id') else None,
-                    "customer_id": int(row.get('customer_id')) if row.get('customer_id') else None,
-                    "lines": []
-                }
-                last_key = current_key
-            
-            account_code = row.get('account_code')
-            debit = to_decimal(row.get('debit', 0.0) or 0.0)
-            credit = to_decimal(row.get('credit', 0.0) or 0.0)
-            description = row.get('description') or None
-            
-            if account_code:
-                entries_data[current_key]["lines"].append({
-                    "account_code": account_code,
-                    "debit": debit,
-                    "credit": credit,
-                    "description": description
-                })
-        
-        count = 0
-        errors = []
-        
-        from datetime import datetime
-        
-        for _key, data in entries_data.items():
-            try:
-                # Convert date string to date object
-                try:
-                    entry_date = datetime.strptime(data["date"], '%Y-%m-%d').date()
-                except ValueError:
-                    errors.append(f"Entry {data['reference']}: Invalid date format {data['date']}. Use YYYY-MM-DD")
-                    continue
+    except UnicodeDecodeError:
+        return jsonify({"message": "The file is not valid UTF-8 text."}), 400
 
-                new_entry = JournalEntry(
-                    date=entry_date,
-                    reference=data["reference"],
-                    memo=data["memo"],
-                    transaction_type=data.get('transaction_type', 'Journal Entry'),
-                    source_module=data.get('source_module'),
-                    source_id=data.get('source_id'),
-                    vendor_id=data.get('vendor_id'),
-                    customer_id=data.get('customer_id')
-                )
-                
-                for line_data in data["lines"]:
-                    account = Account.query.filter_by(code=line_data["account_code"]).first()
-                    if not account:
-                        raise ValueError(f"Account code {line_data['account_code']} not found")
-                    
-                    line = JournalEntryLine(
-                        account_id=account.id,
-                        debit=line_data["debit"],
-                        credit=line_data["credit"],
-                        description=line_data.get('description')
-                    )
-                    new_entry.lines.append(line)
-                
-                # Check balance
-                if not new_entry.is_balanced():
-                    debits = sum(to_decimal(line.debit or 0) for line in new_entry.lines)
-                    credits = sum(to_decimal(line.credit or 0) for line in new_entry.lines)
-                    raise ValueError(f"Journal entry {data['reference']} is not balanced (D:{debits} C:{credits})")
-                
-                db.session.add(new_entry)
-                count += 1
-            except Exception as e:
-                errors.append(f"Entry {data['reference']}: {e!s}")
-        
-        db.session.commit()
-        return jsonify({
-            "message": f"Successfully imported {count} journal entries",
-            "count": count,
-            "errors": errors
-        }), 201
-    except Exception as e:
+    stream = io.StringIO(content, newline=None)
+    reader = csv.DictReader(stream)
+
+    # Normalize headers: lowercase, strip, and replace spaces with underscores
+    if reader.fieldnames:
+        reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
+
+    parsed, results = _parse_import(reader)
+
+    imported = 0
+    for data in parsed:
+        if data['error']:
+            results.append({
+                'row': data['row'],
+                'reference': data['reference'],
+                'status': 'error',
+                'message': data['error'],
+            })
+            continue
+
+        try:
+            entry = _build_import_entry(data)
+        except (ValueError, IntegrityError) as error:
+            results.append({
+                'row': data['row'],
+                'reference': data['reference'],
+                'status': 'error',
+                'message': str(error),
+            })
+            continue
+
+        savepoint = db.session.begin_nested()
+        try:
+            db.session.add(entry)
+            # Forces the foreign keys and the model listeners to run inside the
+            # savepoint, so a failure undoes this entry and nothing else.
+            db.session.flush()
+            if dry_run:
+                savepoint.rollback()
+            else:
+                savepoint.commit()
+            imported += 1
+            results.append({
+                'row': data['row'],
+                'reference': data['reference'],
+                'status': 'valid' if dry_run else 'imported',
+                'message': None,
+            })
+        except (ValueError, IntegrityError) as error:
+            savepoint.rollback()
+            results.append({
+                'row': data['row'],
+                'reference': data['reference'],
+                'status': 'error',
+                'message': str(error),
+            })
+
+    if dry_run:
         db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500
+    else:
+        db.session.commit()
+
+    failed = sum(1 for result in results if result['status'] == 'error')
+    results.sort(key=lambda result: result['row'])
+
+    verb = "validated" if dry_run else "imported"
+    return jsonify({
+        "message": f"{verb.capitalize()} {imported} journal entr"
+                   f"{'y' if imported == 1 else 'ies'}; {failed} could not be {verb}.",
+        "count": imported,
+        "failed": failed,
+        "dry_run": dry_run,
+        "results": results,
+        "errors": [
+            f"Row {result['row']}: {result['message']}"
+            for result in results if result['status'] == 'error'
+        ],
+    }), 200 if dry_run else 201
 
 
 # --- JournalEntryLine Routes ---
+#
+# Lines are read-only on their own. A balanced entry has no single line that can
+# be added, changed or removed without unbalancing it, so these three endpoints
+# only ever produced a broken ledger; they refuse now and point at the whole
+# entry instead (F-03).
 
 @journals_bp.route('/journal_entry_lines', methods=['POST'])
 def create_journal_entry_line():
-    json_data = request.get_json()
-    if not json_data:
-        return jsonify({"message": "No input data provided"}), 400
-
-    try:
-        new_line = journal_entry_line_schema.load(json_data)
-        db.session.add(new_line)
-        db.session.commit()
-        # After adding a line to an entry, ensure the parent remains balanced on next update/save flows
-        return journal_entry_line_schema.jsonify(new_line), 201
-    except ValidationError as err:
-        return jsonify(err.messages), 400
-    except IntegrityError as e:
-        db.session.rollback()
-        return jsonify({"message": "Integrity error", "details": str(e)}), 400
+    return _refuse_line_change()
 
 
 @journals_bp.route('/journal_entry_lines', methods=['GET'])
@@ -344,22 +561,11 @@ def get_journal_entry_line(id):
 
 @journals_bp.route('/journal_entry_lines/<int:id>', methods=['PUT'])
 def update_journal_entry_line(id):
-    line = db.get_or_404(JournalEntryLine, id)
-    json_data = request.get_json()
-    if not json_data:
-        return jsonify({"message": "No input data provided"}), 400
-
-    try:
-        updated_line = journal_entry_line_schema.load(json_data, instance=line, partial=True)
-        db.session.commit()
-        return journal_entry_line_schema.jsonify(updated_line), 200
-    except ValidationError as err:
-        return jsonify(err.messages), 400
+    db.get_or_404(JournalEntryLine, id)
+    return _refuse_line_change()
 
 
 @journals_bp.route('/journal_entry_lines/<int:id>', methods=['DELETE'])
 def delete_journal_entry_line(id):
-    line = db.get_or_404(JournalEntryLine, id)
-    db.session.delete(line)
-    db.session.commit()
-    return jsonify({"message": "Journal entry line deleted"}), 200
+    db.get_or_404(JournalEntryLine, id)
+    return _refuse_line_change()

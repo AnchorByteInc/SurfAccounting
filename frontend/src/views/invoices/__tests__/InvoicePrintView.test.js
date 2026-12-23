@@ -65,4 +65,39 @@ describe("InvoicePrintView.vue", () => {
 
     expect(wrapper.text()).not.toContain("Notes:");
   });
+
+  it("prints a foreign invoice entirely in the customer's currency", async () => {
+    // 100.00 EUR plus 10 % tax, posted at 1.25: the ledger's figures are
+    // 137.50 total and 137.50 outstanding. The customer was billed 110.00, so
+    // the document must not show dollars anywhere.
+    invoiceService.getInvoice.mockResolvedValue({
+      data: {
+        ...baseInvoice,
+        currency: "EUR",
+        base_currency: "USD",
+        exchange_rate: "1.2500000000",
+        subtotal: "125.00",
+        tax: "12.50",
+        total: "137.50",
+        balance: "137.50",
+        currency_subtotal: "100.00",
+        currency_tax: "10.00",
+        currency_total: "110.00",
+        tax_breakdown: [{ id: 1, name: "VAT", amount: "12.50" }],
+        currency_tax_breakdown: [{ id: 1, name: "VAT", amount: "10.00" }],
+      },
+    });
+
+    const wrapper = mount(InvoicePrintView);
+    await flushPromises();
+
+    const text = wrapper.text();
+    expect(text).toContain("€100.00");
+    expect(text).toContain("€110.00");
+    expect(text).toContain("€110.00");
+    // Nothing on the customer's document is stated in the ledger's currency.
+    expect(text).not.toContain("$");
+    expect(text).not.toContain("125.00");
+    expect(text).not.toContain("137.50");
+  });
 });

@@ -257,22 +257,22 @@ def test_9_4_3_financial_statements_validation(app):
         
         # Check Balance Sheet
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 11100.0
-        assert bs['total_liabilities'] == 700.0
-        assert bs['total_equity'] == 10400.0
+        assert bs['total_assets'] == '11100.00'
+        assert bs['total_liabilities'] == '700.00'
+        assert bs['total_equity'] == '10400.00'
         
         # Check Income Statement
         is_report = report_service.get_income_statement(date.today().replace(day=1), date.today())
-        assert is_report['total_revenue'] == 1000.0
-        assert is_report['total_expenses'] == 600.0
-        assert is_report['net_income'] == 400.0
+        assert is_report['total_revenue'] == '1000.00'
+        assert is_report['total_expenses'] == '600.00'
+        assert is_report['net_income'] == '400.00'
         
         # 4. Partial Payment Received: $500
         apply_payment(amount=Decimal('500.00'), date_paid=date.today(), customer_id=customer.id, invoice_id=inv.id)
         
         # Assets: Cash (10000+500) + AR (1100-500) = 10500 + 600 = 11100 (Total Assets Unchanged)
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 11100.0
+        assert bs['total_assets'] == '11100.00'
         
         # 5. Full Bill Payment: $600
         apply_vendor_payment(amount=Decimal('600.00'), date_paid=date.today(), vendor_id=vendor.id, bill_id=bill.id)
@@ -283,6 +283,6 @@ def test_9_4_3_financial_statements_validation(app):
         # Balance Sheet Check: 10500 = 100 + 10400 (True)
         
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 10500.0
-        assert bs['total_liabilities'] == 100.0
-        assert bs['total_equity'] == 10400.0
+        assert bs['total_assets'] == '10500.00'
+        assert bs['total_liabilities'] == '100.00'
+        assert bs['total_equity'] == '10400.00'

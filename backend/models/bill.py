@@ -1,26 +1,18 @@
-from decimal import Decimal
-
 from sqlalchemy import event
-from sqlalchemy.orm import validates
 
 from ..extensions import db
-from ..utils.currency import get_base_currency, normalize_currency
 from .base import BaseModel
 from .document import DocumentLineMixin, DocumentMixin, prepare_documents
 from .payment import VendorPayment
-
-#: How a bill's exchange rate was obtained. The rate on a foreign bill is usually
-#: not printed by the vendor, so it is either taken from the card statement that
-#: settled it, entered by hand, or estimated while waiting for the statement.
-RATE_SOURCES = ('manual', 'statement', 'estimated')
 
 
 class Bill(DocumentMixin, db.Model, BaseModel):
     """A bill received from a vendor.
 
-    The totals (3.4.1) and the balance rules are shared with invoices in
-    `DocumentMixin`. Bills are numbered by the vendor and posted to the ledger by
-    `bill_service` on approval, so this class only declares the relationships.
+    The totals (3.4.1), the balance rules and the currency conversion are shared
+    with invoices in `DocumentMixin`. Bills are numbered by the vendor and posted
+    to the ledger by `bill_service` on approval, so this class declares only the
+    relationships.
 
     A bill keeps two sets of amounts. `subtotal`/`tax`/`total`/`balance` are in
     the ledger's functional currency — the amounts that are posted and that the
@@ -47,86 +39,17 @@ class Bill(DocumentMixin, db.Model, BaseModel):
     issue_date = db.Column(db.Date, nullable=False, index=True)
     due_date = db.Column(db.Date, nullable=False)
     status = db.Column(db.String(20), default='draft', index=True) # draft, approved, paid, overdue, cancelled
-    subtotal = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    tax = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    subtotal = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    tax = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    total = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    balance = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     # When the bill was voided; the reversing entry is posted on this date, so a
     # void lands in the period that is still open (see `Invoice.cancelled_date`).
     cancelled_date = db.Column(db.Date, nullable=True)
 
-    # Currency of the bill and the rate used to convert it to the functional
-    # currency. The rate is stored at full precision; only the converted amounts
-    # are rounded, so re-reading a bill always reproduces the same totals. A
-    # foreign bill may be saved with no rate yet — the statement that reveals it
-    # often arrives later — and `post_bill` refuses to approve it until one is
-    # entered.
-    currency = db.Column(db.String(3), nullable=False, default='USD')
-    exchange_rate = db.Column(db.Numeric(precision=20, scale=10), nullable=True)
-    rate_source = db.Column(db.String(20), default='manual')
-    rate_date = db.Column(db.Date)
-    currency_subtotal = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    currency_tax = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    currency_total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-
     # Relationships
     vendor = db.relationship('Vendor', backref='bills')
     lines = db.relationship('BillLine', backref='bill', cascade='all, delete-orphan')
-
-    @validates('currency')
-    def normalize_currency_code(self, key, value):
-        """Store the code in the upper case form the rest of the app compares against."""
-        if isinstance(value, str) and value.strip():
-            return value.strip().upper()
-        return value
-
-    def prepare_document(self):
-        """Default the currency and rate from the vendor before totals are built.
-
-        A bill is normally entered in the currency its vendor bills in, so that
-        is the default. A bill in the ledger's own currency is always converted at
-        a factor of one — the rate column is only meaningful for a foreign one.
-        """
-        if not self.currency:
-            vendor = self.counterparty()
-            self.currency = vendor.currency if vendor else None
-        self.currency = normalize_currency(self.currency)
-        self.rate_source = self.rate_source or 'manual'
-
-        if self.currency == get_base_currency():
-            self.exchange_rate = Decimal('1')
-        elif self.exchange_rate is not None and Decimal(str(self.exchange_rate)) <= 0:
-            # Nothing sensible to convert with; treat it as "not known yet" so the
-            # bill can still be saved as a draft.
-            self.exchange_rate = None
-
-        if self.rate_date is None:
-            self.rate_date = self.issue_date
-
-    def currency_factor(self):
-        """The rate to convert at, treating an unknown rate as a placeholder of one.
-
-        A foreign draft without a rate still has to show a total; it is marked as
-        provisional in the UI and cannot be approved until a real rate is entered.
-        """
-        if self.exchange_rate is None:
-            return Decimal('1')
-        return Decimal(str(self.exchange_rate))
-
-    def record_currency_totals(self, lines):
-        """Keep the totals as the vendor printed them, next to the converted ones."""
-        subtotal = sum(
-            (line.calculate_line_total() for line in lines), Decimal('0.00')
-        )
-        tax = sum((line.calculate_tax_amount() for line in lines), Decimal('0.00'))
-        self.currency_subtotal = subtotal
-        self.currency_tax = tax
-        self.currency_total = subtotal + tax
-
-    @property
-    def base_currency(self):
-        """The ledger's functional currency, shown next to this bill's own."""
-        return get_base_currency()
 
     def sync_ledger(self, delete=False):
         """Create, update, void or remove this bill's ledger entry (3.4.2)."""
@@ -149,14 +72,15 @@ class BillLine(DocumentLineMixin, db.Model, BaseModel):
 
     unit_amount_field = 'unit_cost'
     item_account_field = 'expense_account_id'
+    document_backref = 'bill'
 
     bill_id = db.Column(db.Integer, db.ForeignKey('bills.id'), nullable=False)
     item_id = db.Column(db.Integer, db.ForeignKey('items.id'), nullable=True)
     description = db.Column(db.String(255))
     quantity = db.Column(db.Numeric(precision=20, scale=2), default=1.0)
-    unit_cost = db.Column(db.Numeric(precision=20, scale=2))
+    unit_cost = db.Column(db.Numeric(precision=20, scale=4))
     account_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=False) # The expense/asset account
-    line_total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    line_total = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
 
     # Relationships
     item = db.relationship('Item', backref='bill_lines')

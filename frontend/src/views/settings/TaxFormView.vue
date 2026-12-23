@@ -1,41 +1,72 @@
 <template>
   <div class="max-w-2xl mx-auto">
     <div class="card">
+      <p v-if="errorMessage" class="text-error text-sm mb-4" role="alert">
+        {{ errorMessage }}
+      </p>
+
       <form @submit.prevent="saveTax" class="space-y-4">
         <div>
-          <label class="form-label">Tax Name</label>
+          <label class="form-label" for="tax_name">Tax Name</label>
           <input
+            id="tax_name"
             v-model="tax.name"
             type="text"
             required
             placeholder="e.g. GST, VAT"
             class="form-input"
           />
+          <FormFieldError :errors="errors.name" />
         </div>
 
         <div>
-          <label class="form-label">Rate (%)</label>
+          <label class="form-label" for="tax_rate">Rate (%)</label>
           <input
-            v-model="taxRatePercent"
+            id="tax_rate"
+            v-model="ratePercent"
             type="number"
-            step="0.01"
+            step="0.000001"
+            min="0"
             required
-            placeholder="e.g. 7.00"
+            placeholder="e.g. 8.875"
             class="form-input"
           />
           <p class="text-xs text-muted mt-1">
-            Enter the percentage value. 7% should be entered as 7.
+            Enter the percentage value. 8.875% should be entered as 8.875; the
+            rate is stored to six decimals, so a rate like 8.875% is kept
+            exactly.
           </p>
+          <FormFieldError :errors="errors.rate" />
         </div>
 
         <div>
-          <label class="form-label">Description</label>
+          <label class="form-label" for="tax_effective_date">
+            Effective date
+          </label>
+          <DateInput
+            id="tax_effective_date"
+            v-model="tax.effective_date"
+            placeholder="No effective date"
+          />
+          <p class="text-xs text-muted mt-1">
+            The day this rate started to apply. A rate change is recorded as a
+            <strong>new</strong> tax with a later effective date — an existing
+            tax's rate is fixed once a posted document uses it, so the documents
+            already reported keep the rate they were posted at.
+          </p>
+          <FormFieldError :errors="errors.effective_date" />
+        </div>
+
+        <div>
+          <label class="form-label" for="tax_description">Description</label>
           <textarea
+            id="tax_description"
             v-model="tax.description"
             rows="3"
             placeholder="Optional description"
             class="form-input"
           ></textarea>
+          <FormFieldError :errors="errors.description" />
         </div>
 
         <div class="flex items-center gap-2">
@@ -51,7 +82,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label class="form-label">Asset Account (for billing)</label>
-            <select v-model="tax.asset_account_id" class="form-input">
+            <select v-model="tax.asset_account_id" class="form-select">
               <option :value="null">None (Use Default)</option>
               <option
                 v-for="acc in assetAccounts"
@@ -64,11 +95,12 @@
             <p class="text-xs text-muted mt-1">
               GL account for recoverable tax from vendor bills.
             </p>
+            <FormFieldError :errors="errors.asset_account_id" />
           </div>
 
           <div>
             <label class="form-label">Liability Account (for invoicing)</label>
-            <select v-model="tax.liability_account_id" class="form-input">
+            <select v-model="tax.liability_account_id" class="form-select">
               <option :value="null">None (Use Default)</option>
               <option
                 v-for="acc in liabilityAccounts"
@@ -81,6 +113,7 @@
             <p class="text-xs text-muted mt-1">
               GL account for tax payable from customer invoices.
             </p>
+            <FormFieldError :errors="errors.liability_account_id" />
           </div>
         </div>
 
@@ -102,6 +135,10 @@ import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import taxService from "../../services/taxService";
 import accountService from "../../services/accountService";
+import DateInput from "../../components/DateInput.vue";
+import FormFieldError from "../../components/FormFieldError.vue";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { percentToRate, rateToPercent } from "../../utils/money";
 
 const route = useRoute();
 const router = useRouter();
@@ -109,6 +146,8 @@ const router = useRouter();
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
 const accounts = ref([]);
+const errors = ref({});
+const errorMessage = ref("");
 
 const assetAccounts = computed(() =>
   accounts.value.filter((a) => a.type === "Asset"),
@@ -119,44 +158,74 @@ const liabilityAccounts = computed(() =>
 
 const tax = ref({
   name: "",
-  rate: 0,
   description: "",
   is_active: true,
+  // A new rate starts applying today; an existing one keeps the day it was given.
+  effective_date: new Date().toISOString().split("T")[0],
   asset_account_id: null,
   liability_account_id: null,
 });
 
-const taxRatePercent = computed({
-  get: () => (tax.value.rate * 100).toFixed(2),
-  set: (val) => {
-    tax.value.rate = parseFloat(val) / 100;
-  },
-});
+// The rate as the user sees it: a percentage. It is kept as text and converted
+// only on save, so 8.875% round-trips as 8.875 and 0.08875 — never through a
+// float, which is what used to turn it into 8.87.
+const ratePercent = ref("0");
 
 const fetchTax = async () => {
   if (!isEdit.value) return;
   try {
     const response = await taxService.getTax(route.params.id);
-    tax.value = response.data;
+    tax.value = {
+      name: response.data.name ?? "",
+      description: response.data.description ?? "",
+      is_active: response.data.is_active ?? true,
+      effective_date: response.data.effective_date ?? "",
+      asset_account_id: response.data.asset_account_id ?? null,
+      liability_account_id: response.data.liability_account_id ?? null,
+    };
+    ratePercent.value = rateToPercent(response.data.rate);
   } catch (error) {
     console.error("Failed to fetch tax:", error);
-    alert("Failed to load tax data.");
+    errorMessage.value = apiErrorMessage(error, "Failed to load tax data.");
   }
 };
 
+const taxPayload = () => ({
+  name: tax.value.name,
+  rate: percentToRate(ratePercent.value),
+  description: tax.value.description || null,
+  is_active: tax.value.is_active,
+  effective_date: tax.value.effective_date || null,
+  asset_account_id: tax.value.asset_account_id,
+  liability_account_id: tax.value.liability_account_id,
+});
+
 const saveTax = async () => {
+  errors.value = {};
+  errorMessage.value = "";
+
+  const payload = taxPayload();
+  if (payload.rate === null) {
+    errors.value = { rate: ["Enter the rate as a percentage, e.g. 8.875."] };
+    return;
+  }
+
   submitting.value = true;
   try {
     if (isEdit.value) {
-      await taxService.updateTax(route.params.id, tax.value);
+      await taxService.updateTax(route.params.id, payload);
     } else {
-      await taxService.createTax(tax.value);
+      await taxService.createTax(payload);
     }
     router.push("/settings/taxes");
   } catch (error) {
     console.error("Failed to save tax:", error);
-    const msg = error.response?.data?.message || "Failed to save tax.";
-    alert(msg);
+    // A rate change on a tax a posted document already carries comes back as
+    // `{"rate": ["..."]}`; it belongs under the rate field, not in an alert.
+    errors.value = fieldErrors(error);
+    if (Object.keys(errors.value).length === 0) {
+      errorMessage.value = apiErrorMessage(error, "Failed to save tax.");
+    }
   } finally {
     submitting.value = false;
   }

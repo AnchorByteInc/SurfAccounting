@@ -10,7 +10,7 @@
         <h2 class="text-xl font-bold uppercase tracking-widest text-on-surface">
           Accounts Receivable Aging
         </h2>
-        <p class="text-muted">As of {{ today }}</p>
+        <p class="text-muted">As of {{ reportData?.as_of_date || today }}</p>
       </div>
 
       <div v-if="loading" class="flex justify-center py-12">
@@ -19,83 +19,34 @@
         ></div>
       </div>
 
-      <div v-else-if="reportData" class="table-scroll">
-        <table class="standard-table">
-          <thead>
-            <tr class="uppercase text-[10px] tracking-widest">
-              <th>Customer</th>
-              <th class="text-right">Current</th>
-              <th class="text-right">1-30 Days</th>
-              <th class="text-right">31-60 Days</th>
-              <th class="text-right">61-90 Days</th>
-              <th class="text-right">Over 90 Days</th>
-              <th class="text-right">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in reportData.by_customer" :key="row.customer_name">
-              <td class="whitespace-nowrap font-medium text-on-surface">
-                {{ row.customer_name }}
-              </td>
-              <td class="whitespace-nowrap text-right text-on-surface">
-                {{ formatCurrency(row.current) }}
-              </td>
-              <td class="whitespace-nowrap text-right text-on-surface">
-                {{ formatCurrency(row["1-30"]) }}
-              </td>
-              <td class="whitespace-nowrap text-right text-on-surface">
-                {{ formatCurrency(row["31-60"]) }}
-              </td>
-              <td class="whitespace-nowrap text-right text-on-surface">
-                {{ formatCurrency(row["61-90"]) }}
-              </td>
-              <td class="whitespace-nowrap text-right text-on-surface">
-                {{ formatCurrency(row["90+"]) }}
-              </td>
-              <td
-                class="whitespace-nowrap text-right font-bold text-on-surface"
-              >
-                {{ formatCurrency(row.total) }}
-              </td>
-            </tr>
-          </tbody>
-          <tfoot class="font-bold bg-background">
-            <tr>
-              <td class="px-4 py-4 text-on-surface">Total</td>
-              <td class="px-4 py-4 text-right text-on-surface">
-                {{ formatCurrency(reportData.summary.current) }}
-              </td>
-              <td class="px-4 py-4 text-right text-on-surface">
-                {{ formatCurrency(reportData.summary["1-30"]) }}
-              </td>
-              <td class="px-4 py-4 text-right text-on-surface">
-                {{ formatCurrency(reportData.summary["31-60"]) }}
-              </td>
-              <td class="px-4 py-4 text-right text-on-surface">
-                {{ formatCurrency(reportData.summary["61-90"]) }}
-              </td>
-              <td class="px-4 py-4 text-right text-on-surface">
-                {{ formatCurrency(reportData.summary["90+"]) }}
-              </td>
-              <td class="px-4 py-4 text-right text-on-surface">
-                {{ formatCurrency(reportData.summary.total) }}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <AgingReportTable
+        v-else-if="reportData"
+        party-label="Customer"
+        name-key="customer_name"
+        :rows="rows"
+        :summary="reportData.summary"
+        :currency="reportData.currency"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { computed, ref, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
+import AgingReportTable from "../../components/AgingReportTable.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
 const loading = ref(true);
 const reportData = ref(null);
 const today = new Date().toISOString().split("T")[0];
+
+// `by_counterparty` is the canonical key; `by_customer` is the legacy alias the
+// API still sends.
+const rows = computed(
+  () =>
+    reportData.value?.by_counterparty || reportData.value?.by_customer || [],
+);
 
 const fetchReport = async () => {
   loading.value = true;
@@ -107,13 +58,6 @@ const fetchReport = async () => {
   } finally {
     loading.value = false;
   }
-};
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 };
 
 const exportPDF = () => {

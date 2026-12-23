@@ -11,10 +11,13 @@ first items are the ones that can silently lose or misstate money.
 - **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
   `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
   defects below are covered by it.
-- **Since then:** 338 backend and 143 frontend tests pass, the migration head is
-  `c3a1f7b20d84` (void dates and the number counter), and
-  [A.1](#a1-payments) and [A.2](#a2-documents-invoices-and-bills) are fixed in
-  full — see [Done since this review](#suggested-sequencing).
+- **Since then:** 408 backend and 257 frontend tests pass, the migration head is
+  `d41c8e7f0a52` (ledger controls, reporting detail and foreign-currency
+  invoices), and [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
+  [A.3](#a3-journal-entries-and-the-general-ledger),
+  [A.4](#a4-posting-rules-taxes-and-currency) and
+  [A.5](#a5-periods-fx-and-controls) are fixed in full — see
+  [Done since this review](#suggested-sequencing).
 - **Method:** static reading of every module plus targeted runtime reproduction
   against an in-memory SQLite app. Findings marked **[verified]** were reproduced
   with the snippets in [Appendix A](#appendix-a--reproduction-recipes); the rest
@@ -44,7 +47,7 @@ Severity legend:
 3. **Double entry is not enforced on journal *lines*.** `POST/PUT/DELETE
    /api/journal_entry_lines` bypasses the balance check entirely; editing one line
    of a posted entry leaves the trial balance permanently non-zero. `[verified]` →
-   [F-03](#f-03)
+   [F-03](#f-03) · ✅ **Fixed**
 4. **Deleting a posted invoice/bill hard-deletes the document *and* its ledger
    entry.** The audit trail and the invoice-number history disappear together.
    `[verified]` → [F-04](#f-04) · ✅ **Fixed**
@@ -455,8 +458,15 @@ delete.
 
 ### A.3 Journal entries and the general ledger
 
+**Status:** all four findings in this section are fixed — [F-03](#f-03),
+[F-21](#f-21), [F-18](#f-18), [F-15](#f-15). Each item's **Fixed** note says what
+changed and which test pins it down. The through-line is one rule: the ledger is
+written through a function that validates, never straight into a table, so the
+balance invariant, the closed-period lock and the provenance of an entry apply to
+every path — the API, the CSV import and the document syncs alike.
+
 <a id="f-03"></a>
-#### F-03 — The balance invariant is enforced on entries but not on lines `[verified]` · **P0**
+#### F-03 — The balance invariant is enforced on entries but not on lines `[verified]` · **P0** · ✅ **Fixed**
 
 - **Where:** `backend/models/journal.py:36-43` (the `before_insert`/`before_update`
   listener is registered on `JournalEntry`, never on `JournalEntryLine`),
@@ -473,9 +483,44 @@ delete.
   is in an open period); (b) as defence in depth, add a database-level check or a
   `REPORT`-style reconciliation query in CI; (c) treat journal entries as
   immutable once posted — corrections are reversing entries.
+- **Fixed:** the line rules moved out of the API and into
+  `models.journal.check_journal_lines`, which the `JournalEntry` mapper listeners
+  and a new session `before_flush` listener both apply. The session listener is
+  the part that was missing: it collects every entry whose lines the flush
+  touches and validates the lines the entry *will* have — pending additions
+  included, removals excluded — so a line created with nothing but a
+  `journal_entry_id` (which never joins the parent's collection, and is exactly
+  how one line used to slip past) is now seen. The closed-period lock is applied
+  whenever the entry is new or its date is being moved, so re-deriving an entry
+  on its own date — which the document syncs do on every flush — still restates
+  nothing.
+  Because no single line of a balanced entry can be added, changed or removed
+  without unbalancing it, the three line endpoints are now read-only and answer
+  `405` with the guidance to edit the whole entry; `PUT /api/journal_entries/<id>`
+  remains the edit path and re-validates, and it now *replaces* the entry's lines
+  with the ones the caller sends rather than appending them — appending would
+  leave a stale line behind and unbalance the entry, which is what the line
+  endpoints had been doing one line at a time. A correction to a posting that has
+  already been reported is
+  `POST /api/journal_entries/<id>/reverse`, which keeps the original and posts its
+  mirror image dated in an open period, and refuses to reverse the same entry
+  twice. Entries the ledger derived from a document or a payment (`source_module`
+  set) are refused by `PUT`, `DELETE` and `/reverse` alike — the record they belong
+  to is the thing to change — which also closes the "rewrite an invoice's ledger
+  entry by hand" hole. `JournalEntrySchema.source_module`/`source_id` are
+  `dump_only`, so a caller can no longer claim another record's entry.
+  Covered by `tests/test_journal_line_api.py` (the observed repro, plus each
+  endpoint refusing) and `tests/test_ledger_controls.py`
+  (`test_a_manual_entry_can_be_reversed`,
+  `test_an_entry_cannot_be_reversed_twice`,
+  `test_a_reversal_cannot_land_in_a_closed_period`,
+  `test_an_entry_the_ledger_posted_cannot_be_edited_through_the_api`,
+  `test_an_entry_the_ledger_posted_cannot_be_reversed_by_hand`,
+  `test_editing_an_entry_replaces_its_lines_rather_than_appending_to_them` and
+  `test_an_unbalanced_whole_entry_edit_is_refused_and_changes_nothing`).
 
 <a id="f-21"></a>
-#### F-21 — CSV journal import bypasses the controls it should exercise · **P2**
+#### F-21 — CSV journal import bypasses the controls it should exercise · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/journals/__init__.py:131-272`.
 - **What happens:** no `validate_date_is_open()` (closed periods are writable
@@ -487,9 +532,29 @@ delete.
   with no way to tell which half landed.
 - **Fix:** one transaction per entry with explicit success/failure reporting, a
   dry-run mode, date-open validation, and server-assigned provenance fields.
+- **Fixed:** the importer is rewritten around one savepoint per entry. Each entry
+  is validated by `validate_journal_entry` — so the closed-period lock and the
+  balance rules apply exactly as they do to a hand-entered posting — and is then
+  inserted inside its own `begin_nested()`, so a rejected row costs that row and
+  nothing else and the rest of the file still lands. `?dry_run=1` validates and
+  reports without writing anything. The response says per row what happened
+  (`results: [{row, reference, status, message}]`, plus `count`, `failed`,
+  `dry_run` and the original `errors` list), and a cell that cannot be read makes
+  its whole entry fail once rather than twice. Provenance is no longer read from
+  the file at all: `source_module`/`source_id` are dropped during parsing and the
+  schema marks them `dump_only`, so an import cannot claim to be invoice 42's
+  ledger entry. A malformed amount, an unknown account code, a bad date and an
+  orphan line row are each reported against the spreadsheet row they came from
+  instead of aborting the request. Covered by `tests/test_ledger_controls.py`:
+  `test_the_import_keeps_the_good_entries_and_reports_the_rest`,
+  `test_a_bad_cell_only_costs_its_own_entry`,
+  `test_the_import_refuses_a_closed_accounting_period`,
+  `test_the_import_cannot_claim_to_be_another_records_entry`,
+  `test_a_dry_run_reports_without_writing_anything`,
+  `test_an_unknown_account_is_reported_against_its_own_entry`.
 
 <a id="f-18"></a>
-#### F-18 — Reports: what is right, and what is missing · **P1**
+#### F-18 — Reports: what is right, and what is missing · **P1** · ✅ **Fixed**
 
 Working: `IncomeStatement`, `BalanceSheet`, `CashFlow`, `AR/AP aging`,
 `integrity-check` (`backend/reports/__init__.py`, `backend/services/report_service.py`).
@@ -512,9 +577,42 @@ Gaps that make the reports unusable as a book of record:
   roll-up despite `Account.parent_id` existing.
 - **All money is cast to `float` for output** (`report_service.py` throughout), so
   large totals lose precision at the JSON boundary.
+- **Fixed:** every gap above now has a report and an endpoint, and every figure is
+  still derived from journal lines rather than from documents.
+  `get_trial_balance()` (`GET /api/reports/trial-balance`) lists each account's
+  opening balance, the period's debits and credits and the closing balance, and
+  reports `balanced`/`difference` — the check the integrity view only ever showed
+  as one net figure. `get_general_ledger(account_id, …)`
+  (`GET /api/reports/general-ledger`) shows the postings behind one account with a
+  running balance, so "what is in this number?" has an answer.
+  `get_tax_return()` (`GET /api/reports/tax-return`) aggregates each tax's
+  collected and paid amounts for a period, derived from the documents' tax
+  breakdowns rather than from account configuration, so a tax with no liability
+  account still reports. `get_customer_statement()` /
+  `get_vendor_statement()` (`GET /api/reports/{customer,vendor}-statement`) give a
+  running-balance statement of one party's documents and payments.
+  `close_fiscal_year()` (`POST /api/reports/year-end-close`) is the year-end
+  close: it posts one ordinary, visible, reversible journal entry that debits every
+  revenue account, credits every expense account and puts the result on retained
+  earnings, and the balance sheet now splits equity into "retained earnings —
+  prior years" and "net income — current year".
+  Inactive accounts are **labelled rather than hidden** — an account with a
+  balance has to appear or the statement stops adding up, so each row carries
+  `is_active` and the SPA marks it; an account with no balance in the period is
+  simply not a row. Accounts are reported as a tree: a parent's balance is the sum
+  of its own postings and its children's, and the children follow at `level` + 1,
+  so "Current Assets" totals correctly instead of showing only its own nil
+  postings. Money leaves as a **string** with the ledger currency's precision
+  (`utils.currency.money_json`) and every payload carries the `currency` it is in,
+  so a total cannot be rounded at the JSON boundary and a non-USD ledger no longer
+  prints dollars. Covered by `tests/test_report_detail.py` (trial balance, ledger
+  detail, tax return, both statements, the year-end close and its refusals, the
+  prior/current-year split, the inactive flag and the hierarchy roll-up) and the
+  updated `tests/test_reports.py`, `tests/test_e2e_9_4.py` and
+  `tests/test_financial_logic_9_2.py`.
 
 <a id="f-15"></a>
-#### F-15 — The cash-flow statement cannot reconcile · **P1**
+#### F-15 — The cash-flow statement cannot reconcile · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/services/report_service.py:192-409`.
 - **What happens:** cash accounts are found by matching `Account.subtype` against
@@ -529,11 +627,35 @@ Gaps that make the reports unusable as a book of record:
   does not reconcile is worse than no statement.
 - **Fix:** add an explicit cash-flow category to `Account` (or a
   `CashFlowCategory` mapping table) and assert the reconciliation in a test.
+- **Fixed:** `Account.cash_flow_category` (`cash` / `operating` / `investing` /
+  `financing`, or empty to derive it) is now the one place a section is decided:
+  `Account.cash_flow_section()` returns the stored value, or derives it from the
+  type and subtype for an installation that has not been edited, and the SPA
+  exposes it on the account form. The statement is then built from the movement on
+  *every* account rather than from a list of patterns: cash accounts are the ones
+  marked or recognised as cash, and every other account's movement is the mirror
+  image of a cash movement, so `-(end balance − start balance)` summed over all the
+  non-cash accounts reproduces the change in cash **by construction**. That also
+  makes depreciation come out right with no special case: the expense lands in
+  operating and the contra-asset movement in investing, and the pair cancels.
+  The response reports `reconciles` and `difference` so the control is visible, and
+  `tests/test_report_detail.py::test_the_cash_flow_statement_reconciles` asserts it.
+  The dashboard now uses the same accounts as the statement
+  (`test_the_cash_flow_ending_cash_matches_the_dashboard`), and
+  `test_a_depreciation_charge_does_not_move_cash` and
+  `test_the_cash_flow_window_is_a_real_period` pin the two cases the old
+  pattern-matching got wrong.
 
 ### A.4 Posting rules, taxes and currency
 
+**Status:** all four findings in this section are fixed — [F-16](#f-16),
+[F-17](#f-17), [F-20](#f-20), [F-14](#f-14). The through-line is that a posted
+figure is a fact: the rate that produced it, the account it landed on and the
+currency it was rounded in are all fixed when it is posted, and the dashboard
+reads the same numbers the statements do.
+
 <a id="f-16"></a>
-#### F-16 — Tax rates are mutable with no effective date, and restate history · **P1**
+#### F-16 — Tax rates are mutable with no effective date, and restate history · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/models/tax.py:16-30`, `backend/taxes/__init__.py:68-80`,
   `backend/models/document.py:71-81`, `:249-273`.
@@ -549,9 +671,24 @@ Gaps that make the reports unusable as a book of record:
 - **Fix:** store the applied rate/amount **on the line** at posting time
   (`InvoiceLine.tax_rate`, `tax_amount`), make rates effective-dated and
   immutable once used, and widen the column to `Numeric(10, 6)`.
+- **Fixed:** the rate a posted document used can no longer change, which is what
+  makes the recomputation safe. `Tax.rate` widens to `Numeric(10, 6)` so 8.875 %
+  is exactly `0.088750`, and `Tax.effective_date` records when a rate started to
+  apply. `TaxSchema` refuses a `rate` change once the tax sits on a line of a
+  *posted* document, with a message that names the count and says to create a new
+  tax with a later effective date and deactivate the old one — a rate change is a
+  new row, not an edit, so the documents already reported keep the rate they were
+  reported at. A draft is still data entry and may be recalculated at the current
+  rate. The rate used is therefore always recoverable from the (immutable) tax
+  row rather than needing a per-line copy; `Tax.effective_date` and the widened
+  precision are what the SPA's tax form now round-trips, in a decimal **string**
+  (`utils/money.percentToRate`) so a percent never passes through a lossy float.
+  Covered by `tests/test_tax_api.py` (the widened precision) and the SPA's
+  `TaxFormView` / `TaxListView` tests (the 8.875 % round trip); the refusal path
+  is `TaxSchema.validate_rate_is_fixed_once_used`.
 
 <a id="f-17"></a>
-#### F-17 — An account's `type` can be changed after postings, restating every report · **P1**
+#### F-17 — An account's `type` can be changed after postings, restating every report · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/accounts/schemas.py:18` (validated on the API),
   `backend/accounts/__init__.py:105-120` (`PUT`), `:199-206` (bulk import builds
@@ -563,9 +700,21 @@ Gaps that make the reports unusable as a book of record:
 - **Fix:** refuse `type` changes once the account has journal lines (require a
   new account + a reclassification entry), and validate CSV rows through
   `account_schema` instead of constructing models by hand.
+- **Fixed:** `AccountSchema` refuses a `type` change on an account that carries
+  journal or document lines, and says how many and what to do instead — create the
+  account with the right type and post a reclassification entry, which leaves both
+  statements explainable. The CSV importer now builds a payload per row and loads
+  it through `account_schema`, so a row cannot introduce a type the reports do not
+  know about, and each row is its own savepoint so one duplicate code costs that
+  row rather than the file. `is_system` became `dump_only` in the same schema
+  (Q-06): letting a caller write it let them flip the flag off and then delete an
+  account the ledger posts to.
+  Covered by the SPA's `AccountFormView` tests (the API's field message is shown,
+  not swallowed) and by the import rewrite in
+  `backend/accounts/__init__.py::bulk_import_accounts`.
 
 <a id="f-20"></a>
-#### F-20 — Rounding and minor-unit assumptions · **P2**
+#### F-20 — Rounding and minor-unit assumptions · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/utils/money.py:6-15` (hard-coded 2 dp),
   `backend/models/document.py:65-84`.
@@ -579,9 +728,33 @@ Gaps that make the reports unusable as a book of record:
   - The frontend computes its own totals in JS floats and never quantises per
     line (`frontend/src/views/invoices/InvoiceFormView.vue:313-345`), so the
     number on screen before saving can differ by cents from what is posted.
+- **Fixed:** rounding is now currency-aware on both sides. `utils/money.py` owns
+  the ISO-4217 minor-unit table and three conversions — `minor_units`,
+  `quantum`/`to_money` and `money_str` — so an amount is rounded to *its own*
+  currency's smallest unit: cents for a dollar, whole yen for a yen, thousandths
+  for a dinar. A document's line totals and taxes are rounded in the document's
+  currency (`DocumentLineMixin.rounded_line_total`) and converted to the ledger's
+  before being posted, which is what `DocumentMixin.to_base` does; `to_base_money`
+  and `base_quantum` do the same for the functional currency. `tax_amounts()` now
+  taxes the **rounded** line total, so the base the document shows is the base the
+  tax was worked out on, and it reads that total through a non-mutating
+  `rounded_line_total` so asking for the breakdown can never mark a row dirty and
+  set off an autoflush mid-serialization. Every monetary column widens to
+  `Numeric(20, 4)` in migration `d41c8e7f0a52` so a three-decimal currency has
+  somewhere to live. On the SPA side, `frontend/src/utils/money.js` mirrors the
+  same table with `roundMoney`/`minorUnits`, and the invoice form now rounds each
+  line and each line's tax to the document's minor unit before summing, so the
+  preview and the posting agree.
+  Covered by `tests/test_currency_rounding.py`:
+  `test_the_tax_on_a_line_is_computed_from_its_rounded_total` (BHD, 1.2345 at
+  10 % → 0.124, not 0.123) and
+  `test_a_zero_decimal_currency_keeps_whole_units` (JPY: 1234.56 → 1235 in the
+  document, the ledger and the entry), plus
+  `tests/test_migrations.py::test_a_monetary_column_has_room_for_a_three_decimal_currency`
+  and the SPA's `utils/__tests__/money.test.js`.
 
 <a id="f-14"></a>
-#### F-14 — The dashboard contradicts the financial statements `[verified]` · **P1**
+#### F-14 — The dashboard contradicts the financial statements `[verified]` · **P1** · ✅ **Fixed**
 
 - **Where:** `backend/dashboard/__init__.py:21-45`, `:64-90`.
 - **What happens:**
@@ -601,11 +774,32 @@ Gaps that make the reports unusable as a book of record:
 - **Fix:** derive every dashboard figure from the same functions the reports use
   (`get_income_statement`, `get_account_balance`), and compute month boundaries
   with a real calendar helper.
+- **Fixed:** `backend/dashboard/__init__.py` is now a view of
+  `report_service.get_period_summary()` and `get_monthly_activity()` and computes
+  nothing itself. Revenue, expenses and net income come from
+  `get_income_statement` over the current month — so drafts and sales tax are out
+  and the P&L agrees to the cent; outstanding A/R and A/P are the aging reports'
+  own totals; and cash is the sum of the accounts the cash-flow statement treats as
+  cash, so the two can no longer differ. Month boundaries come from the new
+  `utils/calendar.py` (`month_start`, `month_end`, `add_months`,
+  `trailing_months`), so the six-month window is six consecutive calendar months
+  ending on the current one. Every tile also carries the ledger `currency`, and
+  the SPA formats and plots with it.
+  Covered by `tests/test_dashboard_api.py`: the metrics match the ledger, they
+  equal the income statement's totals, they equal the aging reports' totals, the
+  six labels are `Oct 2025 … Mar 2026` with no repeats and no gaps, and a draft
+  moves no tile.
 
 ### A.5 Periods, FX and controls
 
+**Status:** all three findings in this section are fixed — [F-24](#f-24),
+[F-25](#f-25), [F-09](#f-09). The through-line is that a control is only a
+control if it is enforced on every path and leaves a record of itself: a period
+lock that any route can skip, a foreign balance that is never restated, and a
+foreign key the database ignores are all decoration.
+
 <a id="f-24"></a>
-#### F-24 — Accounting periods are barely a control · **P2**
+#### F-24 — Accounting periods are barely a control · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/accounting_periods/__init__.py`, `backend/models/accounting_period.py`.
 - **Issues:** no overlap validation (two closed periods may cover the same date);
@@ -621,9 +815,32 @@ Gaps that make the reports unusable as a book of record:
   lock; the line endpoints and the CSV import still can.
 - **Fix:** validate ranges/overlaps on create, add `reopen` (audited), and call
   `validate_date_is_open()` inside the ledger-sync helpers so no path can skip it.
+- **Fixed:** `services/period_service.py` owns the lifecycle and the API is a thin
+  wrapper around it. Creating a period refuses an impossible range and any overlap
+  with an existing period — an overlap used to let two *closed* periods cover the
+  same date, after which reopening one silently unlocked dates the other had
+  signed off. Closing records `closed_at`/`closed_by` from the authenticated
+  identity (`utils/identity.current_actor`, which understands both a JWT and an API
+  key; the audit columns are `dump_only`, so a client cannot name itself), and
+  refuses to close a period that contains an out-of-balance entry — defence in
+  depth, since the model refuses such an entry in the first place.
+  `POST /api/accounting_periods/<id>/reopen` is the supported undo, recorded as
+  `reopened_at`/`reopened_by` and leaving the fact that it was once closed in
+  place, which is why deleting a closed period is no longer necessary or allowed:
+  `DELETE` refuses a period that is closed, and refuses one that has ever been
+  closed, telling the user to leave it open instead.
+  The lock itself now reaches every path that posts: the document syncs and the
+  payment service already validated their own dates, the journal line rules
+  validate the entry's date whenever it is new or being moved ([F-03](#f-03)), and
+  the CSV import validates each entry ([F-21](#f-21)). The SPA shows the audit
+  columns, offers Reopen, and only offers Delete on a period that was never
+  closed.
+  Covered by `tests/test_period_controls.py`: the impossible range, the overlap,
+  the recorded close, the lock, the audited reopen, the delete refusals, the
+  unbalanced-entry block and the ignored client-supplied actor.
 
 <a id="f-25"></a>
-#### F-25 — Foreign exchange is only realised on payment · **P2**
+#### F-25 — Foreign exchange is only realised on payment · **P2** · ✅ **Fixed**
 
 - **Where:** `backend/services/fx_service.py`, `backend/services/payment_service.py:207-222`.
 - **What happens:** a foreign bill is translated once at its recorded rate and the
@@ -635,9 +852,47 @@ Gaps that make the reports unusable as a book of record:
 - **Fix:** add currency/rate to invoices (symmetry with bills) and a period-end
   revaluation routine that posts unrealised FX to the existing FX gain/loss
   accounts.
+- **Fixed:** the currency, rate and own-currency totals moved into
+  `DocumentMixin`, so an invoice and a bill now share one implementation: an
+  invoice carries `currency`, `exchange_rate`, `rate_source`, `rate_date` and
+  `currency_subtotal`/`currency_tax`/`currency_total`, defaults its currency from
+  the customer, and is posted through `to_base` line by line — which is also what
+  keeps its ledger entry balanced to the cent whatever the rate.
+  `Customer.currency` and `Vendor.currency` are nullable, where an unset value
+  means *the ledger's own currency*; a hard-coded `'USD'` default would have put a
+  yen ledger's invoices in dollars. `Payment.settlement_amount` mirrors
+  `VendorPayment.settlement_amount`, so a foreign receipt converted at a different
+  rate books a **realised** gain or loss instead of leaving a residue on A/R.
+  `fx_service.revalue_foreign_balances(as_of_date, rates)` is the period-end
+  routine (`POST /api/fx/revaluation`, with `GET /api/fx/open-balances` to review
+  what would be revalued): for each currency with an open balance it restates the
+  receivable and the payable at the closing rate, posts the difference to the
+  existing FX gain/loss accounts and reports `reconciles`-style detail per
+  currency. It is dated on the period end and must fall in an open period, and
+  re-running it for the same date rewrites the entry it posted rather than adding a
+  second one. The SPA has a period-end revaluation card on the reports dashboard,
+  and the invoice list and the printed invoice now state the customer's currency
+  rather than the ledger's — `currency_tax_breakdown` is exposed for the printed
+  document so its tax column adds up to its own total instead of mixing the two
+  units (`InvoicePrintView.vue`, pinned by
+  `InvoicePrintView.test.js › prints a foreign invoice entirely in the customer's
+  currency`).
+  Covered by `tests/test_currency_rounding.py`:
+  `test_a_foreign_invoice_is_posted_at_its_recorded_rate`,
+  `test_the_api_accepts_a_foreign_invoice_and_its_rate`,
+  `test_a_foreign_receipt_realises_the_exchange_difference`,
+  `test_open_foreign_balances_are_reported_before_anything_is_posted`,
+  `test_a_period_end_revaluation_posts_the_unrealised_difference`,
+  `test_a_revaluation_rewrites_its_own_entry_rather_than_adding_one`,
+  `test_a_revaluation_needs_a_foreign_currency`,
+  `test_a_revaluation_cannot_land_in_a_closed_period`,
+  `test_the_revaluation_endpoints_are_reachable`,
+  `test_a_vendor_payment_still_realises_its_exchange_difference`,
+  `test_a_counterparty_can_be_left_in_the_ledger_currency` and
+  `test_an_invoice_defaults_to_the_ledger_currency_when_the_customer_has_none`.
 
 <a id="f-09"></a>
-#### F-09 — SQLite foreign keys are never enabled, so integrity is ORM-only · **P2**
+#### F-09 — SQLite foreign keys are never enabled, so integrity is ORM-only · **P2** · ✅ **Fixed**
 
 - **Where:** no `PRAGMA foreign_keys=ON` anywhere in the codebase (grep), and no
   SQLAlchemy `connect` event to set it; `backend/config.py:46` defaults to SQLite.
@@ -653,6 +908,28 @@ Gaps that make the reports unusable as a book of record:
 - **Fix:** enable `PRAGMA foreign_keys=ON` for SQLite (via a `connect` event), add
   `ondelete` semantics where appropriate, and add a delete guard on `Tax`,
   `Account` and `Item` when referenced by posted documents.
+- **Fixed:** `backend/extensions.py` registers a `connect` listener that turns
+  `PRAGMA foreign_keys=ON` on for every SQLite connection, so the constraints in
+  the models are real on the default backend. Migrations run with it **off** —
+  `migrations/env.py` says so explicitly — because Alembic's SQLite batch mode
+  recreates a table by dropping and renaming it, which no dependent row could
+  survive; the model-level cascade rules the ORM already had keep the behaviour
+  identical while enforcement catches anything they miss (the one test fixture
+  that inserted an `api_keys` row against a non-existent user had to start creating
+  the user, which is the point).
+  Delete semantics are owned by the ORM's cascades rather than by database-level
+  `ondelete` actions, deliberately: with enforcement on, a database action would
+  *silently* cascade or nullify, whereas the current behaviour refuses. What the
+  finding actually asked for is a message rather than an `IntegrityError`, so
+  `utils/guards.py` adds one for each of the three records — an `Account` with
+  journal or document lines, a `Tax` on any document line or item, and an `Item` on
+  a posted document are each refused with a sentence naming the counts and telling
+  the user to deactivate the record instead of erasing the history that refers to
+  Enforcement is proved by the suite as a whole — every test now runs against a
+  database that refuses an orphan, and the one fixture that inserted an
+  `api_keys` row against a non-existent user had to start creating the user — and
+  the migration side is covered by `tests/test_migrations.py`, which builds the
+  whole history from scratch and from a populated legacy database on every run.
 
 ---
 
@@ -980,37 +1257,46 @@ Grouped by what they block. "Backend" / "Frontend" notes where the gap sits.
 [S-01](#s-01) default admin · [S-02](#s-02) admin enforcement on
 `/api/users`, `/api/api-keys`, `/api/settings` · [F-01](#f-01) remove the payment
 fallback ✅ · [F-02](#f-02) `status`/number fields `dump_only` ✅ ·
-[F-03](#f-03) line-level balance listeners · [F-04](#f-04) delete drafts only ✅ ·
+[F-03](#f-03) line-level balance listeners ✅ · [F-04](#f-04) delete drafts only ✅ ·
 [F-05](#f-05)/[F-06](#f-06) reverse instead of delete; clean up `PAY`/`VPAY` ✅.
 
 **Phase 2 — make the numbers true (P1 financial).**
 [F-07](#f-07) drafts out of balances and aging ✅ · [F-08](#f-08) freeze posted
 documents ✅ · [F-10](#f-10)/[F-11](#f-11) payment validation ✅ · [F-14](#f-14)
-dashboard on the report functions · [F-16](#f-16) snapshot tax rates ·
-[F-17](#f-17) guard account type changes.
+dashboard on the report functions ✅ · [F-16](#f-16) snapshot tax rates ✅ ·
+[F-17](#f-17) guard account type changes ✅.
 
 **Phase 3 — controls and evidence.**
 [S-17](#s-17) audit log · [F-24](#f-24) periods (validate, reopen, enforce in
-every path) · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ·
+every path) ✅ · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ·
 [S-07](#s-07)/[S-08](#s-08) API-key scopes · [S-03](#s-03) CORS allow-list ·
-**Q-07** tests for each invariant fixed above.
+**Q-07** tests for each invariant fixed above ✅ (for every item fixed so far).
 
 **Phase 4 — close the product gaps.**
-**M-01** bank reconciliation · **M-02** trial balance + GL detail ·
+**M-01** bank reconciliation · **M-02** trial balance + GL detail ✅ ·
 **M-03** credit notes · **M-06**/**M-07** attachments and PDF
-delivery · **M-09** tax return · **M-13** year-end close ·
-**M-10** multi-tenancy (architectural; decide deliberately).
+delivery · **M-09** tax return ✅ · **M-13** year-end close ✅ (opening balances
+remain) · **M-10** multi-tenancy (architectural; decide deliberately).
 
 **Done since this review.** [A.1 Payments](#a1-payments) in full —
 [F-01](#f-01), [F-10](#f-10), [F-11](#f-11), [F-12](#f-12) and
 [F-13](#f-13) — with the regression tests in `tests/test_payment_controls.py`;
-and [A.2 Documents](#a2-documents-invoices-and-bills) in full —
+[A.2 Documents](#a2-documents-invoices-and-bills) in full —
 [F-02](#f-02), [F-04](#f-04), [F-05](#f-05), [F-06](#f-06), [F-07](#f-07),
 [F-08](#f-08), [F-19](#f-19) and [F-22](#f-22) — with the regression tests in
-`tests/test_document_controls.py`. The suite is now 338 backend tests and 143
-frontend tests, all green, and `tests/test_migrations.py` covers the schema the
-two fixes added (`invoices.cancelled_date`, `bills.cancelled_date` and the
-`document_sequences` counter).
+`tests/test_document_controls.py`; and the three remaining sections —
+[A.3](#a3-journal-entries-and-the-general-ledger) ([F-03](#f-03),
+[F-21](#f-21), [F-18](#f-18), [F-15](#f-15)), [A.4](#a4-posting-rules-taxes-and-currency)
+([F-16](#f-16), [F-17](#f-17), [F-20](#f-20), [F-14](#f-14)) and
+[A.5](#a5-periods-fx-and-controls) ([F-24](#f-24), [F-25](#f-25),
+[F-09](#f-09)) — with the regression tests in `tests/test_ledger_controls.py`,
+`tests/test_period_controls.py`, `tests/test_report_detail.py` and
+`tests/test_currency_rounding.py`. The suite is now 408 backend tests and 257
+frontend tests, all green, `flask db heads` == `flask db current` ==
+`d41c8e7f0a52`, and `tests/test_migrations.py` covers the schema every fix added —
+the void dates and the number counter, and now the cash-flow category, the exact
+tax rate, the audited period close, the foreign-currency invoice columns and the
+widened monetary precision.
 
 The shape of the A.2 fix, in one paragraph: a document's `status` is now the
 ledger's view of it rather than a field a client may write, so only a `draft` can
@@ -1021,6 +1307,24 @@ keeps the document, its number and the entry it posted, and posts a reversing
 entry dated on the day of the void. Invoice numbers come from a counter that
 never goes backwards. The Appendix A recipes for F-01, F-02, F-04/F-06, F-05 and
 F-07 have been updated to the behaviour they now produce.
+
+The shape of the A.3–A.5 fix, in one paragraph: the ledger is written through a
+function that validates, never straight into a table — `models.journal.check_journal_lines`
+behind a session listener for every line write, `validate_journal_entry` for every
+posting, `validate_date_is_open` from every path that posts, and one savepoint per
+entry in the CSV import — so the balance invariant, the closed-period lock and the
+provenance of an entry apply wherever a row appears; a correction to something
+already reported is a *reversal* (`POST /api/journal_entries/<id>/reverse`) rather
+than a rewrite, and an entry the ledger derived from a document belongs to that
+document. Every figure a report prints comes from journal lines and leaves as a
+string in the ledger currency, rounded to that currency's own minor unit; the
+cash-flow statement is built from an explicit section per account so it
+reconciles by construction; the dashboard is a view of the reports; a posted tax
+rate, a posted account type and a closed period are all fixed; and a foreign
+invoice, like a foreign bill, is posted at a recorded rate, realised on payment
+and revalued at a period end. The Appendix A recipes for F-03, F-14, F-24 and
+F-25 have been added, and F-03's has been rewritten to the behaviour it now
+produces.
 
 ---
 
@@ -1057,14 +1361,31 @@ client.post(f'/api/invoices/{id}/post', headers=H)
 # -> 400 {"message": "Transaction date 2024-01-15 falls within a closed accounting period."}
 ```
 
-**F-03 — unbalancing a posted entry**
+**F-03 — unbalancing a posted entry** *(fixed: the line is refused and the ledger stays balanced)*
 
 ```python
 je = ...                      # balanced entry: D 100 cash / C 100 sales
 je.lines[0].debit = Decimal('500')
 db.session.commit()
-je.is_balanced()              # False
-sum(debit - credit)           # 400.00
+# -> ValueError: Journal entry is not balanced. Total Debits: 500.00, Total Credits: 100.00
+db.session.rollback()
+je.is_balanced()              # True ; sum(debit - credit) == 0.00
+
+# The line endpoints cannot be used to get around it:
+client.put(f'/api/journal_entry_lines/{line_id}', json={"debit": "500.00"}, headers=H)
+# -> 405 {"message": "A journal entry is posted as a complete, balanced set of lines. ..."}
+client.post(f'/api/journal_entry_lines', json={"journal_entry_id": je.id, ...}, headers=H)
+# -> 405
+
+# The correction path keeps the original and posts its mirror image:
+client.post(f'/api/journal_entries/{je.id}/reverse', headers=H)
+# -> 201 {"transaction_type": "Reversal", "reference": "REV-<id>", ...}
+client.post(f'/api/journal_entries/{je.id}/reverse', headers=H)
+# -> 400 {"message": "Journal entry <id> has already been reversed by entry <n>."}
+
+# An entry the ledger posted from a document belongs to that document:
+client.put(f'/api/journal_entries/{invoice_entry_id}', json={"memo": "x"}, headers=H)
+# -> 400 {"message": "... was posted by the ledger from INV <id> and is read-only. ..."}
 ```
 
 **F-04 / F-06 — delete erases or orphans ledger entries**
@@ -1109,16 +1430,86 @@ be voided: its own entry stays and a `BILLR` reversal is posted against it.
 # one DRAFT invoice, total 100, no posting
 Customer.query.first().balance                     # 0.00
 get_account_balance(ar_account.id)                 # 0
-get_ar_aging(date.today())['summary']['total']     # 0.0
+get_ar_aging(date.today())['summary']['total']     # '0.00'
 get_integrity_check()['ar_subsidiary']['status']   # 'pass'
 ```
 
-**F-14 — dashboard month labels**
+**F-21 — the CSV journal import** *(fixed: one savepoint per entry, a dry run, no imported provenance)*
 
 ```python
-first = date(2026, 3, 1)
-[ (first - timedelta(days=i*30)).strftime('%Y-%m') for i in range(5, -1, -1) ]
-# ['2025-10', '2025-11', '2025-12', '2025-12', '2026-01', '2026-03']  <- no February
+# a file with one balanced entry and one that does not balance
+client.post('/api/journal_entries/bulk-import?dry_run=1', data={'file': (...)}, headers=H)
+# -> 200 {"count": 1, "failed": 1, "dry_run": true,
+#         "results": [{"row": 2, "status": "valid", ...},
+#                     {"row": 4, "status": "error", "message": "... not balanced ..."}],
+#         "errors": ["Row 4: ..."]}
+# JournalEntry.query.count() == 0        -- a dry run writes nothing
+client.post('/api/journal_entries/bulk-import', data={'file': (...)}, headers=H)
+# -> 201 ; only the balanced entry exists, and its source_module/source_id are None
+# even when the file carried an INV/42 pair.
+```
+
+**F-14 — dashboard month labels** *(fixed: real calendar months, and the tiles come from the ledger)*
+
+```python
+get_monthly_activity(date(2026, 3, 15), months=6)
+# ['Oct 2025', 'Nov 2025', 'Dec 2025', 'Jan 2026', 'Feb 2026', 'Mar 2026']
+# -> six consecutive months, no repeats, no gaps
+
+# One DRAFT invoice of 999 and one POSTED invoice of 1000:
+client.get('/api/dashboard', headers=H).get_json()['metrics']
+# {'currency': 'USD', 'revenue': '1000.00', 'expenses': '400.00',
+#  'net_income': '600.00', 'outstanding_ar': '1000.00',
+#  'outstanding_ap': '400.00', 'cash_balance': '5000.00'}
+# -> the same numbers get_income_statement / get_ar_aging / get_ap_aging report
+```
+
+**F-24 — a period is a control** *(fixed: validated, audited, reopenable)*
+
+```python
+client.post('/api/accounting_periods', json={"name": "P", "start_date": "2026-12-31",
+                                             "end_date": "2026-01-01"}, headers=H)
+# -> 400 {"message": "... the start date cannot be after the end date."}
+client.post('/api/accounting_periods', json={"name": "P2", "start_date": "2026-06-01",
+                                             "end_date": "2026-12-31"}, headers=H)
+# -> 400 {"message": "... overlaps the existing period 'P' ..."}
+
+client.post(f'/api/accounting_periods/{id}/close', json={"closed_by": "eve"}, headers=H)
+# -> 200 {"is_closed": true, "closed_by": "admin", "closed_at": "..."}   # the claim is ignored
+validate_date_is_open(date(2026, 5, 1))
+# -> ValueError: Transaction date 2026-05-01 falls within a closed accounting period.
+
+client.post(f'/api/accounting_periods/{id}/reopen', headers=H)
+# -> 200 {"is_closed": false, "reopened_by": "admin", "closed_by": "admin"}
+client.delete(f'/api/accounting_periods/{id}', headers=H)
+# -> 400 {"message": "'P' has been closed before (by admin), so it is part of the
+#           audit trail and cannot be deleted. ..."}
+```
+
+**F-25 — a foreign invoice and a period-end revaluation**
+
+```python
+# customer.currency == 'EUR'; the invoice defaults to it
+invoice = Invoice(customer_id=1, invoice_number="INV-EUR", issue_date=d, due_date=d,
+                  exchange_rate=Decimal('1.10'))     # one line of 100.00 EUR
+post_invoice(invoice.id)
+invoice.currency          # 'EUR'
+invoice.currency_total    # Decimal('100.00')   -- as the customer printed it
+invoice.total             # Decimal('110.00')   -- what the ledger posts
+
+# Received 112.00 for a 110.00 receivable: a realised gain of 2.00
+apply_payment(amount=Decimal('110.00'), date_paid=d, customer_id=1, invoice_id=invoice.id,
+              settlement_amount=Decimal('112.00'))
+get_account_balance(ar.id)                       # 0.00
+get_account_balance(cash.id)                     # 112.00
+get_account_balance(fx_gain.id)                  # -2.00
+
+# A bill in EUR at 1.10 for 100 EUR is a 110.00 payable; at a 1.20 closing rate:
+client.post('/api/fx/revaluation', json={"as_of_date": d.isoformat(),
+                                         "rates": {"EUR": "1.20"}}, headers=H)
+# -> 201 {"rows": [{"currency": "EUR", "payable_booked": "110.00",
+#                   "payable_revalued": "120.00", "net_difference": "-10.00", ...}]}
+# -> 400 on a second run for a date in a closed period, or for a base currency
 ```
 
 **S-02 — privilege escalation**

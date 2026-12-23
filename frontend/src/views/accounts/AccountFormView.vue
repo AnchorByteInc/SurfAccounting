@@ -1,76 +1,119 @@
 <template>
   <div class="max-w-2xl mx-auto space-y-6">
+    <p v-if="errorMessage" class="card text-error text-sm" role="alert">
+      {{ errorMessage }}
+    </p>
+
     <form @submit.prevent="handleSubmit" class="card space-y-6">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div class="form-group">
-          <label class="form-label">Code *</label>
+          <label class="form-label" for="account_code">Code *</label>
           <input
+            id="account_code"
             v-model="form.code"
             type="text"
             required
             class="form-input"
             placeholder="e.g. 1000"
           />
-          <p v-if="errors.code" class="text-error text-xs mt-2">
-            {{ errors.code[0] || errors.code }}
-          </p>
+          <FormFieldError :errors="errors.code" />
         </div>
         <div class="form-group">
-          <label class="form-label">Name *</label>
+          <label class="form-label" for="account_name">Name *</label>
           <input
+            id="account_name"
             v-model="form.name"
             type="text"
             required
             class="form-input"
             placeholder="Account name"
           />
-          <p v-if="errors.name" class="text-error text-xs mt-2">
-            {{ errors.name[0] || errors.name }}
-          </p>
+          <FormFieldError :errors="errors.name" />
         </div>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div class="form-group">
-          <label class="form-label">Type *</label>
-          <select v-model="form.type" required class="form-select">
+          <label class="form-label" for="account_type">Type *</label>
+          <select
+            id="account_type"
+            v-model="form.type"
+            required
+            class="form-select"
+          >
             <option value="" disabled>Select Type</option>
             <option v-for="type in accountTypes" :key="type" :value="type">
               {{ type }}
             </option>
           </select>
-          <p v-if="errors.type" class="text-error text-xs mt-2">
-            {{ errors.type[0] || errors.type }}
+          <p class="text-xs text-muted mt-1">
+            An account's type decides which statement its balance lands on, so
+            it can only be changed while the account has no postings.
           </p>
+          <FormFieldError :errors="errors.type" />
         </div>
         <div class="form-group">
-          <label class="form-label">Subtype</label>
+          <label class="form-label" for="account_subtype">Subtype</label>
           <input
+            id="account_subtype"
             v-model="form.subtype"
             type="text"
             class="form-input"
             placeholder="e.g. Bank, Accounts Receivable"
           />
-          <p v-if="errors.subtype" class="text-error text-xs mt-2">
-            {{ errors.subtype[0] || errors.subtype }}
-          </p>
+          <FormFieldError :errors="errors.subtype" />
         </div>
       </div>
 
       <div class="form-group">
-        <label class="form-label">Parent Account</label>
-        <select v-model="form.parent_id" class="form-select">
+        <label class="form-label" for="account_cash_flow_category">
+          Cash Flow Category
+        </label>
+        <select
+          id="account_cash_flow_category"
+          v-model="form.cash_flow_category"
+          class="form-select"
+          :disabled="cashFlowIsFixed"
+        >
+          <option
+            v-for="option in cashFlowOptions"
+            :key="option.label"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+        <p v-if="cashFlowIsFixed" class="text-xs text-muted mt-1">
+          A {{ form.type.toLowerCase() }} account is always operating: revenue
+          and expenses are net income, which the statement of cash flows reports
+          in its operating section. The choice is not offered for this type.
+        </p>
+        <p v-else class="text-xs text-muted mt-1">
+          Which section of the statement of cash flows this account's movements
+          belong in. Left to derive, the type and subtype decide it — a bank
+          account is cash, a loan is financing, and most others are operating.
+        </p>
+        <FormFieldError :errors="errors.cash_flow_category" />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="account_parent">Parent Account</label>
+        <select
+          id="account_parent"
+          v-model="form.parent_id"
+          class="form-select"
+        >
           <option :value="null">None (Root)</option>
           <option v-for="acc in availableParents" :key="acc.id" :value="acc.id">
             {{ acc.code }} - {{ acc.name }}
           </option>
         </select>
-        <p v-if="errors.parent_id" class="text-error text-xs mt-2">
-          {{ errors.parent_id[0] || errors.parent_id }}
-        </p>
+        <FormFieldError :errors="errors.parent_id" />
       </div>
 
-      <!-- Wraps on a phone so the two switches never push each other off-screen. -->
+      <!-- The system flag protects the accounts the application itself posts to
+           (A/R, A/P, the FX accounts). The API sets it and ignores it on write,
+           so it is reported here rather than offered as a switch. -->
       <div class="flex flex-wrap items-center gap-x-8 gap-y-3">
         <div class="flex items-center space-x-3">
           <label class="switch">
@@ -79,13 +122,10 @@
           </label>
           <span class="form-label mb-0">Active</span>
         </div>
-        <div class="flex items-center space-x-3">
-          <label class="switch">
-            <input type="checkbox" v-model="form.is_system" />
-            <span class="slider"></span>
-          </label>
-          <span class="form-label mb-0">System Account</span>
-        </div>
+        <p v-if="isSystem" class="text-xs text-muted">
+          <span class="badge badge-primary">System account</span>
+          This account is used by the ledger itself and cannot be deleted.
+        </p>
       </div>
 
       <div class="pt-6 border-t border-divider flex justify-end">
@@ -101,6 +141,7 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import accountService from "../../services/accountService";
+import FormFieldError from "../../components/FormFieldError.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 
 const route = useRoute();
@@ -109,19 +150,40 @@ const router = useRouter();
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
 const errors = ref({});
+const errorMessage = ref("");
 const accounts = ref([]);
+//: `is_system` is the API's to set; the form only reports it.
+const isSystem = ref(false);
 
 const accountTypes = ["Asset", "Liability", "Equity", "Revenue", "Expense"];
+
+//: The statement-of-cash-flows sections an account may be pinned to. `null` is
+//: the first choice on purpose: the statement derives the section from the
+//: account's type and subtype, which is right for all but a handful of accounts.
+const cashFlowOptions = [
+  { value: null, label: "Derive from type and subtype" },
+  { value: "cash", label: "Cash and cash equivalents" },
+  { value: "operating", label: "Operating" },
+  { value: "investing", label: "Investing" },
+  { value: "financing", label: "Financing" },
+];
 
 const form = ref({
   code: "",
   name: "",
   type: "",
   subtype: "",
+  cash_flow_category: null,
   parent_id: null,
   is_active: true,
-  is_system: false,
 });
+
+//: Revenue and expense accounts *are* net income, which the statement reports in
+//: its operating section; the API always answers `operating` for them whatever
+//: the column holds, so pinning one elsewhere is not offered here either.
+const cashFlowIsFixed = computed(() =>
+  ["Revenue", "Expense"].includes(form.value.type),
+);
 
 const fetchAccounts = async () => {
   try {
@@ -142,27 +204,36 @@ const fetchAccount = async () => {
   if (!isEdit.value) return;
   try {
     const response = await accountService.getAccount(route.params.id);
-    const { code, name, type, subtype, parent_id, is_active, is_system } =
-      response.data;
+    const {
+      code,
+      name,
+      type,
+      subtype,
+      cash_flow_category,
+      parent_id,
+      is_active,
+      is_system,
+    } = response.data;
     form.value = {
       code,
       name,
       type,
       subtype: subtype || "",
+      cash_flow_category: cash_flow_category || null,
       parent_id: parent_id || null,
       is_active,
-      is_system: is_system || false,
     };
+    isSystem.value = is_system || false;
   } catch (error) {
     console.error("Failed to fetch account:", error);
-    alert("Failed to load account data.");
-    router.push("/settings/accounts");
+    errorMessage.value = apiErrorMessage(error, "Failed to load account data.");
   }
 };
 
 const handleSubmit = async () => {
   submitting.value = true;
   errors.value = {};
+  errorMessage.value = "";
 
   // Create a copy of form to send
   const payload = { ...form.value };
@@ -176,11 +247,15 @@ const handleSubmit = async () => {
     router.push("/settings/accounts");
   } catch (error) {
     console.error("Failed to save account:", error);
-    // Field messages are shown next to their input; a 400 that names no field
-    // has to be told instead of silently dropped.
+    // Field messages are shown next to their input — a `type` change on an
+    // account that already has postings comes back as `{"type": ["..."]}` — and
+    // a failure that names no field has to be told instead of silently dropped.
     errors.value = fieldErrors(error);
     if (Object.keys(errors.value).length === 0) {
-      alert(apiErrorMessage(error, "An error occurred while saving."));
+      errorMessage.value = apiErrorMessage(
+        error,
+        "An error occurred while saving.",
+      );
     }
   } finally {
     submitting.value = false;

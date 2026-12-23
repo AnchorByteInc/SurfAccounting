@@ -45,19 +45,25 @@
           <div class="space-y-2 px-4">
             <div
               v-for="item in reportData.revenue"
-              :key="item.account_name"
-              class="flex justify-between text-on-surface"
+              :key="item.account_code"
+              class="flex justify-between gap-4"
             >
-              <span>{{ item.account_name }}</span>
-              <span class="font-medium">{{
-                formatCurrency(item.balance)
+              <AccountRowLabel
+                :label="item.account_name"
+                :level="item.level"
+                :is-active="item.is_active"
+              />
+              <span class="font-medium text-on-surface whitespace-nowrap">{{
+                formatMoney(item.balance, reportData.currency)
               }}</span>
             </div>
             <div
               class="flex justify-between pt-3 border-t border-divider font-bold text-on-surface mt-4"
             >
               <span>Total Revenue</span>
-              <span>{{ formatCurrency(reportData.total_revenue) }}</span>
+              <span>{{
+                formatMoney(reportData.total_revenue, reportData.currency)
+              }}</span>
             </div>
           </div>
         </section>
@@ -72,19 +78,25 @@
           <div class="space-y-2 px-4">
             <div
               v-for="item in reportData.expenses"
-              :key="item.account_name"
-              class="flex justify-between text-on-surface"
+              :key="item.account_code"
+              class="flex justify-between gap-4"
             >
-              <span>{{ item.account_name }}</span>
-              <span class="font-medium">{{
-                formatCurrency(item.balance)
+              <AccountRowLabel
+                :label="item.account_name"
+                :level="item.level"
+                :is-active="item.is_active"
+              />
+              <span class="font-medium text-on-surface whitespace-nowrap">{{
+                formatMoney(item.balance, reportData.currency)
               }}</span>
             </div>
             <div
               class="flex justify-between pt-3 border-t border-divider font-bold text-on-surface mt-4"
             >
               <span>Total Expenses</span>
-              <span>{{ formatCurrency(reportData.total_expenses) }}</span>
+              <span>{{
+                formatMoney(reportData.total_expenses, reportData.currency)
+              }}</span>
             </div>
           </div>
         </section>
@@ -97,10 +109,12 @@
             <span>Net Income</span>
             <span
               :class="
-                reportData.net_income >= 0 ? 'text-primary' : 'text-error'
+                Number(reportData.net_income) >= 0
+                  ? 'text-primary'
+                  : 'text-error'
               "
             >
-              {{ formatCurrency(reportData.net_income) }}
+              {{ formatMoney(reportData.net_income, reportData.currency) }}
             </span>
           </div>
         </div>
@@ -112,6 +126,8 @@
 <script setup>
 import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
+import { formatMoney } from "../../utils/currencies";
+import AccountRowLabel from "../../components/AccountRowLabel.vue";
 import DateInput from "../../components/DateInput.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
@@ -138,13 +154,6 @@ const fetchReport = async () => {
   } finally {
     loading.value = false;
   }
-};
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 };
 
 const exportPDF = () => {

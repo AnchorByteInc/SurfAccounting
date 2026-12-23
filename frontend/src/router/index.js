@@ -159,6 +159,38 @@ const routes = [
         meta: { pageTitle: "A/P Aging", backPath: "/reports" },
       },
       {
+        path: "reports/trial-balance",
+        name: "TrialBalance",
+        component: () => import("../views/reports/TrialBalanceView.vue"),
+        meta: { pageTitle: "Trial Balance", backPath: "/reports" },
+      },
+      {
+        path: "reports/general-ledger",
+        name: "GeneralLedger",
+        component: () => import("../views/reports/GeneralLedgerView.vue"),
+        meta: { pageTitle: "General Ledger", backPath: "/reports" },
+      },
+      {
+        path: "reports/tax-return",
+        name: "TaxReturn",
+        component: () => import("../views/reports/TaxReturnView.vue"),
+        meta: { pageTitle: "Tax Return", backPath: "/reports" },
+      },
+      {
+        path: "reports/customer-statement",
+        name: "CustomerStatement",
+        component: () => import("../views/reports/StatementView.vue"),
+        props: { kind: "customer" },
+        meta: { pageTitle: "Customer Statement", backPath: "/reports" },
+      },
+      {
+        path: "reports/vendor-statement",
+        name: "VendorStatement",
+        component: () => import("../views/reports/StatementView.vue"),
+        props: { kind: "vendor" },
+        meta: { pageTitle: "Vendor Statement", backPath: "/reports" },
+      },
+      {
         path: "reports/integrity-check",
         name: "IntegrityCheck",
         component: () => import("../views/reports/IntegrityCheckView.vue"),

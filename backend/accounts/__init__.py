@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.account import Account
+from ..utils.guards import ensure_account_is_unused
 from .schemas import account_schema, accounts_schema
 
 accounts_bp = Blueprint('accounts', __name__)
@@ -124,9 +125,16 @@ def delete_account(id):
     account = db.get_or_404(Account, id)
     if account.is_system:
         return jsonify({"message": "Cannot delete system account"}), 400
-    db.session.delete(account)
-    db.session.commit()
-    return jsonify({"message": "Account deleted"}), 200
+    try:
+        # An account the ledger still posts to cannot be erased: the journal lines
+        # that name it are the history of those postings (F-09).
+        ensure_account_is_unused(account)
+        db.session.delete(account)
+        db.session.commit()
+        return jsonify({"message": "Account deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
 
 @accounts_bp.route('/accounts/status', methods=['GET'])
 def status():
@@ -134,87 +142,112 @@ def status():
 
 @accounts_bp.route('/accounts/bulk-import', methods=['POST'])
 def bulk_import_accounts():
+    """Import a chart of accounts from a CSV (F-17).
+
+    Every row goes through `account_schema`, the same validator the API uses, so
+    a row cannot introduce a type the reports do not know about — the importer
+    used to build `Account(...)` by hand and accept any string, which silently
+    dropped the account out of every report filter. Each row is its own
+    savepoint, so one duplicate code costs that row rather than the whole file.
+    """
     if 'file' not in request.files:
         return jsonify({"message": "No file part"}), 400
     file = request.files['file']
     if file.filename == '':
         return jsonify({"message": "No selected file"}), 400
-    
+
     if not file.filename.endswith('.csv'):
         return jsonify({"message": "File must be a CSV"}), 400
 
     try:
         content = file.stream.read().decode("utf-8-sig")
-        stream = io.StringIO(content, newline=None)
-        reader = csv.DictReader(stream)
-        
-        # Normalize headers: lowercase, strip, and replace spaces with underscores
-        if reader.fieldnames:
-            reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
-        
-        count = 0
-        errors = []
-        
-        type_mapping = {
-            'Bank': 'Asset',
-            'Accounts Receivable': 'Asset',
-            'Current Assets': 'Asset',
-            'Property, Plant & Equipment': 'Asset',
-            'Accounts Payable': 'Liability',
-            'Credit Card': 'Liability',
-            'Other Current Liabilities': 'Liability',
-            'Long-term Liabilities': 'Liability',
-            'Equity': 'Equity',
-            'Income': 'Revenue',
-            'Cost of Goods Sold': 'Expense',
-            'Expenses': 'Expense'
-        }
-        
-        for i, row in enumerate(reader):
-            try:
-                name = row.get('name')
-                code = row.get('code')
-                account_type = row.get('type')
-                
-                if not name or not code or not account_type:
-                    errors.append(f"Row {i+1}: Missing required fields (name, code, type)")
-                    continue
+    except UnicodeDecodeError:
+        return jsonify({"message": "The file is not valid UTF-8 text."}), 400
 
-                # Normalize account type
-                if account_type in type_mapping:
-                    if not row.get('subtype'):
-                        row['subtype'] = account_type
-                    account_type = type_mapping[account_type]
-                
-                parent_id = None
-                parent_code = row.get('parent_code')
-                if parent_code:
-                    parent = Account.query.filter_by(code=parent_code).first()
-                    if parent:
-                        parent_id = parent.id
-                    else:
-                        # Optional: search in the current session if we want to support hierarchy in one go
-                        pass
+    stream = io.StringIO(content, newline=None)
+    reader = csv.DictReader(stream)
 
-                new_account = Account(
-                    name=name,
-                    code=code,
-                    type=account_type,
-                    subtype=row.get('subtype'),
-                    parent_id=parent_id,
-                    is_active=row.get('is_active', 'true').lower() == 'true'
-                )
-                db.session.add(new_account)
-                count += 1
-            except Exception as e:
-                errors.append(f"Row {i+1}: {e!s}")
-        
-        db.session.commit()
-        return jsonify({
-            "message": f"Successfully imported {count} accounts",
-            "count": count,
-            "errors": errors
-        }), 201
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500
+    # Normalize headers: lowercase, strip, and replace spaces with underscores
+    if reader.fieldnames:
+        reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
+
+    type_mapping = {
+        'Bank': 'Asset',
+        'Accounts Receivable': 'Asset',
+        'Current Assets': 'Asset',
+        'Property, Plant & Equipment': 'Asset',
+        'Accounts Payable': 'Liability',
+        'Credit Card': 'Liability',
+        'Other Current Liabilities': 'Liability',
+        'Long-term Liabilities': 'Liability',
+        'Equity': 'Equity',
+        'Income': 'Revenue',
+        'Cost of Goods Sold': 'Expense',
+        'Expenses': 'Expense'
+    }
+
+    count = 0
+    errors = []
+
+    for i, row in enumerate(reader, start=2):  # row 1 is the header
+        try:
+            name = (row.get('name') or '').strip()
+            code = (row.get('code') or '').strip()
+            account_type = (row.get('type') or '').strip()
+
+            if not name or not code or not account_type:
+                raise ValueError("missing required fields (name, code, type)")
+
+            # Normalize account type
+            subtype = (row.get('subtype') or '').strip() or None
+            if account_type in type_mapping:
+                subtype = subtype or account_type
+                account_type = type_mapping[account_type]
+
+            payload = {
+                'name': name,
+                'code': code,
+                'type': account_type,
+                'subtype': subtype,
+                'is_active': (row.get('is_active') or 'true').strip().lower() == 'true',
+            }
+
+            parent_code = (row.get('parent_code') or '').strip()
+            if parent_code:
+                parent = Account.query.filter_by(code=parent_code).first()
+                if parent is None:
+                    raise ValueError(f"parent code {parent_code} not found")
+                payload['parent_id'] = parent.id
+
+            account = account_schema.load(payload)
+        except (ValueError, ValidationError) as error:
+            errors.append(f"Row {i}: {_describe(error)}")
+            continue
+
+        savepoint = db.session.begin_nested()
+        try:
+            db.session.add(account)
+            db.session.flush()
+            savepoint.commit()
+            count += 1
+        except IntegrityError as error:
+            savepoint.rollback()
+            errors.append(f"Row {i}: {_describe(error)}")
+
+    db.session.commit()
+    return jsonify({
+        "message": f"Successfully imported {count} accounts",
+        "count": count,
+        "failed": len(errors),
+        "errors": errors
+    }), 201
+
+
+def _describe(error):
+    """A one-line description of a per-row failure."""
+    if isinstance(error, ValidationError):
+        return "; ".join(
+            f"{field}: {' '.join(messages) if isinstance(messages, list) else messages}"
+            for field, messages in error.messages.items()
+        )
+    return str(error)

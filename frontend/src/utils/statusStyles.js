@@ -25,5 +25,13 @@ export const billStatusClasses = {
 
 export const fallbackStatusClasses = mutedStatusClasses;
 
+// Statuses of one row of a CSV import: a row that was written ("imported"), one
+// that a dry run would write ("valid") and one that was refused ("error").
+export const importRowStatusClasses = {
+  imported: "bg-green-100 text-green-800",
+  valid: "badge-primary",
+  error: "bg-red-100 text-red-800",
+};
+
 export const resolveStatusClasses = (status, statusClasses) =>
   statusClasses?.[status] || fallbackStatusClasses;

@@ -84,6 +84,7 @@ def create_app(config_class=Config):
     from .bills import bills_bp
     from .customers import customers_bp
     from .dashboard import dashboard_bp
+    from .fx import fx_bp
     from .invoices import invoices_bp
     from .items import items_bp
     from .journals import journals_bp
@@ -105,6 +106,7 @@ def create_app(config_class=Config):
     app.register_blueprint(payments_bp, url_prefix='/api')
     app.register_blueprint(dashboard_bp, url_prefix='/api')
     app.register_blueprint(reports_bp, url_prefix='/api')
+    app.register_blueprint(fx_bp, url_prefix='/api')
     app.register_blueprint(accounting_periods_bp, url_prefix='/api')
     app.register_blueprint(taxes_bp, url_prefix='/api')
     app.register_blueprint(items_bp, url_prefix='/api')

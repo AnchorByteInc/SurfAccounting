@@ -81,8 +81,18 @@
               {{ invoice.issue_date }}
             </td>
             <td class="whitespace-nowrap text-muted">{{ invoice.due_date }}</td>
-            <td class="whitespace-nowrap font-bold text-right">
-              ${{ Number(invoice.total).toFixed(2) }}
+            <td class="whitespace-nowrap font-bold text-right text-on-surface">
+              {{ formatMoney(invoice.total, invoice.base_currency) }}
+              <!-- A foreign invoice is listed at what it posts, with the amount
+                   the customer was billed underneath. -->
+              <div
+                v-if="
+                  invoice.currency && invoice.currency !== invoice.base_currency
+                "
+                class="text-xs font-normal text-muted"
+              >
+                {{ formatMoney(invoice.currency_total, invoice.currency) }}
+              </div>
             </td>
             <td class="whitespace-nowrap">
               <StatusPill
@@ -142,6 +152,7 @@ import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { formatMoney } from "../../utils/currencies";
 import {
   canDelete,
   canVoid,

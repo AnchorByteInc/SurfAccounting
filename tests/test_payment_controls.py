@@ -452,7 +452,9 @@ def test_the_amount_of_a_posted_payment_cannot_be_edited(client, auth_headers, a
         entry = JournalEntry.query.filter_by(
             source_module="PAY", source_id=payment_id
         ).one()
-        assert entry.lines[0].debit == Decimal("100.00")
+        # The entry is unchanged: 100.00 still left the receivable.
+        assert sum(line.debit for line in entry.lines) == Decimal("100.00")
+        assert sum(line.credit for line in entry.lines) == Decimal("100.00")
 
 
 def test_a_descriptive_edit_keeps_the_entry_in_step(client, auth_headers, app):

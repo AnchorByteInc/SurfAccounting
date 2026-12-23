@@ -1,0 +1,121 @@
+import { mount, flushPromises } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import JournalFormView from "../JournalFormView.vue";
+import journalService from "../../../services/journalService";
+import accountService from "../../../services/accountService";
+import settingsService from "../../../services/settingsService";
+import { useRouter, useRoute } from "vue-router";
+
+vi.mock("vue-router", () => ({
+  useRouter: vi.fn(() => ({ push: vi.fn() })),
+  useRoute: vi.fn(() => ({ params: {} })),
+}));
+
+vi.mock("../../../services/journalService");
+vi.mock("../../../services/accountService");
+vi.mock("../../../services/settingsService");
+
+describe("JournalFormView.vue", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    useRoute.mockReturnValue({ params: {} });
+    useRouter.mockReturnValue({ push: vi.fn() });
+    accountService.getAccounts.mockResolvedValue({
+      data: {
+        accounts: [
+          { id: 1, code: "1010", name: "Chequing" },
+          { id: 2, code: "4000", name: "Sales" },
+        ],
+      },
+    });
+    settingsService.getSettingsList.mockResolvedValue({
+      data: { settings: [{ default_currency: "EUR" }] },
+    });
+  });
+
+  const mountEntry = async (entry) => {
+    useRoute.mockReturnValue({ params: { id: String(entry.id) } });
+    journalService.getJournalEntry.mockResolvedValue({ data: entry });
+    const wrapper = mount(JournalFormView);
+    await flushPromises();
+    return wrapper;
+  };
+
+  const entry = {
+    id: 7,
+    date: "2026-01-31",
+    transaction_type: "Journal Entry",
+    reference: "JE-0007",
+    memo: "Accrue January rent",
+    lines: [
+      { id: 1, account_id: 1, debit: "100.00", credit: "0.00" },
+      { id: 2, account_id: 2, debit: "0.00", credit: "100.00" },
+    ],
+  };
+
+  it("warns that an entry the ledger posted is read-only", async () => {
+    const wrapper = await mountEntry({
+      ...entry,
+      source_module: "INV",
+      source_id: 3,
+    });
+
+    expect(wrapper.text()).toContain("posted by the ledger");
+    expect(wrapper.text()).toContain("INV");
+    expect(wrapper.text()).toContain("read-only");
+  });
+
+  it("shows no read-only warning for an entry typed by hand", async () => {
+    const wrapper = await mountEntry(entry);
+
+    expect(wrapper.text()).not.toContain("posted by the ledger");
+  });
+
+  it("totals the entry in the ledger's currency", async () => {
+    const wrapper = await mountEntry(entry);
+
+    // A journal entry has no currency of its own: its lines post in the ledger's,
+    // which is the one the settings row records — not a hardcoded USD.
+    expect(wrapper.text()).toContain("€100.00");
+    expect(wrapper.text()).not.toContain("$100.00");
+  });
+
+  it("shows the API's message when the whole-entry update is refused", async () => {
+    const message =
+      "Journal entry 7 was posted by the ledger from INV 3 and is read-only. " +
+      "Change the record it belongs to instead.";
+    journalService.updateJournalEntry.mockRejectedValue({
+      response: { status: 400, data: { message } },
+    });
+
+    const wrapper = await mountEntry(entry);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(message);
+  });
+
+  it("shows the API's 405 guidance when a line-level change is refused", async () => {
+    const message =
+      "A journal entry is posted as a complete, balanced set of lines. Edit the " +
+      "whole entry with PUT /api/journal_entries/<id>, or reverse it with " +
+      "POST /api/journal_entries/<id>/reverse and post a corrected entry.";
+    journalService.createJournalEntry.mockRejectedValue({
+      response: { status: 405, data: { message } },
+    });
+
+    const wrapper = mount(JournalFormView);
+    await flushPromises();
+
+    const selects = wrapper.findAll("tbody select");
+    await selects[0].setValue(1);
+    await selects[1].setValue(2);
+    const numbers = wrapper.findAll('input[type="number"]');
+    await numbers[0].setValue(100); // debit
+    await numbers[3].setValue(100); // credit on the second line
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(message);
+  });
+});

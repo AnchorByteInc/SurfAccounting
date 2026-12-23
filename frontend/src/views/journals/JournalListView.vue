@@ -8,6 +8,7 @@
       :is-open="showImportModal"
       title="Bulk Import Journal Entries"
       upload-url="/journal_entries/bulk-import"
+      allow-dry-run
       :template-fields="[
         'date',
         'transaction_type',
@@ -93,17 +94,11 @@
               {{ entry.memo }}
             </td>
             <td class="whitespace-nowrap font-bold text-on-surface text-right">
-              {{ formatCurrency(calculateTotal(entry)) }}
+              {{ formatMoney(calculateTotal(entry), currency) }}
             </td>
             <td class="whitespace-nowrap text-right">
               <div class="flex justify-end gap-2">
-                <button
-                  @click.stop="confirmDelete(entry.id)"
-                  class="p-2 hover:bg-primary/8 rounded-full text-error"
-                  title="Delete"
-                >
-                  <span class="material-icons text-[20px]">delete</span>
-                </button>
+                <RowActionsMenu :items="rowActions(entry)" />
               </div>
             </td>
           </tr>
@@ -117,8 +112,8 @@
 
       <template #footer>
         <TablePagination
-          :current-page="currentPage"
-          :total-pages="totalPages"
+          :current-page="pagination.current_page"
+          :total-pages="pagination.pages"
           @change="changePage"
         />
       </template>
@@ -130,11 +125,15 @@
 import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import journalService from "../../services/journalService";
+import settingsService from "../../services/settingsService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 import DateInput from "../../components/DateInput.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
+import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { apiErrorMessage } from "../../utils/apiErrors";
 
 const router = useRouter();
 
@@ -157,6 +156,9 @@ const navActions = [
 
 const entries = ref([]);
 const showImportModal = ref(false);
+//: The journal carries no currency of its own: every posting in it is in the
+//: ledger's, which is what the settings row records.
+const currency = ref(DEFAULT_CURRENCY);
 const filters = ref({
   reference: "",
   memo: "",
@@ -199,11 +201,41 @@ const calculateTotal = (entry) => {
   );
 };
 
-const formatCurrency = (amount) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(amount);
+// A row opens the entry, so the menu holds only what the row itself cannot do.
+// Correcting a posting that has already been reported on is a reversal, not an
+// edit: the original stays where it is and a mirror image is posted, which keeps
+// both what was reported and what changed visible.
+const rowActions = (entry) => [
+  {
+    label: "Reverse",
+    icon: "undo",
+    onClick: () => reverseEntry(entry),
+  },
+  {
+    label: "Delete",
+    icon: "delete",
+    tone: "error",
+    onClick: () => confirmDelete(entry.id),
+  },
+];
+
+const reverseEntry = async (entry) => {
+  const confirmed = confirm(
+    `Reverse journal entry ${entry.reference || entry.id}? The original entry ` +
+      "stays exactly as it is, and a reversing entry that swaps every debit for " +
+      "a credit is posted today.",
+  );
+  if (!confirmed) return;
+
+  try {
+    await journalService.reverseJournalEntry(entry.id);
+    fetchEntries();
+  } catch (error) {
+    // Already reversed, dated in a closed period, or posted by the ledger from a
+    // document: the API's message says which, so repeat it.
+    console.error("Reverse error:", error);
+    alert(apiErrorMessage(error, "Failed to reverse journal entry."));
+  }
 };
 
 const confirmDelete = async (id) => {
@@ -212,12 +244,16 @@ const confirmDelete = async (id) => {
       await journalService.deleteJournalEntry(id);
       fetchEntries();
     } catch (error) {
-      const message =
-        error.response?.data?.message ||
-        error.response?.data?.msg ||
-        "Failed to delete journal entry. It might be linked to other transactions or in a closed period.";
-      alert(message);
+      // The API refuses a delete it cannot stand behind — an entry the ledger
+      // posted from a document or a payment, or one in a closed period — and its
+      // message names the reason.
       console.error("Delete error:", error);
+      alert(
+        apiErrorMessage(
+          error,
+          "Failed to delete journal entry. It might be linked to other transactions or in a closed period.",
+        ),
+      );
     }
   }
 };
@@ -227,21 +263,18 @@ const changePage = (page) => {
   fetchEntries();
 };
 
-const prevPage = () => {
-  if (pagination.value.current_page > 1) {
-    pagination.value.current_page--;
-    fetchEntries();
-  }
-};
-
-const nextPage = () => {
-  if (pagination.value.current_page < pagination.value.pages) {
-    pagination.value.current_page++;
-    fetchEntries();
+const fetchSettings = async () => {
+  try {
+    const response = await settingsService.getSettingsList();
+    const settings = response.data.settings?.[0];
+    if (settings?.default_currency) currency.value = settings.default_currency;
+  } catch (error) {
+    console.error("Failed to fetch settings:", error);
   }
 };
 
 onMounted(() => {
   fetchEntries();
+  fetchSettings();
 });
 </script>

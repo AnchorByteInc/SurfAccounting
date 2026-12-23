@@ -1,3 +1,5 @@
+from sqlalchemy.orm import validates
+
 from ..extensions import db
 from .base import BaseModel
 
@@ -12,7 +14,20 @@ class Customer(db.Model, BaseModel):
     website = db.Column(db.String(255), nullable=True)
     billing_address = db.Column(db.Text, nullable=True)
     shipping_address = db.Column(db.Text, nullable=True)
-    balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    
+    balance = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    # Currency this customer is invoiced in. Invoices default to it, so a customer
+    # billed in euros does not have to be set on every invoice by hand (F-25).
+    # Unset means the ledger's own currency, which is what a customer in the same
+    # currency as the books should carry — a hard-coded 'USD' would put a yen
+    # ledger's invoices in dollars.
+    currency = db.Column(db.String(3), nullable=True)
+
+    @validates('currency')
+    def normalize_currency_code(self, key, value):
+        """Store the code in the upper case form the rest of the app compares against."""
+        if isinstance(value, str) and value.strip():
+            return value.strip().upper()
+        return value
+
     def __repr__(self):
         return f'<Customer {self.name}>'

@@ -39,7 +39,7 @@ def test_tax_api(client, auth_headers):
     }, headers=auth_headers)
     assert response.status_code == 201
     assert response.json['name'] == 'GST'
-    assert response.json['rate'] == '0.0700'
+    assert response.json['rate'] == '0.070000'
     tax_id = response.json['id']
 
     # Get List
@@ -52,7 +52,7 @@ def test_tax_api(client, auth_headers):
         'rate': '0.08'
     }, headers=auth_headers)
     assert response.status_code == 200
-    assert response.json['rate'] == '0.0800'
+    assert response.json['rate'] == '0.080000'
 
     # Delete
     response = client.delete(f'/api/taxes/{tax_id}', headers=auth_headers)

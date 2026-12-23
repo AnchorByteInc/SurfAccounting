@@ -52,9 +52,12 @@
                 placeholder="BILL-0001"
               />
             </div>
-            <CurrencySelect
-              v-model="bill.currency"
-              label="Currency *"
+            <CurrencyFields
+              v-model:currency="bill.currency"
+              v-model:exchange-rate="bill.exchange_rate"
+              v-model:rate-source="bill.rate_source"
+              v-model:rate-date="bill.rate_date"
+              :base-currency="baseCurrency"
               hint="The currency the vendor billed in. Amounts below are entered in it."
             />
           </div>
@@ -71,37 +74,6 @@
                 :min="bill.issue_date"
               />
             </div>
-            <template v-if="isForeign">
-              <div class="form-group">
-                <label class="form-label"
-                  >Exchange Rate ({{ bill.currency }} → {{ baseCurrency }})
-                  *</label
-                >
-                <input
-                  v-model.number="bill.exchange_rate"
-                  type="number"
-                  step="0.00000001"
-                  min="0"
-                  class="form-input"
-                  placeholder="e.g. 1.0700"
-                />
-                <p class="mt-2 text-xs text-muted">
-                  Foreign bills rarely print a rate — take it from the card
-                  statement that paid the bill. A draft can be saved without
-                  one; approving the bill needs it.
-                </p>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Where the Rate Came From</label>
-                <select v-model="bill.rate_source" class="form-select">
-                  <option value="statement">The card statement</option>
-                  <option value="manual">Entered by hand</option>
-                  <option value="estimated">
-                    Estimated — still to be confirmed
-                  </option>
-                </select>
-              </div>
-            </template>
           </div>
         </div>
 
@@ -333,7 +305,7 @@ import { useRoute, useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
-import CurrencySelect from "../../components/CurrencySelect.vue";
+import CurrencyFields from "../../components/CurrencyFields.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import itemService from "../../services/itemService";
@@ -375,6 +347,7 @@ const bill = reactive({
   currency: DEFAULT_CURRENCY,
   exchange_rate: null,
   rate_source: "manual",
+  rate_date: "",
   lines: [
     {
       item_id: null,
@@ -548,10 +521,13 @@ const canApprove = computed(() => !isForeign.value || hasExchangeRate.value);
 
 // The rate box holds whatever was typed; a bill in the ledger's own currency has
 // no rate of its own, and an empty box means "not known yet" rather than zero.
+// `rate_date` follows the same rule: blank is `null`, which lets the API date the
+// rate on the bill's issue date.
 const billPayload = () => ({
   ...bill,
   exchange_rate:
     isForeign.value && hasExchangeRate.value ? bill.exchange_rate : null,
+  rate_date: bill.rate_date || null,
 });
 
 const approveBill = async () => {

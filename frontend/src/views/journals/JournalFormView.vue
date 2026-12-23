@@ -131,7 +131,7 @@
                     'text-on-surface': isBalanced,
                   }"
                 >
-                  {{ formatCurrency(totalDebits) }}
+                  {{ formatMoney(totalDebits, currency) }}
                 </td>
                 <td
                   class="px-6 py-4 text-right"
@@ -140,7 +140,7 @@
                     'text-on-surface': isBalanced,
                   }"
                 >
-                  {{ formatCurrency(totalCredits) }}
+                  {{ formatMoney(totalCredits, currency) }}
                 </td>
                 <td></td>
               </tr>
@@ -160,8 +160,20 @@
       </div>
 
       <div
+        v-if="isLedgerOwned"
+        class="mx-4 p-4 rounded-lg bg-primary/5 text-sm text-muted"
+      >
+        This entry was posted by the ledger from
+        <strong>{{ sourceModule }}</strong> {{ sourceId }} and is read-only
+        here: editing or deleting it would restate a period that has already
+        been reported. Change the document or payment it belongs to instead — or
+        reverse this entry from the journal list.
+      </div>
+
+      <div
         v-if="error"
         class="mx-4 p-4 rounded-lg bg-error/10 text-error font-bold text-sm"
+        role="alert"
       >
         {{ error }}
       </div>
@@ -191,7 +203,10 @@ import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import journalService from "../../services/journalService";
 import accountService from "../../services/accountService";
+import settingsService from "../../services/settingsService";
 import DateInput from "../../components/DateInput.vue";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { apiErrorMessage } from "../../utils/apiErrors";
 
 const route = useRoute();
 const router = useRouter();
@@ -200,6 +215,14 @@ const isEdit = computed(() => !!route.params.id);
 const loading = ref(false);
 const error = ref(null);
 const accounts = ref([]);
+//: A journal entry has no currency of its own: its lines are posted in the
+//: ledger's, which is what the settings row records.
+const currency = ref(DEFAULT_CURRENCY);
+//: Where an entry came from when the ledger posted it itself; those are
+//: read-only here, so the form says so before the save is refused.
+const sourceModule = ref("");
+const sourceId = ref(null);
+const isLedgerOwned = computed(() => !!sourceModule.value);
 
 const form = ref({
   date: new Date().toISOString().substr(0, 10),
@@ -241,6 +264,16 @@ const fetchAccounts = async () => {
   }
 };
 
+const fetchSettings = async () => {
+  try {
+    const response = await settingsService.getSettingsList();
+    const settings = response.data.settings?.[0];
+    if (settings?.default_currency) currency.value = settings.default_currency;
+  } catch (err) {
+    console.error("Failed to fetch settings:", err);
+  }
+};
+
 const fetchEntry = async () => {
   if (!isEdit.value) return;
   try {
@@ -259,9 +292,11 @@ const fetchEntry = async () => {
         credit: parseFloat(line.credit) || null,
       })),
     };
+    sourceModule.value = data.source_module || "";
+    sourceId.value = data.source_id ?? null;
   } catch (err) {
     console.error("Failed to fetch entry:", err);
-    error.value = "Failed to load journal entry.";
+    error.value = apiErrorMessage(err, "Failed to load journal entry.");
   }
 };
 
@@ -284,13 +319,6 @@ const clearOpposite = (line, field) => {
   } else if (field === "credit" && line.credit > 0) {
     line.debit = null;
   }
-};
-
-const formatCurrency = (amount) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(amount);
 };
 
 const saveEntry = async () => {
@@ -318,8 +346,9 @@ const saveEntry = async () => {
     router.push("/journals");
   } catch (err) {
     console.error("Save error:", err);
-    error.value =
-      err.response?.data?.message || "Failed to save journal entry.";
+    // The API's own sentence is the useful one: it names the closed period, the
+    // document the entry belongs to, or the line-level refusal it is answering.
+    error.value = apiErrorMessage(err, "Failed to save journal entry.");
   } finally {
     loading.value = false;
   }
@@ -327,6 +356,7 @@ const saveEntry = async () => {
 
 onMounted(() => {
   fetchAccounts();
+  fetchSettings();
   fetchEntry();
 });
 </script>

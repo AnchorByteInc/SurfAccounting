@@ -1,3 +1,12 @@
+"""The journal-line endpoints are read-only, and the ledger stays balanced.
+
+F-03 was the gap between the entry-level balance check and the line-level
+writes: creating, editing or deleting a single line went straight through, so a
+balanced entry could be un-balanced with one `PUT` and the trial balance stayed
+non-zero for good. A line of a balanced entry cannot be changed on its own
+without breaking the entry, so the endpoints refuse and point at the whole entry.
+"""
+
 from datetime import date
 from decimal import Decimal
 
@@ -60,76 +69,115 @@ def setup_data(app):
         entry = JournalEntry.query.first()
         a1 = Account.query.filter_by(code="1000").first()
         a2 = Account.query.filter_by(code="4000").first()
-        return {"entry_id": entry.id, "debit_account_id": a1.id, "credit_account_id": a2.id}
+        return {
+            "entry_id": entry.id,
+            "line_id": entry.lines[0].id,
+            "debit_account_id": a1.id,
+            "credit_account_id": a2.id,
+        }
 
 
-def test_create_journal_entry_line(client, auth_headers, setup_data):
-    # Create an extra debit line and a credit line to keep separate tests independent
-    data = {
+def test_a_line_cannot_be_added_to_a_posted_entry(client, auth_headers, setup_data):
+    response = client.post('/api/journal_entry_lines', json={
         "journal_entry_id": setup_data["entry_id"],
         "account_id": setup_data["debit_account_id"],
         "debit": "5.00"
-    }
-    response = client.post('/api/journal_entry_lines', json=data, headers=auth_headers)
-    assert response.status_code == 201
+    }, headers=auth_headers)
+
+    assert response.status_code == 405
+    assert "complete, balanced set of lines" in response.get_json()["message"]
+
+    with client.application.app_context():
+        entry = db.session.get(JournalEntry, setup_data["entry_id"])
+        assert len(entry.lines) == 2
+        assert entry.is_balanced()
 
 
-def test_get_journal_entry_lines_pagination_and_filtering(client, auth_headers, setup_data, app):
-    with app.app_context():
-        # Add 15 lines to the same entry
-        for _i in range(15):
-            db.session.add(JournalEntryLine(
-                journal_entry_id=setup_data["entry_id"],
-                account_id=setup_data["debit_account_id"],
-                debit=Decimal('1.00')
-            ))
-        db.session.commit()
+def test_a_line_cannot_be_edited_on_its_own(client, auth_headers, setup_data):
+    response = client.put(
+        f'/api/journal_entry_lines/{setup_data["line_id"]}',
+        json={"debit": "500.00"},
+        headers=auth_headers,
+    )
 
-    # Page 1
-    response = client.get(f'/api/journal_entry_lines?page=1&per_page=10&journal_entry_id={setup_data["entry_id"]}', headers=auth_headers)
+    assert response.status_code == 405
+
+    with client.application.app_context():
+        line = db.session.get(JournalEntryLine, setup_data["line_id"])
+        assert line.debit == Decimal('10.00')
+
+
+def test_a_line_cannot_be_deleted_on_its_own(client, auth_headers, setup_data):
+    response = client.delete(
+        f'/api/journal_entry_lines/{setup_data["line_id"]}', headers=auth_headers
+    )
+
+    assert response.status_code == 405
+
+    with client.application.app_context():
+        assert db.session.get(JournalEntryLine, setup_data["line_id"]) is not None
+
+
+def test_an_unknown_line_is_still_a_404(client, auth_headers):
+    response = client.delete('/api/journal_entry_lines/999999', headers=auth_headers)
+    assert response.status_code == 404
+
+
+def test_lines_can_still_be_read(client, auth_headers, setup_data):
+    response = client.get(
+        f'/api/journal_entry_lines?journal_entry_id={setup_data["entry_id"]}',
+        headers=auth_headers,
+    )
+
     assert response.status_code == 200
-    json_data = response.get_json()
-    assert len(json_data['journal_entry_lines']) == 10
-    assert json_data['total'] >= 15
+    assert len(response.get_json()['journal_entry_lines']) == 2
 
-    # Filter by type
     response = client.get('/api/journal_entry_lines?type=debit', headers=auth_headers)
     assert response.status_code == 200
 
 
-def test_get_single_update_delete_journal_entry_line(client, auth_headers, setup_data, app):
+def test_editing_one_line_of_a_posted_entry_is_refused_by_the_ledger(app, setup_data):
+    """The observed F-03 repro: one line edited, the trial balance never recovers."""
     with app.app_context():
-        line = JournalEntryLine(
+        entry = db.session.get(JournalEntry, setup_data["entry_id"])
+        entry.lines[0].debit = Decimal('500.00')
+
+        with pytest.raises(ValueError, match="Journal entry is not balanced"):
+            db.session.commit()
+
+        db.session.rollback()
+
+        entry = db.session.get(JournalEntry, setup_data["entry_id"])
+        assert entry.is_balanced()
+        assert sum(line.debit - line.credit for line in entry.lines) == Decimal('0.00')
+
+
+def test_deleting_one_line_of_a_posted_entry_is_refused_by_the_ledger(app, setup_data):
+    with app.app_context():
+        entry = db.session.get(JournalEntry, setup_data["entry_id"])
+        db.session.delete(entry.lines[1])
+
+        with pytest.raises(ValueError, match="Journal entry is not balanced"):
+            db.session.commit()
+
+        db.session.rollback()
+        assert len(db.session.get(JournalEntry, setup_data["entry_id"]).lines) == 2
+
+
+def test_a_line_added_on_its_own_does_not_slip_past_the_ledger(app, setup_data):
+    """A line created with only `journal_entry_id` never joins the collection.
+
+    That is precisely how a single line used to bypass the entry-level check, so
+    it is worth pinning down that the ledger now sees it.
+    """
+    with app.app_context():
+        db.session.add(JournalEntryLine(
             journal_entry_id=setup_data["entry_id"],
             account_id=setup_data["debit_account_id"],
-            debit=Decimal('2.00')
-        )
-        db.session.add(line)
-        db.session.commit()
-        line_id = line.id
+            debit=Decimal('5.00'),
+        ))
 
-    # Get
-    response = client.get(f'/api/journal_entry_lines/{line_id}', headers=auth_headers)
-    assert response.status_code == 200
+        with pytest.raises(ValueError, match="Journal entry is not balanced"):
+            db.session.commit()
 
-    # Update: switch to credit should be rejected by schema if both provided; we'll just change amount value
-    response = client.put(f'/api/journal_entry_lines/{line_id}', json={"debit": "3.00"}, headers=auth_headers)
-    assert response.status_code == 200
-
-    # Delete
-    response = client.delete(f'/api/journal_entry_lines/{line_id}', headers=auth_headers)
-    assert response.status_code == 200
-
-    # Ensure gone
-    response = client.get(f'/api/journal_entry_lines/{line_id}', headers=auth_headers)
-    assert response.status_code == 404
-
-
-def test_create_journal_line_invalid_account(client, auth_headers, setup_data):
-    data = {
-        "journal_entry_id": setup_data["entry_id"],
-        "account_id": 999999,
-        "debit": "1.00"
-    }
-    response = client.post('/api/journal_entry_lines', json=data, headers=auth_headers)
-    assert response.status_code == 400
+        db.session.rollback()

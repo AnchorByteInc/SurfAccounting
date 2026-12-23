@@ -12,10 +12,11 @@ class Vendor(db.Model, BaseModel):
     email = db.Column(db.String(100), unique=True, nullable=True)
     phone = db.Column(db.String(20), nullable=True)
     address = db.Column(db.Text, nullable=True)
-    balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    balance = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     # Currency this vendor bills in. Bills default to it, so a vendor that
-    # invoices in euros does not have to be set on every bill by hand.
-    currency = db.Column(db.String(3), nullable=False, default='USD')
+    # invoices in euros does not have to be set on every bill by hand. Unset
+    # means the ledger's own currency (see `Customer.currency`).
+    currency = db.Column(db.String(3), nullable=True)
 
     @validates('currency')
     def normalize_currency_code(self, key, value):

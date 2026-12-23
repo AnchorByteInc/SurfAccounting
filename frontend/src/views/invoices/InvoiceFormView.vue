@@ -49,6 +49,7 @@
                 v-model="invoice.customer_id"
                 required
                 class="form-select"
+                @change="onCustomerChange"
               >
                 <option value="" disabled>Select a customer</option>
                 <option v-for="c in customers" :key="c.id" :value="c.id">
@@ -67,6 +68,14 @@
                 placeholder="e.g. INV-0001"
               />
             </div>
+            <CurrencyFields
+              v-model:currency="invoice.currency"
+              v-model:exchange-rate="invoice.exchange_rate"
+              v-model:rate-source="invoice.rate_source"
+              v-model:rate-date="invoice.rate_date"
+              :base-currency="baseCurrency"
+              hint="The currency the customer is invoiced in. Amounts below are entered in it."
+            />
           </div>
           <div class="space-y-4">
             <div class="form-group">
@@ -199,7 +208,7 @@
                     </div>
                   </td>
                   <td class="px-6 py-2 text-right font-bold text-on-surface">
-                    ${{ (line.quantity * line.unit_price).toFixed(2) }}
+                    {{ formatMoney(lineTotal(line), invoice.currency) }}
                   </td>
                   <td class="p-2 text-center">
                     <button
@@ -233,9 +242,9 @@
           <div class="w-full md:w-64 space-y-3">
             <div class="flex justify-between text-sm">
               <span class="text-muted">Subtotal</span>
-              <span class="font-bold text-on-surface"
-                >${{ totals.subtotal.toFixed(2) }}</span
-              >
+              <span class="font-bold text-on-surface">{{
+                formatMoney(totals.subtotal, invoice.currency)
+              }}</span>
             </div>
             <template v-if="Object.keys(totals.taxBreakdown).length > 1">
               <div
@@ -244,23 +253,45 @@
                 class="flex justify-between text-sm"
               >
                 <span class="text-muted">{{ name }}</span>
-                <span class="font-bold text-on-surface"
-                  >${{ amount.toFixed(2) }}</span
-                >
+                <span class="font-bold text-on-surface">{{
+                  formatMoney(amount, invoice.currency)
+                }}</span>
               </div>
             </template>
             <div v-else class="flex justify-between text-sm">
               <span class="text-muted">Tax</span>
-              <span class="font-bold text-on-surface"
-                >${{ totals.tax.toFixed(2) }}</span
-              >
+              <span class="font-bold text-on-surface">{{
+                formatMoney(totals.tax, invoice.currency)
+              }}</span>
             </div>
             <div
               class="flex justify-between text-lg font-bold border-t border-divider pt-3 text-on-surface"
             >
               <span>Total</span>
-              <span>${{ totals.total.toFixed(2) }}</span>
+              <span>{{ formatMoney(totals.total, invoice.currency) }}</span>
             </div>
+            <!-- A foreign invoice is posted in the ledger's currency, so show what
+                 the ledger will carry next to what the customer was invoiced.
+                 Each line and each tax on it is converted and rounded in the
+                 ledger's currency before being summed — the same order the API
+                 uses — so the two figures reconcile to the cent. -->
+            <template v-if="isForeign">
+              <div
+                class="flex justify-between text-sm border-t border-divider pt-3"
+              >
+                <span class="text-muted">In {{ baseCurrency }}</span>
+                <span class="font-bold text-on-surface">{{
+                  hasExchangeRate
+                    ? formatMoney(totals.posted, baseCurrency)
+                    : "—"
+                }}</span>
+              </div>
+              <p v-if="!hasExchangeRate" class="text-xs text-error text-right">
+                Enter an exchange rate to see the posted amount. The invoice can
+                still be saved as a draft; the API refuses to post it until a
+                rate is entered.
+              </p>
+            </template>
             <p v-if="isZeroValue" class="text-xs text-muted">
               Nothing to bill: approve it for documentation only (no General
               Ledger entry), then send it and mark it as paid to complete it.
@@ -279,15 +310,17 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from "vue";
+import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import invoiceService from "../../services/invoiceService";
 import itemService from "../../services/itemService";
 import customerService from "../../services/customerService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
+import settingsService from "../../services/settingsService";
 import PaymentModal from "../../components/PaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
+import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
@@ -295,6 +328,8 @@ import { useMediaQuery } from "../../composables/useMediaQuery";
 import { invoiceNextAction } from "../../utils/invoiceWorkflow";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { roundMoney } from "../../utils/money";
 import {
   canDelete,
   canVoid,
@@ -316,6 +351,8 @@ const revenueAccounts = ref([]);
 const availableTaxes = ref([]);
 const availableItems = ref([]);
 const isPaymentModalOpen = ref(false);
+//: The currency the ledger is kept in; an invoice in any other needs a rate.
+const baseCurrency = ref(DEFAULT_CURRENCY);
 
 const invoice = reactive({
   customer_id: "",
@@ -326,6 +363,10 @@ const invoice = reactive({
     .split("T")[0],
   status: "draft",
   notes: "",
+  currency: DEFAULT_CURRENCY,
+  exchange_rate: null,
+  rate_source: "manual",
+  rate_date: "",
   lines: [
     {
       item_id: null,
@@ -338,21 +379,55 @@ const invoice = reactive({
   ],
 });
 
+// A rate only means anything on a foreign invoice: the API converts one in the
+// ledger's currency at a factor of one.
+const isForeign = computed(
+  () => !!invoice.currency && invoice.currency !== baseCurrency.value,
+);
+
+// A foreign draft may be saved before the rate is known; posting it refuses
+// until one is entered, so the totals section says which figure is provisional.
+const hasExchangeRate = computed(() => Number(invoice.exchange_rate) > 0);
+
+// One line's total, rounded in the invoice's own currency before it is taxed or
+// summed. The API rounds each line the same way (`DocumentLineMixin`), so the
+// figure on screen is the figure that is posted instead of one that differs by a
+// cent of rounding.
+const lineTotal = (line) =>
+  roundMoney(
+    (Number(line.quantity) || 0) * (Number(line.unit_price) || 0),
+    invoice.currency,
+  );
+
 const totals = computed(() => {
   let subtotal = 0;
   let totalTax = 0;
   let taxBreakdown = {};
+  //: What the ledger posts, in its own currency: each line and each tax on it
+  //: converted and rounded before being summed, as `base_totals` does.
+  let posted = 0;
+  const rate =
+    isForeign.value && hasExchangeRate.value
+      ? Number(invoice.exchange_rate)
+      : 1;
 
   invoice.lines.forEach((line) => {
-    const lineSubtotal = line.quantity * line.unit_price || 0;
+    // Rounded per line, then summed — never the other way round: taxing an
+    // unrounded subtotal is what made the SPA and the ledger disagree.
+    const lineSubtotal = lineTotal(line);
     subtotal += lineSubtotal;
+    posted += roundMoney(lineSubtotal * rate, baseCurrency.value);
 
     if (line.tax_ids && line.tax_ids.length > 0) {
       line.tax_ids.forEach((taxId) => {
         const tax = availableTaxes.value.find((t) => t.id === taxId);
         if (tax) {
-          const taxAmount = lineSubtotal * Number(tax.rate);
+          const taxAmount = roundMoney(
+            lineSubtotal * Number(tax.rate),
+            invoice.currency,
+          );
           totalTax += taxAmount;
+          posted += roundMoney(taxAmount * rate, baseCurrency.value);
 
           if (taxBreakdown[tax.name]) {
             taxBreakdown[tax.name] += taxAmount;
@@ -369,6 +444,7 @@ const totals = computed(() => {
     tax: totalTax,
     taxBreakdown,
     total: subtotal + totalTax,
+    posted,
   };
 });
 
@@ -392,6 +468,42 @@ const fetchCustomers = async () => {
     console.error("Failed to fetch customers:", error);
   }
 };
+
+// The ledger's own currency decides whether the invoice needs a rate at all, and
+// is what a customer with no currency of its own is invoiced in.
+const fetchSettings = async () => {
+  try {
+    const response = await settingsService.getSettingsList();
+    const settings = response.data.settings?.[0];
+    if (settings?.default_currency) {
+      baseCurrency.value = settings.default_currency;
+      if (!isEdit.value) invoice.currency = settings.default_currency;
+    }
+  } catch (error) {
+    console.error("Failed to fetch settings:", error);
+  }
+};
+
+// An invoice is normally in the currency its customer is invoiced in, so picking
+// a customer fills it in. Changing it afterwards is still allowed — a customer
+// can be quoted in another currency.
+const onCustomerChange = () => {
+  const customer = customers.value.find((c) => c.id === invoice.customer_id);
+  invoice.currency = customer?.currency || baseCurrency.value;
+};
+
+// Moving to the ledger's own currency fixes the rate at one, and moving away from
+// it clears the one that came from there, which would otherwise be a wrong guess.
+watch(
+  () => invoice.currency,
+  (currency, previous) => {
+    if (currency === baseCurrency.value) {
+      invoice.exchange_rate = 1;
+    } else if (previous === baseCurrency.value) {
+      invoice.exchange_rate = null;
+    }
+  },
+);
 
 const fetchAccounts = async () => {
   try {
@@ -440,6 +552,11 @@ const fetchInvoice = async () => {
       });
     }
     Object.assign(invoice, response.data);
+    // The API reports the ledger's currency next to the invoice's own; trust it
+    // over the settings row, which may have been changed since.
+    if (response.data.base_currency) {
+      baseCurrency.value = response.data.base_currency;
+    }
   } catch (error) {
     console.error("Failed to fetch invoice:", error);
     alert("Failed to load invoice.");
@@ -515,6 +632,19 @@ const confirmDelete = async () => {
   }
 };
 
+// The rate box holds whatever was typed; an invoice in the ledger's own currency
+// has no rate of its own, and an empty box means "not known yet" rather than
+// zero. A blank rate date is `null`, which lets the API date the rate on the
+// invoice's issue date.
+const invoicePayload = () => ({
+  ...invoice,
+  exchange_rate:
+    isForeign.value && Number(invoice.exchange_rate) > 0
+      ? invoice.exchange_rate
+      : null,
+  rate_date: invoice.rate_date || null,
+});
+
 const saveInvoice = async () => {
   // The navbar action is disabled while saving; the form's own submit button is
   // not, so guard against a double submit either way.
@@ -543,9 +673,9 @@ const saveInvoice = async () => {
   isSubmitting.value = true;
   try {
     if (isEdit.value) {
-      await invoiceService.updateInvoice(route.params.id, invoice);
+      await invoiceService.updateInvoice(route.params.id, invoicePayload());
     } else {
-      await invoiceService.createInvoice(invoice);
+      await invoiceService.createInvoice(invoicePayload());
     }
     router.push("/invoices");
   } catch (error) {
@@ -617,6 +747,7 @@ const navActions = computed(() => {
 
 onMounted(async () => {
   await Promise.all([
+    fetchSettings(),
     fetchCustomers(),
     fetchAccounts(),
     fetchTaxes(),

@@ -14,7 +14,7 @@ from ..models.bill import Bill
 from ..models.document import LEDGER_STATUSES
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.vendor import Vendor
-from ..utils.currency import get_base_currency
+from ..utils.currency import get_base_currency, to_base_money
 from ..utils.ledger import (
     BILL_MODULE,
     BILL_REVERSAL_MODULE,
@@ -163,7 +163,7 @@ def sync_bill_gl(bill_id, delete=False):
         ap_line = JournalEntryLine(
             account_id=ap_account.id,
             debit=zero(),
-            credit=to_decimal(bill.total),
+            credit=to_base_money(bill.total),
             description=f"Accounts Payable - Bill {bill.bill_number}"
         )
         journal_entry.lines.append(ap_line)
@@ -183,7 +183,7 @@ def sync_bill_gl(bill_id, delete=False):
             journal_entry.lines.append(expense_line)
             
             # Handle taxes that revert to line account (no asset_account_id)
-            for tax, line_tax_amount in line.tax_amounts():
+            for tax, line_tax_amount in line.tax_amounts(bill.document_currency()):
                 if tax.asset_account_id:
                     continue
                 tax_amount = bill.to_base(line_tax_amount)

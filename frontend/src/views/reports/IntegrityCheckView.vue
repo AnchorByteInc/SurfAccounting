@@ -48,7 +48,7 @@
             "
             class="font-bold text-lg"
           >
-            {{ formatCurrency(reportData.trial_balance.sum) }}
+            {{ money(reportData.trial_balance.sum) }}
           </span>
         </div>
       </div>
@@ -77,15 +77,15 @@
           <div class="flex justify-between text-sm">
             <span class="text-muted">Assets</span>
             <span class="text-on-surface font-medium">{{
-              formatCurrency(reportData.balance_sheet.assets)
+              money(reportData.balance_sheet.assets)
             }}</span>
           </div>
           <div class="flex justify-between text-sm">
             <span class="text-muted">Liabilities + Equity</span>
             <span class="text-on-surface font-medium">{{
-              formatCurrency(
-                reportData.balance_sheet.liabilities +
-                  reportData.balance_sheet.equity,
+              money(
+                Number(reportData.balance_sheet.liabilities) +
+                  Number(reportData.balance_sheet.equity),
               )
             }}</span>
           </div>
@@ -104,7 +104,7 @@
               "
               class="text-lg"
             >
-              {{ formatCurrency(reportData.balance_sheet.difference) }}
+              {{ money(reportData.balance_sheet.difference) }}
             </span>
           </div>
         </div>
@@ -135,13 +135,13 @@
           <div class="flex justify-between">
             <span class="text-muted">Customer Total</span>
             <span class="text-on-surface font-medium">{{
-              formatCurrency(reportData.ar_subsidiary.customer_total)
+              money(reportData.ar_subsidiary.customer_total)
             }}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-muted">GL Account Balance</span>
             <span class="text-on-surface font-medium">{{
-              formatCurrency(reportData.ar_subsidiary.gl_balance)
+              money(reportData.ar_subsidiary.gl_balance)
             }}</span>
           </div>
         </div>
@@ -172,13 +172,13 @@
           <div class="flex justify-between">
             <span class="text-muted">Vendor Total</span>
             <span class="text-on-surface font-medium">{{
-              formatCurrency(reportData.ap_subsidiary.vendor_total)
+              money(reportData.ap_subsidiary.vendor_total)
             }}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-muted">GL Account Balance (Credit)</span>
             <span class="text-on-surface font-medium">{{
-              formatCurrency(-reportData.ap_subsidiary.gl_balance)
+              money(-Number(reportData.ap_subsidiary.gl_balance))
             }}</span>
           </div>
         </div>
@@ -328,6 +328,7 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -344,12 +345,9 @@ const fetchReport = async () => {
   }
 };
 
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
-};
+// The integrity payload carries no currency of its own, so its amounts are shown
+// in the default one rather than in whatever the last report happened to use.
+const money = (value) => formatMoney(value, DEFAULT_CURRENCY);
 
 onMounted(() => {
   fetchReport();

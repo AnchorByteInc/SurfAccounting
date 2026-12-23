@@ -2,13 +2,19 @@
   <div class="form-group">
     <label v-if="label" class="form-label">{{ label }}</label>
     <select
-      :value="modelValue"
+      :value="modelValue ?? ''"
       class="form-select"
       :required="required"
       :disabled="disabled"
-      @change="emit('update:modelValue', $event.target.value)"
+      @change="emit('update:modelValue', $event.target.value || null)"
     >
-      <option v-if="placeholder" value="" disabled>{{ placeholder }}</option>
+      <!-- An unset currency means "the ledger's own currency", which is what a
+           counterparty in the same currency as the books should carry. It is a
+           real choice, so it is selectable rather than only a placeholder. -->
+      <option v-if="allowEmpty" value="">{{ emptyLabel }}</option>
+      <option v-else-if="placeholder" value="" disabled>
+        {{ placeholder }}
+      </option>
       <option v-for="option in options" :key="option.code" :value="option.code">
         {{ option.code }} — {{ option.name }}
       </option>
@@ -26,6 +32,9 @@ const props = defineProps({
   label: { type: String, default: "" },
   hint: { type: String, default: "" },
   placeholder: { type: String, default: "" },
+  // Offer "no currency" as a choice, which the API reads as the ledger's own.
+  allowEmpty: { type: Boolean, default: false },
+  emptyLabel: { type: String, default: "The ledger's currency" },
   options: { type: Array, default: () => CURRENCIES },
   required: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },

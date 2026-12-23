@@ -121,9 +121,9 @@ def test_income_statement(app):
         end_date = date.today() + timedelta(days=1)
         report = report_service.get_income_statement(start_date, end_date)
         
-        assert report['total_revenue'] == 100.0
-        assert report['total_expenses'] == 40.0
-        assert report['net_income'] == 60.0
+        assert report['total_revenue'] == '100.00'
+        assert report['total_expenses'] == '40.00'
+        assert report['net_income'] == '60.00'
 
 def test_balance_sheet(app):
     with app.app_context():
@@ -158,12 +158,12 @@ def test_balance_sheet(app):
         # Liabilities: 0
         # Equity: Net Income (100)
         
-        assert report['total_assets'] == 100.0
-        assert report['total_liabilities'] == 0.0
-        assert report['total_equity'] == 100.0
+        assert report['total_assets'] == '100.00'
+        assert report['total_liabilities'] == '0.00'
+        assert report['total_equity'] == '100.00'
         
         # Verify it balances: Assets = Liabilities + Equity
-        assert report['total_assets'] == report['total_liabilities'] + report['total_equity']
+        assert float(report['total_assets']) == float(report['total_liabilities']) + float(report['total_equity'])
 
 def test_aging_reports(app):
     with app.app_context():
@@ -213,9 +213,9 @@ def test_aging_reports(app):
         
         report = report_service.get_ar_aging(date.today())
         
-        assert report['summary']['current'] == 100.0
-        assert report['summary']['31-60'] == 200.0
-        assert report['summary']['total'] == 300.0
+        assert report['summary']['current'] == '100.00'
+        assert report['summary']['31-60'] == '200.00'
+        assert report['summary']['total'] == '300.00'
 
         # AP Aging
         vendor = Vendor.query.first()
@@ -271,9 +271,9 @@ def test_aging_reports(app):
 
         ap_report = report_service.get_ap_aging(date.today())
         
-        assert ap_report['summary']['90+'] == 500.0
-        assert ap_report['summary']['total'] == 500.0
-        assert ap_report['summary']['current'] == 0.0
+        assert ap_report['summary']['90+'] == '500.00'
+        assert ap_report['summary']['total'] == '500.00'
+        assert ap_report['summary']['current'] == '0.00'
 
 def test_reports_api(client, auth_headers, app):
     with app.app_context():
@@ -305,18 +305,18 @@ def test_reports_api(client, auth_headers, app):
     end_date = (date.today() + timedelta(days=1)).isoformat()
     response = client.get(f'/api/reports/income-statement?start_date={start_date}&end_date={end_date}', headers=auth_headers)
     assert response.status_code == 200
-    assert response.get_json()['total_revenue'] == 100.0
+    assert response.get_json()['total_revenue'] == '100.00'
 
     # Test Balance Sheet API
     as_of_date = date.today().isoformat()
     response = client.get(f'/api/reports/balance-sheet?as_of_date={as_of_date}', headers=auth_headers)
     assert response.status_code == 200
-    assert response.get_json()['total_assets'] == 100.0
+    assert response.get_json()['total_assets'] == '100.00'
 
     # Test AR Aging API
     response = client.get(f'/api/reports/ar-aging?as_of_date={as_of_date}', headers=auth_headers)
     assert response.status_code == 200
-    assert response.get_json()['summary']['current'] == 100.0
+    assert response.get_json()['summary']['current'] == '100.00'
 
     # Test Cash Flow API
     response = client.get(f'/api/reports/cash-flow?start_date={start_date}&end_date={end_date}', headers=auth_headers)
@@ -324,4 +324,4 @@ def test_reports_api(client, auth_headers, app):
     # Starting cash was 0, net income was 100, increase in AR was 100.
     # Net operating cash = 100 (net income) - 100 (AR increase) = 0.
     # Ending cash = 0.
-    assert response.get_json()['ending_cash'] == 0.0
+    assert response.get_json()['ending_cash'] == '0.00'

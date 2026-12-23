@@ -24,7 +24,7 @@
             Monthly Revenue
           </p>
           <p class="text-2xl font-bold text-primary">
-            ${{ formatCurrency(metrics.revenue) }}
+            {{ formatMoney(metrics.revenue, metrics.currency) }}
           </p>
         </div>
         <div class="card card-hover">
@@ -34,7 +34,7 @@
             Monthly Expenses
           </p>
           <p class="text-2xl font-bold text-error">
-            ${{ formatCurrency(metrics.expenses) }}
+            {{ formatMoney(metrics.expenses, metrics.currency) }}
           </p>
         </div>
         <div class="card card-hover">
@@ -45,9 +45,11 @@
           </p>
           <p
             class="text-2xl font-bold"
-            :class="metrics.net_income >= 0 ? 'text-primary' : 'text-error'"
+            :class="
+              Number(metrics.net_income) >= 0 ? 'text-primary' : 'text-error'
+            "
           >
-            ${{ formatCurrency(metrics.net_income) }}
+            {{ formatMoney(metrics.net_income, metrics.currency) }}
           </p>
         </div>
         <div class="card card-hover">
@@ -57,7 +59,7 @@
             Outstanding A/R
           </p>
           <p class="text-2xl font-bold text-on-surface">
-            ${{ formatCurrency(metrics.outstanding_ar) }}
+            {{ formatMoney(metrics.outstanding_ar, metrics.currency) }}
           </p>
         </div>
         <div class="card card-hover">
@@ -67,7 +69,7 @@
             Outstanding A/P
           </p>
           <p class="text-2xl font-bold text-on-surface">
-            ${{ formatCurrency(metrics.outstanding_ap) }}
+            {{ formatMoney(metrics.outstanding_ap, metrics.currency) }}
           </p>
         </div>
         <div class="card card-hover">
@@ -77,7 +79,7 @@
             Total Cash Balance
           </p>
           <p class="text-2xl font-bold text-primary">
-            ${{ formatCurrency(metrics.cash_balance) }}
+            {{ formatMoney(metrics.cash_balance, metrics.currency) }}
           </p>
         </div>
       </div>
@@ -98,8 +100,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, reactive } from "vue";
+import { computed, ref, onMounted, reactive } from "vue";
 import api from "../services/api";
+import { DEFAULT_CURRENCY, formatMoney } from "../utils/currencies";
 import { Bar } from "vue-chartjs";
 import {
   Chart as ChartJS,
@@ -121,12 +124,13 @@ ChartJS.register(
 );
 
 const metrics = ref({
-  revenue: 0,
-  expenses: 0,
-  net_income: 0,
-  outstanding_ar: 0,
-  outstanding_ap: 0,
-  cash_balance: 0,
+  currency: DEFAULT_CURRENCY,
+  revenue: "0.00",
+  expenses: "0.00",
+  net_income: "0.00",
+  outstanding_ar: "0.00",
+  outstanding_ap: "0.00",
+  cash_balance: "0.00",
 });
 
 const chartData = reactive({
@@ -134,7 +138,9 @@ const chartData = reactive({
   datasets: [],
 });
 
-const chartOptions = {
+// The axis labels are amounts in the ledger's currency, so the tick formatter
+// has to follow the currency the dashboard reports rather than a fixed "$".
+const chartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
   plugins: {
@@ -175,7 +181,7 @@ const chartOptions = {
         color: "#f1f6f9",
       },
       ticks: {
-        callback: (value) => "$" + value.toLocaleString(),
+        callback: (value) => formatMoney(value, metrics.value.currency),
         font: {
           family: "'Helvetica', sans-serif",
         },
@@ -185,7 +191,7 @@ const chartOptions = {
       },
     },
   },
-};
+}));
 
 const loading = ref(true);
 const error = ref(null);
@@ -198,7 +204,8 @@ const fetchData = async () => {
     const { metrics: resMetrics, monthly_data } = response.data;
     metrics.value = resMetrics;
 
-    // Prepare chart data
+    // Prepare chart data. Chart.js plots numbers, and the API sends money as
+    // strings with the currency's precision, so every point is coerced.
     chartData.labels = monthly_data.map((d) => d.month);
     chartData.datasets = [
       {
@@ -206,14 +213,14 @@ const fetchData = async () => {
         backgroundColor: "#1a5f7a",
         hoverBackgroundColor: "#0f4c61",
         borderRadius: 6,
-        data: monthly_data.map((d) => d.revenue),
+        data: monthly_data.map((d) => Number(d.revenue)),
       },
       {
         label: "Expenses",
         backgroundColor: "#e63946",
         hoverBackgroundColor: "#cc2b37",
         borderRadius: 6,
-        data: monthly_data.map((d) => d.expenses),
+        data: monthly_data.map((d) => Number(d.expenses)),
       },
     ];
   } catch (err) {
@@ -222,14 +229,6 @@ const fetchData = async () => {
   } finally {
     loading.value = false;
   }
-};
-
-const formatCurrency = (value) => {
-  if (value === undefined || value === null) return "0.00";
-  return parseFloat(value).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
 };
 
 onMounted(() => {

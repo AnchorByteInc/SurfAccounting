@@ -14,6 +14,8 @@ class CustomerSchema(ma.SQLAlchemyAutoSchema):
     billing_address = OptionalString()
     shipping_address = OptionalString()
     balance = fields.Decimal(dump_only=True)
+    # The currency this customer is invoiced in; invoices default to it.
+    currency = fields.String(allow_none=True, validate=validate.Length(equal=3))
 
     class Meta:
         model = Customer

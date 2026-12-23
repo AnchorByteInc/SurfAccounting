@@ -35,7 +35,8 @@
       </div>
 
       <div v-else-if="reportData" class="max-w-3xl mx-auto space-y-12 mb-12">
-        <!-- Operating Activities -->
+        <!-- Operating Activities: the period's result, then the working-capital
+             movement that separates it from the cash it produced. -->
         <section>
           <h3
             class="text-lg font-bold border-b border-divider pb-2 mb-6 uppercase tracking-wider text-on-surface"
@@ -43,78 +44,80 @@
             Cash flow from Operating Activities
           </h3>
           <div class="space-y-3 px-4 text-on-surface">
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-4">
               <span>Net Income</span>
-              <span class="font-medium">{{
-                formatCurrency(reportData.net_income)
-              }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span>Adjustments: Change in Accounts Receivable</span>
-              <span class="font-medium">{{
-                formatCurrency(reportData.change_in_ar)
+              <span class="font-medium whitespace-nowrap">{{
+                formatMoney(reportData.net_income, reportData.currency)
               }}</span>
             </div>
             <div
-              v-for="item in reportData.ar_breakdown"
-              :key="item.id"
-              class="flex justify-between pl-6 text-sm italic text-muted"
+              v-if="Number(reportData.change_in_working_capital) !== 0"
+              class="flex justify-between gap-4"
             >
-              <span>{{ item.name }}</span>
-              <span>{{ formatCurrency(item.change) }}</span>
+              <span>Change in Working Capital</span>
+              <span class="font-medium whitespace-nowrap">{{
+                formatMoney(
+                  reportData.change_in_working_capital,
+                  reportData.currency,
+                )
+              }}</span>
             </div>
 
-            <div class="flex justify-between">
-              <span>Adjustments: Change in Accounts Payable</span>
-              <span class="font-medium">{{
-                formatCurrency(reportData.change_in_ap)
-              }}</span>
-            </div>
+            <!-- Every non-cash operating account's effect on cash, which is the
+                 detail behind the two lines above. -->
             <div
-              v-for="item in reportData.ap_breakdown"
+              v-for="item in reportData.operating_breakdown"
               :key="item.id"
-              class="flex justify-between pl-6 text-sm italic text-muted"
+              class="flex justify-between gap-4 pl-6 text-sm italic text-muted"
             >
               <span>{{ item.name }}</span>
-              <span>{{ formatCurrency(item.change) }}</span>
-            </div>
-            <div
-              v-if="reportData.change_in_amort !== 0"
-              class="flex justify-between"
-            >
-              <span>Adjustments: Amortization</span>
-              <span class="font-medium">{{
-                formatCurrency(reportData.change_in_amort)
+              <span class="whitespace-nowrap">{{
+                formatMoney(item.change, reportData.currency)
               }}</span>
             </div>
+
             <div
-              class="flex justify-between pt-3 border-t border-divider font-bold mt-4"
+              class="flex justify-between pt-3 border-t border-divider font-bold mt-4 gap-4"
             >
               <span>Net cash provided by Operating Activities</span>
-              <span>{{ formatCurrency(reportData.net_operating_cash) }}</span>
+              <span class="whitespace-nowrap">{{
+                formatMoney(reportData.net_operating_cash, reportData.currency)
+              }}</span>
             </div>
           </div>
         </section>
 
         <!-- Investing Activities -->
-        <section v-if="reportData.net_investing_cash !== 0">
+        <section v-if="hasSection('investing')">
           <h3
             class="text-lg font-bold border-b border-divider pb-2 mb-6 uppercase tracking-wider text-on-surface"
           >
             Cash flow from Investing Activities
           </h3>
           <div class="space-y-3 px-4 text-on-surface">
-            <div class="flex justify-between">
+            <div
+              v-for="item in reportData.investing_breakdown"
+              :key="item.id"
+              class="flex justify-between gap-4 text-sm italic text-muted"
+            >
+              <span>{{ item.name }}</span>
+              <span class="whitespace-nowrap">{{
+                formatMoney(item.change, reportData.currency)
+              }}</span>
+            </div>
+            <div
+              class="flex justify-between pt-3 border-t border-divider font-bold gap-4"
+            >
               <span>Net cash from Investing Activities</span>
-              <span class="font-medium">{{
-                formatCurrency(reportData.net_investing_cash)
+              <span class="whitespace-nowrap">{{
+                formatMoney(reportData.net_investing_cash, reportData.currency)
               }}</span>
             </div>
           </div>
         </section>
 
         <!-- Financing Activities -->
-        <section v-if="reportData.net_financing_cash !== 0">
+        <section v-if="hasSection('financing')">
           <h3
             class="text-lg font-bold border-b border-divider pb-2 mb-6 uppercase tracking-wider text-on-surface"
           >
@@ -124,39 +127,94 @@
             <div
               v-for="item in reportData.financing_breakdown"
               :key="item.id"
-              class="flex justify-between pl-6 text-sm italic text-muted"
+              class="flex justify-between gap-4 text-sm italic text-muted"
             >
               <span>{{ item.name }}</span>
-              <span>{{ formatCurrency(item.change) }}</span>
+              <span class="whitespace-nowrap">{{
+                formatMoney(item.change, reportData.currency)
+              }}</span>
             </div>
             <div
-              class="flex justify-between pt-3 border-t border-divider font-bold"
+              class="flex justify-between pt-3 border-t border-divider font-bold gap-4"
             >
               <span>Net cash from Financing Activities</span>
-              <span class="font-medium">{{
-                formatCurrency(reportData.net_financing_cash)
+              <span class="whitespace-nowrap">{{
+                formatMoney(reportData.net_financing_cash, reportData.currency)
               }}</span>
             </div>
           </div>
         </section>
 
-        <!-- Summary -->
+        <!-- Reconciliation: the three sections against the movement the cash
+             accounts actually show. -->
         <div class="pt-6 space-y-4 px-4">
           <div
-            class="flex justify-between border-t border-divider pt-4 font-bold text-on-surface"
+            class="flex justify-between border-t border-divider pt-4 font-bold text-on-surface gap-4"
           >
             <span>Net increase (decrease) in cash and cash equivalents</span>
-            <span>{{ formatCurrency(reportData.net_change_in_cash) }}</span>
+            <span class="whitespace-nowrap">{{
+              formatMoney(reportData.net_change_in_cash, reportData.currency)
+            }}</span>
           </div>
-          <div class="flex justify-between text-muted italic">
+          <div class="flex justify-between text-muted italic gap-4">
             <span>Cash and cash equivalents at beginning of period</span>
-            <span>{{ formatCurrency(reportData.starting_cash) }}</span>
+            <span class="whitespace-nowrap">{{
+              formatMoney(reportData.starting_cash, reportData.currency)
+            }}</span>
           </div>
           <div
-            class="flex justify-between p-4 bg-background rounded-[10px] font-bold text-lg text-on-surface"
+            class="flex justify-between p-4 bg-background rounded-[10px] font-bold text-lg text-on-surface gap-4"
           >
             <span>Cash and cash equivalents at end of period</span>
-            <span>{{ formatCurrency(reportData.ending_cash) }}</span>
+            <span class="whitespace-nowrap">{{
+              formatMoney(reportData.ending_cash, reportData.currency)
+            }}</span>
+          </div>
+
+          <!-- The control the statement has to pass: starting cash plus the
+               change must equal ending cash. -->
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 pt-2"
+            :data-reconciles="reportData.reconciles ? 'pass' : 'fail'"
+          >
+            <span
+              class="badge"
+              :class="
+                reportData.reconciles
+                  ? 'bg-green-100 text-green-800'
+                  : 'bg-red-100 text-red-800'
+              "
+            >
+              {{ reportData.reconciles ? "Reconciled" : "Does not reconcile" }}
+            </span>
+            <span class="text-sm text-muted">
+              Cash accounts moved
+              {{
+                formatMoney(
+                  Number(reportData.ending_cash) -
+                    Number(reportData.starting_cash),
+                  reportData.currency,
+                )
+              }}, the sections account for
+              {{
+                formatMoney(reportData.net_change_in_cash, reportData.currency)
+              }}
+              <template v-if="!reportData.reconciles">
+                — difference
+                {{ formatMoney(reportData.difference, reportData.currency) }}
+              </template>
+            </span>
+          </div>
+
+          <!-- An account whose cash-flow category is not one of the three the
+               statement prints still has to be visible. -->
+          <div
+            v-if="reportData.uncategorised_accounts?.length"
+            class="p-4 bg-error/10 text-error rounded-[10px] text-sm font-bold no-print"
+          >
+            These accounts are in no cash flow section, so their movement is
+            missing from the statement:
+            {{ reportData.uncategorised_accounts.join(", ") }}
           </div>
         </div>
       </div>
@@ -167,6 +225,7 @@
 <script setup>
 import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
+import { formatMoney } from "../../utils/currencies";
 import DateInput from "../../components/DateInput.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
@@ -179,6 +238,12 @@ const filters = reactive({
     .split("T")[0],
   endDate: new Date().toISOString().split("T")[0],
 });
+
+// A section is worth printing when it has rows or a non-zero total. The totals
+// arrive as strings, so "0.00" has to be coerced before it is compared.
+const hasSection = (section) =>
+  Boolean(reportData.value?.[`${section}_breakdown`]?.length) ||
+  Number(reportData.value?.[`net_${section}_cash`]) !== 0;
 
 const fetchReport = async () => {
   loading.value = true;
@@ -193,13 +258,6 @@ const fetchReport = async () => {
   } finally {
     loading.value = false;
   }
-};
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 };
 
 const exportPDF = () => {

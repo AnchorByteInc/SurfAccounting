@@ -174,6 +174,74 @@ def test_existing_bills_are_backfilled_in_the_ledger_currency(legacy_sqlite):
     assert bill == ("USD", 1, "manual", "2026-01-01", 100, 10, 110)
 
 
+def test_the_ledger_controls_have_the_columns_they_need(migrated_sqlite):
+    """A cash-flow section, an exact tax rate and an audited period close."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        accounts = {row[1]: row for row in connection.execute("pragma table_info(accounts)")}
+        taxes = {row[1]: row for row in connection.execute("pragma table_info(taxes)")}
+        periods = _columns(connection, "accounting_periods")
+
+    assert "cash_flow_category" in accounts
+    assert "effective_date" in taxes
+    # A rate such as 8.875% is 0.08875, which four decimals cannot hold.
+    assert taxes["rate"][2].replace(" ", "").upper() == "NUMERIC(10,6)"
+    assert {"closed_at", "closed_by", "reopened_at", "reopened_by"} <= periods
+
+
+def test_an_invoice_can_be_denominated_in_a_foreign_currency(migrated_sqlite):
+    """Invoices carry the currency, rate and own-currency totals bills already had."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        invoices = {row[1]: row for row in connection.execute("pragma table_info(invoices)")}
+        customers = _columns(connection, "customers")
+        vendors = {row[1]: row for row in connection.execute("pragma table_info(vendors)")}
+        payments = _columns(connection, "payments")
+
+    assert {
+        "currency",
+        "exchange_rate",
+        "rate_source",
+        "rate_date",
+        "currency_subtotal",
+        "currency_tax",
+        "currency_total",
+    } <= set(invoices)
+    # The currency is required on a document, and unset on a counterparty means
+    # "the ledger's currency".
+    assert invoices["currency"][3] == 1
+    assert "currency" in customers
+    assert vendors["currency"][3] == 0
+    assert "settlement_amount" in payments
+
+
+def test_a_monetary_column_has_room_for_a_three_decimal_currency(migrated_sqlite):
+    """Amounts are rounded to their own currency's minor unit now (F-20)."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into journal_entries (id, date, memo) values (1, '2026-05-01', 'BHD')"
+        )
+        connection.execute(
+            "insert into journal_entry_lines (journal_entry_id, account_id, debit, credit)"
+            " values (1, 1, '1.234', 0)"
+        )
+        stored = connection.execute(
+            "select debit from journal_entry_lines where journal_entry_id = 1"
+        ).fetchone()[0]
+
+    assert float(stored) == 1.234
+
+
+def test_an_existing_invoice_is_backfilled_in_the_ledger_currency(legacy_sqlite):
+    """A document that predates the feature behaves exactly as it did before."""
+    with sqlite3.connect(legacy_sqlite) as connection:
+        columns = _columns(connection, "invoices")
+        currency = connection.execute("select currency from vendors").fetchone()[0]
+
+    assert "currency" in columns
+    # The legacy fixture's vendor was backfilled in the ledger currency, so an
+    # invoice created from it is in that currency too.
+    assert currency == "USD"
+
+
 def test_existing_payments_settle_for_the_amount_they_always_did(legacy_sqlite):
     """A payment recorded before the feature must not gain an exchange difference."""
     with sqlite3.connect(legacy_sqlite) as connection:

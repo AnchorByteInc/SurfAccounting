@@ -47,6 +47,7 @@ def create_payment():
             invoice_id=data.invoice_id,
             method=data.method or 'Cash',
             account_id=data.account_id,
+            settlement_amount=data.settlement_amount,
         )
         db.session.commit()
     except ValueError as err:

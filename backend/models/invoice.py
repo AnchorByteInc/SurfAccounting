@@ -37,9 +37,10 @@ def _highest_invoice_number():
 class Invoice(DocumentMixin, db.Model, BaseModel):
     """A customer invoice.
 
-    The totals (3.2.1 subtotal, 3.2.2 tax) and the balance rules are shared with
-    bills in `DocumentMixin`; this class adds what is specific to invoicing: the
-    document number and the ledger entry that posting creates.
+    The totals (3.2.1 subtotal, 3.2.2 tax), the balance rules and the currency
+    conversion are shared with bills in `DocumentMixin`; this class adds what is
+    specific to invoicing: the document number and the ledger entry that posting
+    creates.
     """
 
     __tablename__ = 'invoices'
@@ -47,6 +48,7 @@ class Invoice(DocumentMixin, db.Model, BaseModel):
         db.CheckConstraint('total >= 0', name='check_invoice_total_positive'),
         db.CheckConstraint('balance >= 0', name='check_invoice_balance_positive'),
         db.CheckConstraint('due_date >= issue_date', name='check_invoice_due_date_after_issue'),
+        db.CheckConstraint('exchange_rate > 0', name='check_invoice_exchange_rate_positive'),
     )
 
     document_relationship = 'invoice'
@@ -58,10 +60,10 @@ class Invoice(DocumentMixin, db.Model, BaseModel):
     issue_date = db.Column(db.Date, nullable=False, index=True)
     due_date = db.Column(db.Date, nullable=False)
     status = db.Column(db.String(20), default='draft', index=True) # draft, approved, sent, paid, overdue, cancelled
-    subtotal = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    tax = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
-    balance = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    subtotal = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    tax = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    total = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    balance = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     # Free-form notes shown on the printed / PDF invoice when not empty.
     notes = db.Column(db.Text, nullable=True)
     # When the invoice was voided. The reversing entry is posted on this date, so
@@ -74,7 +76,9 @@ class Invoice(DocumentMixin, db.Model, BaseModel):
     lines = db.relationship('InvoiceLine', backref='invoice', cascade='all, delete-orphan')
 
     def prepare_document(self):
-        """Number a new invoice, so it has a reference before it is written."""
+        """Number a new invoice and default its currency, so both precede the write."""
+        super().prepare_document()
+
         if self.invoice_number:
             # A number the caller supplied is kept — an invoice imported from
             # another system has one already — and the counter is moved past it,
@@ -111,14 +115,15 @@ class InvoiceLine(DocumentLineMixin, db.Model, BaseModel):
 
     unit_amount_field = 'unit_price'
     item_account_field = 'income_account_id'
+    document_backref = 'invoice'
 
     invoice_id = db.Column(db.Integer, db.ForeignKey('invoices.id'), nullable=False)
     item_id = db.Column(db.Integer, db.ForeignKey('items.id'), nullable=True)
     description = db.Column(db.String(255))
     quantity = db.Column(db.Numeric(precision=20, scale=2), default=1.0)
-    unit_price = db.Column(db.Numeric(precision=20, scale=2))
+    unit_price = db.Column(db.Numeric(precision=20, scale=4))
     account_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=False)
-    line_total = db.Column(db.Numeric(precision=20, scale=2), default=0.0)
+    line_total = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
 
     # Relationships
     item = db.relationship('Item', backref='invoice_lines')

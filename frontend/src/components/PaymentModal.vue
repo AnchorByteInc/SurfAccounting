@@ -24,23 +24,61 @@
               <DateInput v-model="payment.date" required />
             </div>
             <div class="form-group">
-              <label class="form-label">Amount</label>
-              <div class="relative">
-                <span
-                  class="absolute left-4 top-1/2 -translate-y-1/2 text-on-surface/50"
-                  >$</span
-                >
-                <input
-                  v-model.number="payment.amount"
-                  type="number"
-                  step="0.01"
-                  required
-                  class="form-input pl-8"
-                  :max="invoice?.balance"
-                />
-              </div>
+              <label class="form-label" for="payment_amount">
+                Amount ({{ baseCurrency }})
+              </label>
+              <input
+                id="payment_amount"
+                v-model.number="payment.amount"
+                type="number"
+                step="0.01"
+                required
+                class="form-input"
+                :max="invoice?.balance"
+              />
               <p class="mt-2 text-xs text-muted">
-                Remaining Balance: ${{ Number(invoice?.balance).toFixed(2) }}
+                Remaining Balance:
+                {{ formatMoney(invoice?.balance, baseCurrency) }}
+                <template v-if="isForeign">
+                  ({{
+                    formatMoney(invoice?.currency_total, invoice?.currency)
+                  }}
+                  at {{ invoice?.exchange_rate }})
+                </template>
+              </p>
+            </div>
+            <!--
+              A foreign invoice is cleared at the rate it was posted at and
+              settled at whatever the bank converted the receipt at. Entering
+              both amounts is what lets the difference be booked as a realised
+              exchange gain or loss instead of leaving a residue on A/R.
+            -->
+            <div v-if="isForeign" class="form-group">
+              <label class="form-label" for="payment_settlement_amount">
+                Amount received ({{ baseCurrency }})
+              </label>
+              <input
+                id="payment_settlement_amount"
+                v-model.number="payment.settlement_amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                class="form-input"
+              />
+              <p class="mt-2 text-xs text-muted">
+                What the bank or card statement actually shows, in
+                {{ baseCurrency }}. Leave it equal to the amount above until the
+                statement arrives.
+              </p>
+              <p
+                v-if="exchangeDifference !== 0"
+                class="mt-2 text-xs font-bold"
+                :class="exchangeDifference > 0 ? 'text-primary' : 'text-error'"
+              >
+                {{
+                  exchangeDifference > 0 ? "Exchange gain" : "Exchange loss"
+                }}:
+                {{ formatMoney(Math.abs(exchangeDifference), baseCurrency) }}
               </p>
             </div>
             <div class="form-group">
@@ -96,11 +134,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch } from "vue";
+import { ref, reactive, computed, watch } from "vue";
 import paymentService from "../services/paymentService";
 import accountService from "../services/accountService";
 import DateInput from "./DateInput.vue";
 import { apiErrorMessage } from "../utils/apiErrors";
+import { DEFAULT_CURRENCY, formatMoney } from "../utils/currencies";
+import { roundMoney } from "../utils/money";
 
 const props = defineProps({
   isOpen: Boolean,
@@ -116,9 +156,40 @@ const bankAccounts = ref([]);
 const payment = reactive({
   date: new Date().toISOString().split("T")[0],
   amount: 0,
+  settlement_amount: 0,
   method: "Bank Transfer",
   account_id: "",
 });
+
+//: The ledger's currency, which is what the invoice's balance and a payment
+//: against it are both kept in.
+const baseCurrency = computed(
+  () => props.invoice?.base_currency || DEFAULT_CURRENCY,
+);
+
+//: True when the invoice was issued in a currency other than the ledger's own;
+//: only then can the receipt settle at a rate of its own.
+const isForeign = computed(
+  () =>
+    !!props.invoice?.currency && props.invoice.currency !== baseCurrency.value,
+);
+
+//: Positive when more arrived than the receivable the payment clears.
+const exchangeDifference = computed(() =>
+  roundMoney(
+    (Number(payment.settlement_amount) || 0) - (Number(payment.amount) || 0),
+    baseCurrency.value,
+  ),
+);
+
+//: Only a settlement the user actually changed is sent: a payment that arrived
+//: at the posted rate books no difference at all.
+const settlementWasChanged = computed(
+  () =>
+    isForeign.value &&
+    roundMoney(payment.settlement_amount, baseCurrency.value) !==
+      roundMoney(payment.amount, baseCurrency.value),
+);
 
 const fetchBankAccounts = async () => {
   try {
@@ -145,6 +216,9 @@ watch(
   (newVal) => {
     if (newVal && props.invoice) {
       payment.amount = props.invoice.balance;
+      // Until the statement arrives the two amounts are the same, so a receipt
+      // recorded in a hurry books no exchange difference.
+      payment.settlement_amount = props.invoice.balance;
       payment.date = new Date().toISOString().split("T")[0];
       formError.value = "";
       fetchBankAccounts();
@@ -163,6 +237,9 @@ const submitPayment = async () => {
   try {
     const paymentData = {
       ...payment,
+      settlement_amount: settlementWasChanged.value
+        ? payment.settlement_amount
+        : null,
       invoice_id: props.invoice.id,
       customer_id: props.invoice.customer_id,
     };

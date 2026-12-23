@@ -17,9 +17,16 @@ class Tax(db.Model, BaseModel):
     __tablename__ = 'taxes'
     
     name = db.Column(db.String(100), nullable=False)
-    rate = db.Column(db.Numeric(precision=10, scale=4), nullable=False) # e.g. 0.0700 for 7%
+    # Six decimal places: a rate such as 8.875% is 0.08875, which the previous
+    # four-decimal column could not hold — it stored 0.0888 and every document
+    # that used it was under-taxed by a hundredth of a percent (F-16).
+    rate = db.Column(db.Numeric(precision=10, scale=6), nullable=False)
     description = db.Column(db.String(255))
     is_active = db.Column(db.Boolean, default=True)
+    # When this rate started to apply. A rate change is a *new* row with a later
+    # effective date rather than an edit to this one, so a document posted under
+    # the old rate keeps it (F-16).
+    effective_date = db.Column(db.Date, nullable=True)
 
     # Accounts for GL transactions
     asset_account_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True) # Used for billing

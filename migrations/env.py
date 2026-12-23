@@ -117,6 +117,12 @@ def run_migrations_online():
         elif dialect_name == "sqlite":
             # SQLite busy timeout to wait for other instances
             connection.execute(sa.text("PRAGMA busy_timeout = 30000"))
+            # `backend/extensions.py` turns foreign-key enforcement on for every
+            # connection, which is what makes the constraints real at runtime.
+            # Alembic's SQLite batch mode recreates a table by dropping and
+            # renaming it, which no dependent row could survive, so migrations
+            # run with the pragma off.
+            connection.execute(sa.text("PRAGMA foreign_keys = OFF"))
 
         try:
             context.configure(

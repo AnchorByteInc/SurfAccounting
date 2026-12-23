@@ -2,7 +2,8 @@ from marshmallow import EXCLUDE, ValidationError, fields, post_load, validate, v
 
 from ..extensions import db, ma
 from ..models.account import Account
-from ..models.bill import RATE_SOURCES, Bill, BillLine
+from ..models.bill import Bill, BillLine
+from ..models.document import RATE_SOURCES
 from ..models.tax import Tax
 from ..taxes.schemas import TaxSchema
 
@@ -52,6 +53,9 @@ class BillSchema(ma.SQLAlchemyAutoSchema):
     subtotal = fields.Decimal(dump_only=True)
     tax = fields.Decimal(dump_only=True)
     tax_breakdown = fields.List(fields.Dict(), dump_only=True)
+    # The same breakdown in the document's own currency, for the printed
+    # document: a customer's invoice has to add up in the customer's unit.
+    currency_tax_breakdown = fields.List(fields.Dict(), dump_only=True)
     total = fields.Decimal(dump_only=True)
     balance = fields.Decimal(dump_only=True)
 

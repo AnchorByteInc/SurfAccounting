@@ -42,11 +42,15 @@
               <div
                 v-for="item in reportData.assets"
                 :key="item.account_code"
-                class="flex justify-between"
+                class="flex justify-between gap-4"
               >
-                <span class="text-on-surface">{{ item.account_name }}</span>
-                <span class="font-medium text-on-surface">{{
-                  formatCurrency(item.balance)
+                <AccountRowLabel
+                  :label="item.account_name"
+                  :level="item.level"
+                  :is-active="item.is_active"
+                />
+                <span class="font-medium text-on-surface whitespace-nowrap">{{
+                  formatMoney(item.balance, reportData.currency)
                 }}</span>
               </div>
             </div>
@@ -55,7 +59,9 @@
               class="flex justify-between p-4 bg-background rounded-[10px] font-bold text-lg text-on-surface mt-6"
             >
               <span>Total Assets</span>
-              <span>{{ formatCurrency(reportData.total_assets) }}</span>
+              <span>{{
+                formatMoney(reportData.total_assets, reportData.currency)
+              }}</span>
             </div>
           </div>
         </section>
@@ -80,11 +86,15 @@
                 <div
                   v-for="item in reportData.liabilities"
                   :key="item.account_code"
-                  class="flex justify-between"
+                  class="flex justify-between gap-4"
                 >
-                  <span class="text-on-surface">{{ item.account_name }}</span>
-                  <span class="font-medium text-on-surface">{{
-                    formatCurrency(item.balance)
+                  <AccountRowLabel
+                    :label="item.account_name"
+                    :level="item.level"
+                    :is-active="item.is_active"
+                  />
+                  <span class="font-medium text-on-surface whitespace-nowrap">{{
+                    formatMoney(item.balance, reportData.currency)
                   }}</span>
                 </div>
 
@@ -93,13 +103,17 @@
                 >
                   <span>Total Liabilities</span>
                   <span>{{
-                    formatCurrency(reportData.total_liabilities)
+                    formatMoney(
+                      reportData.total_liabilities,
+                      reportData.currency,
+                    )
                   }}</span>
                 </div>
               </div>
             </div>
 
-            <!-- Equity -->
+            <!-- Equity: the accounts, then the two synthetic rows for earnings
+                 that have not been closed into them yet ("PY" / "CY"). -->
             <div>
               <h4
                 class="font-bold text-muted mb-4 uppercase text-xs tracking-widest"
@@ -110,18 +124,24 @@
                 <div
                   v-for="item in reportData.equity"
                   :key="item.account_code"
-                  class="flex justify-between"
+                  class="flex justify-between gap-4"
                 >
-                  <span class="text-on-surface">{{ item.account_name }}</span>
-                  <span class="font-medium text-on-surface">{{
-                    formatCurrency(item.balance)
+                  <AccountRowLabel
+                    :label="item.account_name"
+                    :level="item.level"
+                    :is-active="item.is_active"
+                  />
+                  <span class="font-medium text-on-surface whitespace-nowrap">{{
+                    formatMoney(item.balance, reportData.currency)
                   }}</span>
                 </div>
                 <div
                   class="flex justify-between pt-2 border-t border-divider font-bold text-on-surface mt-4"
                 >
                   <span>Total Equity</span>
-                  <span>{{ formatCurrency(reportData.total_equity) }}</span>
+                  <span>{{
+                    formatMoney(reportData.total_equity, reportData.currency)
+                  }}</span>
                 </div>
               </div>
             </div>
@@ -131,29 +151,29 @@
             >
               <span>Total Liabilities & Equity</span>
               <span>{{
-                formatCurrency(
-                  reportData.total_liabilities + reportData.total_equity,
+                formatMoney(
+                  Number(reportData.total_liabilities) +
+                    Number(reportData.total_equity),
+                  reportData.currency,
                 )
               }}</span>
             </div>
           </div>
         </section>
 
-        <!-- Balance Check -->
+        <!-- Balance Check: `balanced` is the API's own comparison of the two
+             sides, so the view never has to decide what "close enough" means. -->
         <div
-          v-if="
-            Math.abs(
-              reportData.total_assets -
-                (reportData.total_liabilities + reportData.total_equity),
-            ) > 0.01
-          "
+          v-if="!reportData.balanced"
           class="p-4 bg-error/10 text-error rounded-[10px] text-center font-bold no-print"
         >
           Warning: Balance sheet is not balanced! Difference:
           {{
-            formatCurrency(
-              reportData.total_assets -
-                (reportData.total_liabilities + reportData.total_equity),
+            formatMoney(
+              Number(reportData.total_assets) -
+                (Number(reportData.total_liabilities) +
+                  Number(reportData.total_equity)),
+              reportData.currency,
             )
           }}
         </div>
@@ -165,6 +185,8 @@
 <script setup>
 import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
+import { formatMoney } from "../../utils/currencies";
+import AccountRowLabel from "../../components/AccountRowLabel.vue";
 import DateInput from "../../components/DateInput.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
@@ -185,13 +207,6 @@ const fetchReport = async () => {
   } finally {
     loading.value = false;
   }
-};
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 };
 
 const exportPDF = () => {

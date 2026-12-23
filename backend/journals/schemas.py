@@ -52,8 +52,12 @@ class JournalEntrySchema(ma.SQLAlchemyAutoSchema):
     memo = fields.String(validate=validate.Length(max=255))
     reference = fields.String(validate=validate.Length(max=100))
     transaction_type = fields.String(validate=validate.Length(max=50))
-    source_module = fields.String(validate=validate.Length(max=20))
-    source_id = fields.Integer()
+    # Provenance is the server's to set: it is how the ledger finds the entry a
+    # document or a payment posted, so a caller that could write it could claim
+    # another record's entry — and have it rewritten or deleted by the next sync
+    # (Q-05, and the import half of F-21).
+    source_module = fields.String(dump_only=True)
+    source_id = fields.Integer(dump_only=True)
     vendor_id = fields.Integer(allow_none=True)
     customer_id = fields.Integer(allow_none=True)
 

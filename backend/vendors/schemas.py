@@ -12,8 +12,13 @@ class VendorSchema(ma.SQLAlchemyAutoSchema):
     phone = OptionalString(validate=validate.Length(max=20))
     address = OptionalString()
     balance = fields.Decimal(dump_only=True)
-    # Currency this vendor bills in; new bills default to it.
-    currency = fields.String(validate=validate.Regexp(r'^[A-Za-z]{3}$'))
+    # Currency this vendor bills in; new bills default to it. Unset (null) means
+    # the ledger's own currency, which is what a vendor in the same currency as
+    # the books should carry — a hard-coded default would put a yen ledger's
+    # bills in dollars.
+    currency = fields.String(
+        allow_none=True, validate=validate.Regexp(r'^[A-Za-z]{3}$')
+    )
 
     class Meta:
         model = Vendor

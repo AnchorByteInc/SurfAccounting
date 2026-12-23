@@ -28,6 +28,45 @@ export const reportService = {
     return api.get(`/reports/ap-aging${params}`);
   },
 
+  getTrialBalance(startDate, endDate) {
+    const params = new URLSearchParams();
+    if (startDate) params.set("start_date", startDate);
+    if (endDate) params.set("end_date", endDate);
+    const query = params.toString();
+    return api.get(`/reports/trial-balance${query ? `?${query}` : ""}`);
+  },
+
+  getGeneralLedger(accountId, startDate, endDate) {
+    const params = new URLSearchParams({ account_id: accountId });
+    if (startDate) params.set("start_date", startDate);
+    if (endDate) params.set("end_date", endDate);
+    return api.get(`/reports/general-ledger?${params.toString()}`);
+  },
+
+  getTaxReturn(startDate, endDate) {
+    return api.get(
+      `/reports/tax-return?start_date=${startDate}&end_date=${endDate}`,
+    );
+  },
+
+  getCustomerStatement(customerId, startDate, endDate) {
+    return api.get(
+      `/reports/customer-statement?customer_id=${customerId}` +
+        `&start_date=${startDate}&end_date=${endDate}`,
+    );
+  },
+
+  getVendorStatement(vendorId, startDate, endDate) {
+    return api.get(
+      `/reports/vendor-statement?vendor_id=${vendorId}` +
+        `&start_date=${startDate}&end_date=${endDate}`,
+    );
+  },
+
+  closeFiscalYear(year) {
+    return api.post("/reports/year-end-close", { year });
+  },
+
   getIntegrityCheck() {
     return api.get("/reports/integrity-check");
   },

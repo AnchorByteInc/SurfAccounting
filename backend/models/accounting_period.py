@@ -14,6 +14,13 @@ class AccountingPeriod(db.Model, BaseModel):
     start_date = db.Column(db.Date, nullable=False)
     end_date = db.Column(db.Date, nullable=False)
     is_closed = db.Column(db.Boolean, default=False)
+    # Closing a period is a decision someone makes, so the record says who made
+    # it and when. Reopening is the audited undo, and is why a mistaken close no
+    # longer has to be fixed by deleting the period (F-24).
+    closed_at = db.Column(db.DateTime, nullable=True)
+    closed_by = db.Column(db.String(100), nullable=True)
+    reopened_at = db.Column(db.DateTime, nullable=True)
+    reopened_by = db.Column(db.String(100), nullable=True)
 
     @classmethod
     def is_date_locked(cls, check_date):

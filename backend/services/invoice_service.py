@@ -19,6 +19,7 @@ from ..models.customer import Customer
 from ..models.document import LEDGER_STATUSES
 from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
+from ..utils.currency import to_base_money
 from ..utils.ledger import (
     INVOICE_MODULE,
     INVOICE_REVERSAL_MODULE,
@@ -116,7 +117,7 @@ def sync_invoice_journal(invoice, delete=False):
         # Debit A/R for the full invoice total
         ar_line = JournalEntryLine(
             account_id=ar_account.id,
-            debit=to_decimal(invoice.total or zero()),
+            debit=to_base_money(invoice.total or zero()),
             credit=zero(),
             description=f"Accounts Receivable - Invoice {invoice.invoice_number}"
         )
@@ -129,7 +130,7 @@ def sync_invoice_journal(invoice, delete=False):
             revenue_line = JournalEntryLine(
                 account_id=line.account_id,
                 debit=zero(),
-                credit=to_decimal(line.line_total or zero()),
+                credit=invoice.to_base(line.line_total or zero()),
                 description=line.description
             )
             journal_entry.lines.append(revenue_line)
@@ -137,7 +138,7 @@ def sync_invoice_journal(invoice, delete=False):
         # Handle Tax if any
         tax_breakdown = invoice.tax_breakdown
         for tax_item in tax_breakdown:
-            amount = to_decimal(tax_item['amount'])
+            amount = to_base_money(tax_item['amount'])
             if amount <= 0:
                 continue
 

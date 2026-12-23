@@ -119,6 +119,47 @@
             <p class="text-sm font-medium">{{ results.message }}</p>
           </div>
 
+          <!-- One line per entry of the file: what was written, or why that row
+               was refused. A dry run says "valid" instead of "imported" for the
+               rows that would go in. -->
+          <div
+            v-if="rowResults.length > 0"
+            class="border border-divider rounded-[14px] overflow-hidden"
+          >
+            <div
+              class="bg-primary/5 px-4 py-2 border-b border-divider text-xs font-bold text-on-surface"
+            >
+              Rows ({{ rowResults.length }})
+            </div>
+            <div class="table-scroll max-h-64 overflow-y-auto">
+              <table class="standard-table">
+                <thead>
+                  <tr>
+                    <th>Row</th>
+                    <th>Reference</th>
+                    <th>Status</th>
+                    <th>Message</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in rowResults" :key="row.row">
+                    <td class="whitespace-nowrap text-muted">{{ row.row }}</td>
+                    <td class="whitespace-nowrap font-medium text-on-surface">
+                      {{ row.reference || "—" }}
+                    </td>
+                    <td class="whitespace-nowrap">
+                      <StatusPill
+                        :status="row.status"
+                        :status-classes="importRowStatusClasses"
+                      />
+                    </td>
+                    <td class="text-muted">{{ row.message || "—" }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <div
             v-if="results.errors && results.errors.length > 0"
             class="border border-red-100 rounded-[14px] overflow-hidden"
@@ -148,24 +189,32 @@
       <div
         class="p-6 border-t border-gray-100 flex flex-wrap justify-end gap-3 bg-gray-50/50 shrink-0"
       >
-        <button
-          @click="close"
-          class="px-6 h-[40px] rounded-full border border-gray-200 text-gray-600 font-medium hover:bg-white transition-colors"
-        >
+        <button @click="close" class="btn-secondary">
           {{ results ? "Close" : "Cancel" }}
         </button>
+        <!-- A dry run validates the file without writing anything, so the file
+             can be checked before it is imported. It stays available after a
+             dry run: the same file can then be imported for real. -->
         <button
-          v-if="!results"
-          @click="uploadFile"
+          v-if="allowDryRun && !results"
+          @click="uploadFile(true)"
           :disabled="!selectedFile || isUploading"
-          class="px-6 h-[40px] rounded-full bg-primary text-white font-medium hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          class="btn-secondary"
+        >
+          Check File
+        </button>
+        <button
+          v-if="!results || results.dry_run"
+          @click="uploadFile(false)"
+          :disabled="!selectedFile || isUploading"
+          class="btn-primary flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <span
             v-if="isUploading"
             class="material-icons animate-spin text-[20px]"
             >sync</span
           >
-          {{ isUploading ? "Importing..." : "Import Now" }}
+          {{ uploadLabel }}
         </button>
       </div>
     </div>
@@ -173,14 +222,19 @@
 </template>
 
 <script setup>
-import { ref } from "vue";
+import { ref, computed } from "vue";
 import api from "../services/api";
+import StatusPill from "./StatusPill.vue";
+import { importRowStatusClasses } from "../utils/statusStyles";
 
 const props = defineProps({
   isOpen: Boolean,
   title: String,
   uploadUrl: String,
   templateFields: Array,
+  //: Only the endpoints that understand `?dry_run=1` offer the "check the file
+  //: first" step; the others import straight away.
+  allowDryRun: Boolean,
 });
 
 const emit = defineEmits(["close", "success"]);
@@ -188,8 +242,22 @@ const emit = defineEmits(["close", "success"]);
 const isDragging = ref(false);
 const selectedFile = ref(null);
 const isUploading = ref(false);
+//: Whether the upload in flight is the dry run, so the button says what it is
+//: doing rather than what the last response was.
+const isChecking = ref(false);
 const results = ref(null);
 const fileInput = ref(null);
+
+//: The per-row outcome of an import, when the endpoint reports one.
+const rowResults = computed(() =>
+  Array.isArray(results.value?.results) ? results.value.results : [],
+);
+
+const uploadLabel = computed(() => {
+  if (isUploading.value)
+    return isChecking.value ? "Checking..." : "Importing...";
+  return "Import Now";
+});
 
 const close = () => {
   if (isUploading.value) return;
@@ -219,10 +287,11 @@ const handleDrop = (event) => {
   }
 };
 
-const uploadFile = async () => {
+const uploadFile = async (dryRun = false) => {
   if (!selectedFile.value) return;
 
   isUploading.value = true;
+  isChecking.value = dryRun;
   const formData = new FormData();
   formData.append("file", selectedFile.value);
 
@@ -231,9 +300,12 @@ const uploadFile = async () => {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      params: dryRun ? { dry_run: 1 } : undefined,
     });
     results.value = response.data;
-    if (response.data.count > 0) {
+    // A dry run writes nothing, so there is nothing for the list behind the
+    // dialog to reload.
+    if (!dryRun && response.data.count > 0) {
       emit("success");
     }
   } catch (error) {

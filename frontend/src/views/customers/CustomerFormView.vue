@@ -93,6 +93,16 @@
         </p>
       </div>
 
+      <CurrencySelect
+        v-model="form.currency"
+        label="Billing Currency"
+        hint="Invoices for this customer start in this currency. Leave it as the ledger's currency unless they are billed in another one."
+        allow-empty
+      />
+      <p v-if="errors.currency" class="text-error text-xs -mt-2">
+        {{ errors.currency[0] }}
+      </p>
+
       <div class="pt-6 border-t border-divider flex justify-end">
         <button type="submit" :disabled="submitting" class="btn-primary">
           {{ submitting ? "Saving..." : "Save Customer" }}
@@ -106,6 +116,7 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import customerService from "../../services/customerService";
+import CurrencySelect from "../../components/CurrencySelect.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 
 const route = useRoute();
@@ -123,6 +134,8 @@ const form = ref({
   website: "",
   billing_address: "",
   shipping_address: "",
+  // Empty means "the ledger's currency", which is what the API stores as null.
+  currency: "",
 });
 
 const fetchCustomer = async () => {
@@ -137,6 +150,7 @@ const fetchCustomer = async () => {
       website,
       billing_address,
       shipping_address,
+      currency,
     } = response.data;
     form.value = {
       name,
@@ -146,6 +160,7 @@ const fetchCustomer = async () => {
       website: website || "",
       billing_address: billing_address || "",
       shipping_address: shipping_address || "",
+      currency: currency || "",
     };
   } catch (error) {
     console.error("Failed to fetch customer:", error);

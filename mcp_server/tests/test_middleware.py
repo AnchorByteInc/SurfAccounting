@@ -9,6 +9,7 @@ from starlette.requests import Request
 import mcp_server.middleware as middleware_module
 from backend.extensions import db
 from backend.models.api_key import ApiKey
+from backend.models.user import User
 from backend.utils.clock import utcnow
 from mcp_server.middleware import ApiKeyAuthMiddleware
 
@@ -62,10 +63,30 @@ def middleware_app(setup_test_app, clean_db, monkeypatch):
 
 
 @pytest.fixture
-def api_key(middleware_app):
+def key_owner(middleware_app):
+    """The user an API key is attributed to.
+
+    `api_keys.created_by` is a real foreign key and SQLite now enforces it
+    (F-09), so a key has to belong to a user rather than to a bare id.
+    """
+    with middleware_app.app_context():
+        user = User(username='keyowner', email='keyowner@example.com', is_admin=True)
+        user.set_password('keyowner-password')
+        db.session.add(user)
+        db.session.commit()
+        return user.id
+
+
+@pytest.fixture
+def api_key(middleware_app, key_owner):
     raw_key, prefix, key_hash = ApiKey.generate_key()
     with middleware_app.app_context():
-        key = ApiKey(name="MCP Test", key_prefix=prefix, key_hash=key_hash, created_by=1)
+        key = ApiKey(
+            name="MCP Test",
+            key_prefix=prefix,
+            key_hash=key_hash,
+            created_by=key_owner,
+        )
         db.session.add(key)
         db.session.commit()
     return raw_key
@@ -116,14 +137,14 @@ class TestBearerAuthentication:
         with pytest.raises(ToolError, match="Invalid or expired API key"):
             call_tool({"authorization": f"Bearer {api_key}"})
 
-    def test_expired_key_rejected(self, middleware_app):
+    def test_expired_key_rejected(self, middleware_app, key_owner):
         raw_key, prefix, key_hash = ApiKey.generate_key()
         with middleware_app.app_context():
             db.session.add(ApiKey(
                 name="Expired",
                 key_prefix=prefix,
                 key_hash=key_hash,
-                created_by=1,
+                created_by=key_owner,
                 expires_at=utcnow() - timedelta(minutes=1),
             ))
             db.session.commit()

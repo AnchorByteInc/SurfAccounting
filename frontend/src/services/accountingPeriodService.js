@@ -10,6 +10,9 @@ export const accountingPeriodService = {
   closeAccountingPeriod(id) {
     return api.post(`/accounting_periods/${id}/close`);
   },
+  reopenAccountingPeriod(id) {
+    return api.post(`/accounting_periods/${id}/reopen`);
+  },
   deleteAccountingPeriod(id) {
     return api.delete(`/accounting_periods/${id}`);
   },

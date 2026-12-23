@@ -236,9 +236,9 @@ def test_9_2_4_balance_sheet_integrity(app):
         
         # Initial state: everything 0.
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 0
-        assert bs['total_liabilities'] == 0
-        assert bs['total_equity'] == 0
+        assert bs['total_assets'] == '0.00'
+        assert bs['total_liabilities'] == '0.00'
+        assert bs['total_equity'] == '0.00'
         
         # 1. Invest Cash (Capital contribution)
         je = JournalEntry(date=date.today(), memo="Initial Investment")
@@ -248,10 +248,10 @@ def test_9_2_4_balance_sheet_integrity(app):
         db.session.commit()
         
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 10000.0
-        assert bs['total_liabilities'] == 0.0
-        assert bs['total_equity'] == 10000.0
-        assert bs['total_assets'] == bs['total_liabilities'] + bs['total_equity']
+        assert bs['total_assets'] == '10000.00'
+        assert bs['total_liabilities'] == '0.00'
+        assert bs['total_equity'] == '10000.00'
+        assert float(bs['total_assets']) == float(bs['total_liabilities']) + float(bs['total_equity'])
         
         # 2. Sale on account (Invoice)
         inv = Invoice(customer_id=customer.id, invoice_number="INV-BS", issue_date=date.today(), due_date=date.today())
@@ -269,10 +269,10 @@ def test_9_2_4_balance_sheet_integrity(app):
         # 11100 = 100 + 11000. OK.
         
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 11100.0
-        assert bs['total_liabilities'] == 100.0
-        assert bs['total_equity'] == 11000.0
-        assert bs['total_assets'] == bs['total_liabilities'] + bs['total_equity']
+        assert bs['total_assets'] == '11100.00'
+        assert bs['total_liabilities'] == '100.00'
+        assert bs['total_equity'] == '11000.00'
+        assert float(bs['total_assets']) == float(bs['total_liabilities']) + float(bs['total_equity'])
         
         # 3. Rent Bill
         bill = Bill(vendor_id=vendor.id, bill_number="BILL-BS", issue_date=date.today(), due_date=date.today())
@@ -288,10 +288,10 @@ def test_9_2_4_balance_sheet_integrity(app):
         # 11100 = 600 + 10500. OK.
         
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 11100.0
-        assert bs['total_liabilities'] == 600.0
-        assert bs['total_equity'] == 10500.0
-        assert bs['total_assets'] == bs['total_liabilities'] + bs['total_equity']
+        assert bs['total_assets'] == '11100.00'
+        assert bs['total_liabilities'] == '600.00'
+        assert bs['total_equity'] == '10500.00'
+        assert float(bs['total_assets']) == float(bs['total_liabilities']) + float(bs['total_equity'])
         
         # 4. Pay Bill
         apply_vendor_payment(amount=Decimal('500.00'), date_paid=date.today(), vendor_id=vendor.id, bill_id=bill.id)
@@ -302,10 +302,10 @@ def test_9_2_4_balance_sheet_integrity(app):
         # 10600 = 100 + 10500. OK.
         
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 10600.0
-        assert bs['total_liabilities'] == 100.0
-        assert bs['total_equity'] == 10500.0
-        assert bs['total_assets'] == bs['total_liabilities'] + bs['total_equity']
+        assert bs['total_assets'] == '10600.00'
+        assert bs['total_liabilities'] == '100.00'
+        assert bs['total_equity'] == '10500.00'
+        assert float(bs['total_assets']) == float(bs['total_liabilities']) + float(bs['total_equity'])
         
         # 5. Receive Payment
         apply_payment(amount=Decimal('1100.00'), date_paid=date.today(), customer_id=customer.id, invoice_id=inv.id)
@@ -316,7 +316,7 @@ def test_9_2_4_balance_sheet_integrity(app):
         # 10600 = 100 + 10500. OK.
         
         bs = report_service.get_balance_sheet(date.today())
-        assert bs['total_assets'] == 10600.0
-        assert bs['total_liabilities'] == 100.0
-        assert bs['total_equity'] == 10500.0
-        assert bs['total_assets'] == bs['total_liabilities'] + bs['total_equity']
+        assert bs['total_assets'] == '10600.00'
+        assert bs['total_liabilities'] == '100.00'
+        assert bs['total_equity'] == '10500.00'
+        assert float(bs['total_assets']) == float(bs['total_liabilities']) + float(bs['total_equity'])

@@ -474,7 +474,7 @@ def test_a_draft_invoice_is_not_a_receivable(app):
 
         assert _customer().balance == Decimal("0.00")
         assert get_account_balance(_account("1200").id) == Decimal("0.00")
-        assert get_ar_aging(date.today())["summary"]["total"] == 0.0
+        assert get_ar_aging(date.today())["summary"]["total"] == "0.00"
 
         integrity = get_integrity_check()
         assert integrity["ar_subsidiary"]["status"] == "pass"

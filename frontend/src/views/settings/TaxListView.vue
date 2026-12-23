@@ -27,7 +27,7 @@
               {{ tax.name }}
             </td>
             <td class="whitespace-nowrap text-muted">
-              {{ (Number(tax.rate) * 100).toFixed(2) }}%
+              {{ rateToPercent(tax.rate) }}%
             </td>
             <td class="text-muted truncate max-w-xs">
               {{ tax.description || "-" }}
@@ -82,6 +82,7 @@ import taxService from "../../services/taxService";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
+import { rateToPercent } from "../../utils/money";
 
 const router = useRouter();
 

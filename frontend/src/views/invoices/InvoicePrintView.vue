@@ -114,10 +114,10 @@
             {{ Number(line.quantity).toFixed(2) }}
           </td>
           <td class="py-4 text-right text-gray-800">
-            ${{ Number(line.unit_price).toFixed(2) }}
+            {{ formatMoney(line.unit_price, ownCurrency) }}
           </td>
           <td class="py-4 text-right text-gray-800 font-medium">
-            ${{ Number(line.line_total).toFixed(2) }}
+            {{ formatMoney(line.line_total, ownCurrency) }}
           </td>
         </tr>
       </tbody>
@@ -127,58 +127,55 @@
       <div class="w-64 space-y-3">
         <div class="flex justify-between text-sm">
           <span class="text-gray-600 font-bold uppercase">Subtotal:</span>
-          <span class="text-gray-800 font-medium"
-            >${{ Number(invoice.subtotal).toFixed(2) }}</span
-          >
+          <span class="text-gray-800 font-medium">{{
+            formatMoney(
+              invoice.currency_subtotal ?? invoice.subtotal,
+              ownCurrency,
+            )
+          }}</span>
         </div>
-        <template
-          v-if="invoice.tax_breakdown && invoice.tax_breakdown.length > 1"
-        >
+        <template v-if="ownTaxBreakdown.length > 1">
           <div
-            v-for="tax in invoice.tax_breakdown"
+            v-for="tax in ownTaxBreakdown"
             :key="tax.id"
             class="flex justify-between text-sm"
           >
             <span class="text-gray-600 font-bold uppercase"
               >{{ tax.name }}:</span
             >
-            <span class="text-gray-800 font-medium"
-              >${{ Number(tax.amount).toFixed(2) }}</span
-            >
+            <span class="text-gray-800 font-medium">{{
+              formatMoney(tax.amount, ownCurrency)
+            }}</span>
           </div>
         </template>
         <div v-else class="flex justify-between text-sm">
           <span class="text-gray-600 font-bold uppercase">Tax:</span>
-          <span class="text-gray-800 font-medium"
-            >${{ Number(invoice.tax).toFixed(2) }}</span
-          >
+          <span class="text-gray-800 font-medium">{{
+            formatMoney(invoice.currency_tax ?? invoice.tax, ownCurrency)
+          }}</span>
         </div>
         <div
           class="flex justify-between text-xl border-t-2 border-gray-800 pt-3"
         >
           <span class="font-bold text-gray-800">TOTAL:</span>
-          <span class="font-bold text-gray-800"
-            >${{ Number(invoice.total).toFixed(2) }}</span
-          >
+          <span class="font-bold text-gray-800">{{
+            formatMoney(invoice.currency_total ?? invoice.total, ownCurrency)
+          }}</span>
         </div>
         <div
-          v-if="invoice.balance < invoice.total"
+          v-if="ownBalance < Number(invoice.currency_total ?? invoice.total)"
           class="flex justify-between text-sm text-green-600 font-bold"
         >
           <span>Amount Paid:</span>
-          <span
-            >-${{
-              (Number(invoice.total) - Number(invoice.balance)).toFixed(2)
-            }}</span
-          >
+          <span>-{{ formatMoney(ownPaid, ownCurrency) }}</span>
         </div>
         <div
           class="flex justify-between text-lg font-bold bg-gray-100 p-2 rounded mt-2"
         >
           <span class="text-gray-800">BALANCE DUE:</span>
-          <span class="text-gray-900"
-            >${{ Number(invoice.balance).toFixed(2) }}</span
-          >
+          <span class="text-gray-900">{{
+            formatMoney(ownBalance, ownCurrency)
+          }}</span>
         </div>
       </div>
     </div>
@@ -213,6 +210,8 @@ import { useRoute } from "vue-router";
 import invoiceService from "../../services/invoiceService";
 import settingsService from "../../services/settingsService";
 import { getFullImageUrl } from "../../utils/imageUtils";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { roundMoney } from "../../utils/money";
 import defaultLogo from "../../assets/logo.svg";
 
 const route = useRoute();
@@ -221,6 +220,44 @@ const settings = ref(null);
 
 // Notes are optional: only render the block when the user actually wrote something.
 const hasNotes = computed(() => Boolean(invoice.value?.notes?.trim()));
+
+// What the customer is billed in. The ledger keeps its own figures next to these
+// (`subtotal`, `total`, `balance`), converted at the invoice's rate. The printed
+// document is the customer's, so every figure on it is in the customer's
+// currency — the ledger's own amounts are what gets posted, not what gets sent.
+const ownCurrency = computed(() => invoice.value?.currency || DEFAULT_CURRENCY);
+
+//: The rate the invoice was converted at, or 1 for a document already in the
+//: ledger's currency (and for one whose rate is not known yet).
+const exchangeRate = computed(() => {
+  const rate = Number(invoice.value?.exchange_rate);
+  return rate > 0 ? rate : 1;
+});
+
+//: The per-tax breakdown in the customer's currency, so the printed column adds
+//: up to the printed total. The API's `tax_breakdown` is in the ledger's
+//: currency because that is what is posted; `currency_tax_breakdown` is the same
+//: grouping unconverted.
+const ownTaxBreakdown = computed(
+  () => invoice.value?.currency_tax_breakdown || [],
+);
+
+//: What is still owed, restated in the customer's currency. `balance` is in the
+//: ledger's, and dividing it by the rate the invoice was posted at gives the
+//: outstanding amount the customer recognises.
+const ownBalance = computed(() => {
+  const balance = Number(invoice.value?.balance ?? 0);
+  return roundMoney(balance / exchangeRate.value, ownCurrency.value);
+});
+
+//: What has been paid, in the customer's currency: the difference between what
+//: was billed and what is still owed.
+const ownPaid = computed(() =>
+  roundMoney(
+    Number(invoice.value?.currency_total ?? 0) - ownBalance.value,
+    ownCurrency.value,
+  ),
+);
 
 const fetchInvoice = async () => {
   try {

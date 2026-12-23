@@ -3,6 +3,7 @@ from marshmallow import ValidationError
 
 from ..extensions import db
 from ..models.tax import Tax
+from ..utils.guards import ensure_tax_is_unused
 from .schemas import tax_schema, taxes_schema
 
 taxes_bp = Blueprint('taxes', __name__)
@@ -82,6 +83,13 @@ def update_tax(id):
 @taxes_bp.route('/taxes/<int:id>', methods=['DELETE'])
 def delete_tax(id):
     tax = db.get_or_404(Tax, id)
-    db.session.delete(tax)
-    db.session.commit()
-    return jsonify({"message": "Tax deleted"}), 200
+    try:
+        # A tax a document was posted with cannot be erased: the breakdown the
+        # document reports would silently lose it (F-09).
+        ensure_tax_is_unused(tax)
+        db.session.delete(tax)
+        db.session.commit()
+        return jsonify({"message": "Tax deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400

@@ -7,6 +7,7 @@ from marshmallow import ValidationError
 from ..extensions import db
 from ..models.account import Account
 from ..models.item import Item
+from ..utils.guards import ensure_item_is_unused
 from .schemas import item_schema, items_schema
 
 items_bp = Blueprint('items', __name__)
@@ -85,9 +86,16 @@ def update_item(id):
 @items_bp.route('/items/<int:id>', methods=['DELETE'])
 def delete_item(id):
     item = db.get_or_404(Item, id)
-    db.session.delete(item)
-    db.session.commit()
-    return jsonify({"message": "Item deleted"}), 200
+    try:
+        # An item a posted document bills cannot be erased: its lines are part of
+        # the record (F-09).
+        ensure_item_is_unused(item)
+        db.session.delete(item)
+        db.session.commit()
+        return jsonify({"message": "Item deleted"}), 200
+    except ValueError as err:
+        db.session.rollback()
+        return jsonify({"message": str(err)}), 400
 
 @items_bp.route('/items/bulk-import', methods=['POST'])
 def bulk_import_items():

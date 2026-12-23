@@ -27,6 +27,7 @@ from ..models.payment import Payment, VendorPayment
 from ..services.bill_service import update_vendor_balance
 from ..services.fx_service import get_fx_account
 from ..services.invoice_service import update_customer_balance
+from ..utils.currency import to_base_money
 from ..utils.ledger import (
     PAYMENT_MODULE,
     VENDOR_PAYMENT_MODULE,
@@ -34,7 +35,7 @@ from ..utils.ledger import (
     ensure_sufficient_cash,
     find_source_journal,
 )
-from ..utils.money import to_decimal, zero
+from ..utils.money import zero
 from ..utils.validation import validate_date_is_open, validate_positive_amount
 
 #: Statuses in which a document has been posted to the ledger and can take a
@@ -104,10 +105,10 @@ def _outstanding(document):
     ones this flush is about to write.
     """
     settled = sum(
-        (to_decimal(payment.amount or 0) for payment in document.all_payments()),
+        (to_base_money(payment.amount or 0) for payment in document.all_payments()),
         zero(),
     )
-    return to_decimal(document.total or 0) - settled
+    return to_base_money(document.total or 0) - settled
 
 
 def _invoice_to_pay(invoice_id, customer_id, amount):
@@ -186,10 +187,18 @@ def _payment_entry(payment, module):
 
 
 def _post_customer_payment(payment, payment_account, ar_account):
-    """Debit bank/cash/card and credit A/R for this payment (3.3.3)."""
-    entry = _payment_entry(payment, PAYMENT_MODULE)
-    amount = to_decimal(payment.amount)
+    """Debit the account the money arrived in, credit A/R, book any FX difference (3.3.3).
 
+    The receivable is cleared by `amount` and the account is charged
+    `settled_amount`; a foreign invoice posted at one rate and received at another
+    leaves the difference between the two, which is a realised exchange gain or
+    loss rather than a residue on A/R.
+    """
+    entry = _payment_entry(payment, PAYMENT_MODULE)
+
+    # The header is filled in before any amount is converted: reading the ledger's
+    # currency queries the settings row, and an autoflush at that point would try
+    # to insert an entry with no date.
     entry.date = payment.date
     entry.memo = (
         f"Payment from customer {payment.customer_id}"
@@ -198,13 +207,11 @@ def _post_customer_payment(payment, payment_account, ar_account):
     entry.reference = f"PAY-{payment.id}"
     entry.customer_id = payment.customer_id
     entry.vendor_id = None
-    entry.lines = [
-        JournalEntryLine(
-            account_id=payment_account.id,
-            debit=amount,
-            credit=zero(),
-            description=f"Payment - {payment.method or 'Cash'}",
-        ),
+
+    amount = to_base_money(payment.amount)
+    settled = to_base_money(payment.settled_amount)
+
+    lines = [
         JournalEntryLine(
             account_id=ar_account.id,
             debit=zero(),
@@ -212,6 +219,29 @@ def _post_customer_payment(payment, payment_account, ar_account):
             description=f"Accounts Receivable - Customer Payment {payment.id}",
         ),
     ]
+
+    exchange_difference = settled - amount
+    if exchange_difference != 0:
+        # Receiving more than the receivable clears is a gain, less is a loss.
+        gain = exchange_difference > 0
+        fx_account = get_fx_account(gain=gain)
+        lines.append(JournalEntryLine(
+            account_id=fx_account.id,
+            debit=zero() if gain else abs(exchange_difference),
+            credit=abs(exchange_difference) if gain else zero(),
+            description=(
+                f"Exchange {'gain' if gain else 'loss'} - "
+                f"Customer Payment {payment.id}"
+            ),
+        ))
+
+    lines.append(JournalEntryLine(
+        account_id=payment_account.id,
+        debit=settled,
+        credit=zero(),
+        description=f"Payment - {payment.method or 'Cash'}",
+    ))
+    entry.lines = lines
     return entry
 
 
@@ -224,9 +254,9 @@ def _post_vendor_payment(payment, payment_account, ap_account):
     loss rather than a residue on A/P.
     """
     entry = _payment_entry(payment, VENDOR_PAYMENT_MODULE)
-    amount = to_decimal(payment.amount)
-    settled = payment.settled_amount
 
+    # As above: the header first, so the currency lookup's autoflush has a
+    # complete row to insert.
     entry.date = payment.date
     entry.memo = (
         f"Payment to vendor {payment.vendor_id}"
@@ -235,6 +265,9 @@ def _post_vendor_payment(payment, payment_account, ap_account):
     entry.reference = f"VPAY-{payment.id}"
     entry.vendor_id = payment.vendor_id
     entry.customer_id = None
+
+    amount = to_base_money(payment.amount)
+    settled = to_base_money(payment.settled_amount)
 
     lines = [
         JournalEntryLine(
@@ -301,7 +334,8 @@ def sync_vendor_payment_journal(payment):
 # Recording a payment
 # ---------------------------------------------------------------------------
 
-def apply_payment(amount, date_paid, customer_id, invoice_id=None, method='Cash', account_id=None):
+def apply_payment(amount, date_paid, customer_id, invoice_id=None, method='Cash', account_id=None,
+                  settlement_amount=None):
     """Record a payment from a customer (3.3.1-3.3.4).
 
     Every rule is checked before the payment row exists, so a rejected payment
@@ -310,10 +344,20 @@ def apply_payment(amount, date_paid, customer_id, invoice_id=None, method='Cash'
     posted, the date must fall in an open period (10.1.6) and the amount must be
     positive (10.1.1). A payment with no `invoice_id` is an unapplied receipt
     that only moves cash against A/R.
+
+    `amount` clears the invoice's receivable and is in the ledger's functional
+    currency. `settlement_amount` is what actually arrived in the account, also in
+    the functional currency; it only differs from `amount` when a foreign invoice
+    was received at a different rate on the way in, and the difference is posted
+    as a realised exchange gain or loss.
     """
     validate_date_is_open(date_paid)
     validate_positive_amount(amount, "Payment amount")
-    amount = to_decimal(amount)
+    amount = to_base_money(amount)
+
+    if settlement_amount is not None:
+        validate_positive_amount(settlement_amount, "Amount received into the account")
+        settlement_amount = to_base_money(settlement_amount)
 
     payment_account = resolve_payment_account(account_id)
     ar_account = resolve_ar_account()
@@ -322,6 +366,7 @@ def apply_payment(amount, date_paid, customer_id, invoice_id=None, method='Cash'
 
     payment = Payment(
         amount=amount,
+        settlement_amount=settlement_amount,
         date=date_paid,
         customer_id=customer_id,
         invoice_id=invoice_id,
@@ -356,13 +401,13 @@ def apply_vendor_payment(amount, date_paid, vendor_id, bill_id=None, method='Cas
     """
     validate_date_is_open(date_paid)
     validate_positive_amount(amount, "Vendor payment amount")
-    amount = to_decimal(amount)
+    amount = to_base_money(amount)
 
     if settlement_amount is None:
         settled = amount
     else:
         validate_positive_amount(settlement_amount, "Amount charged to the account")
-        settled = to_decimal(settlement_amount)
+        settled = to_base_money(settlement_amount)
 
     payment_account = resolve_payment_account(account_id)
     ap_account = resolve_ap_account()
