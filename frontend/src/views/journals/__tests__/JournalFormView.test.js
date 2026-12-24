@@ -1,5 +1,5 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import JournalFormView from "../JournalFormView.vue";
 import journalService from "../../../services/journalService";
 import accountService from "../../../services/accountService";
@@ -9,6 +9,9 @@ import { useRouter, useRoute } from "vue-router";
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
   useRoute: vi.fn(() => ({ params: {} })),
+  RouterLink: {
+    template: "<a><slot /></a>",
+  },
 }));
 
 vi.mock("../../../services/journalService");
@@ -17,6 +20,15 @@ vi.mock("../../../services/settingsService");
 
 describe("JournalFormView.vue", () => {
   beforeEach(() => {
+    // The form teleports its Save/Cancel pair into the layout's action bar, so the
+    // target has to exist before it mounts.
+    ["navbar-actions", "navbar-title"].forEach((id) => {
+      if (document.getElementById(id)) return;
+      const el = document.createElement("div");
+      el.id = id;
+      document.body.appendChild(el);
+    });
+
     vi.resetAllMocks();
     useRoute.mockReturnValue({ params: {} });
     useRouter.mockReturnValue({ push: vi.fn() });
@@ -30,6 +42,13 @@ describe("JournalFormView.vue", () => {
     });
     settingsService.getSettingsList.mockResolvedValue({
       data: { settings: [{ default_currency: "EUR" }] },
+    });
+  });
+
+  afterEach(() => {
+    ["navbar-actions", "navbar-title"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) document.body.removeChild(el);
     });
   });
 

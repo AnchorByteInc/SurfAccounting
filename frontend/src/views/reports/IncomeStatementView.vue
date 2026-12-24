@@ -168,7 +168,6 @@ const navActions = [
     key: "export-pdf",
     label: "Export PDF",
     icon: "download",
-    iconOnly: true,
     onClick: exportPDF,
   },
 ];

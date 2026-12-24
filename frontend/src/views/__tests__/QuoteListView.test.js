@@ -220,31 +220,34 @@ describe("QuoteListView.vue", () => {
     const wrapper = await mountList();
 
     // A draft never left the office: it can be edited, sent, decided on and
-    // deleted.
+    // deleted, and the PDF or the printed page is always available.
     expect(actionLabels(wrapper, 0)).toEqual([
       "Download PDF",
+      "Print",
       "Edit",
       "Send",
       "Accept",
       "Decline",
-      "Cancel",
+      "Cancel Quote",
       "Delete",
     ]);
     // A sent quote is the record of what was offered: no edit, no send.
     expect(actionLabels(wrapper, 1)).toEqual([
       "Download PDF",
+      "Print",
       "Accept",
       "Decline",
-      "Cancel",
+      "Cancel Quote",
     ]);
     // An accepted quote is the one that becomes an invoice.
     expect(actionLabels(wrapper, 2)).toEqual([
       "Download PDF",
-      "Cancel",
+      "Print",
+      "Cancel Quote",
       "Convert to invoice",
     ]);
     // A converted quote has nothing left to do; its invoice is the document.
-    expect(actionLabels(wrapper, 4)).toEqual(["Download PDF"]);
+    expect(actionLabels(wrapper, 4)).toEqual(["Download PDF", "Print"]);
   });
 
   it("sends a draft quote after confirming it, and reloads the list", async () => {

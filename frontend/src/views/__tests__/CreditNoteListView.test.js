@@ -178,22 +178,25 @@ describe("CreditNoteListView.vue", () => {
   it("offers the actions each status allows", async () => {
     const wrapper = await mountList();
 
-    // A draft never reached the ledger: it can be posted or deleted.
+    // A draft never reached the ledger: it can be posted or deleted, and either
+    // copy — the API's PDF or the printed page — is always available.
     expect(actionLabels(wrapper, 0)).toEqual([
       "Download PDF",
+      "Print",
       "Post",
       "Delete",
     ]);
     // An open credit can be spent on an invoice or voided.
     expect(actionLabels(wrapper, 1)).toEqual([
       "Download PDF",
+      "Print",
       "Apply to invoice",
       "Void",
     ]);
     // An applied note has no credit left to apply; it can only be voided.
-    expect(actionLabels(wrapper, 2)).toEqual(["Download PDF", "Void"]);
-    // A voided note is part of the record and offers nothing but its PDF.
-    expect(actionLabels(wrapper, 3)).toEqual(["Download PDF"]);
+    expect(actionLabels(wrapper, 2)).toEqual(["Download PDF", "Print", "Void"]);
+    // A voided note is part of the record and offers nothing but its copies.
+    expect(actionLabels(wrapper, 3)).toEqual(["Download PDF", "Print"]);
   });
 
   it("downloads the note as a PDF", async () => {

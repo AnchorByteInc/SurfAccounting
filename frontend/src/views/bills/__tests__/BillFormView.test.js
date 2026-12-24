@@ -45,23 +45,41 @@ const setDesktopViewport = () => {
   }));
 };
 
-// Titles of the actions in the navbar bar.
+// Titles of the actions in the navbar bar. The triple-dot trigger is the bar's
+// own furniture rather than one of the view's actions, so it is left out; a
+// "Print" action is a link to the document's printable page, so anchors count too.
 const navbarTitles = () =>
-  Array.from(document.querySelectorAll("#navbar-actions button")).map(
-    (button) => button.getAttribute("title"),
-  );
+  Array.from(
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+  )
+    .map((item) => item.getAttribute("title"))
+    .filter((title) => title && title !== "More Actions");
 
-const clickNavbarAction = async (title) => {
-  const button = Array.from(
+//: Opens the bar's triple-dot menu and returns the labels it holds.
+const openMoreMenu = async () => {
+  const trigger = Array.from(
     document.querySelectorAll("#navbar-actions button"),
-  ).find((candidate) => candidate.getAttribute("title") === title);
-  expect(button).toBeTruthy();
-  button.click();
+  ).find((button) => button.getAttribute("title") === "More Actions");
+  expect(trigger).toBeTruthy();
+  trigger.click();
+  await flushPromises();
+  return Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).map((item) => item.querySelector("span:last-child")?.textContent.trim());
+};
+
+const clickMenuItem = async (label) => {
+  const item = Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).find((entry) => entry.textContent.includes(label));
+  expect(item).toBeTruthy();
+  item.click();
   await flushPromises();
 };
 
 describe("BillFormView.vue", () => {
   const teleportTargets = ["navbar-actions", "navbar-title"];
+  let mountedWrappers = [];
 
   beforeEach(() => {
     // Create the teleport targets used by the layout header
@@ -95,6 +113,10 @@ describe("BillFormView.vue", () => {
   });
 
   afterEach(() => {
+    // Unmount before the teleport targets go: a component still rendering into a
+    // removed target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
     window.matchMedia = originalMatchMedia;
     teleportTargets.forEach((id) => {
       const el = document.getElementById(id);
@@ -102,6 +124,9 @@ describe("BillFormView.vue", () => {
         document.body.removeChild(el);
       }
     });
+    document.body
+      .querySelectorAll('[role="menu"]')
+      .forEach((menu) => menu.remove());
   });
 
   it("shows the status pill next to the page title, not in the bill form", async () => {
@@ -188,30 +213,36 @@ describe("BillFormView.vue", () => {
         plugins: [createTestingPinia()],
       },
     });
+    mountedWrappers.push(wrapper);
     await flushPromises();
     return wrapper;
   };
 
-  it("keeps the save button and offers no Void while the bill is a draft", async () => {
+  it("leads a draft with Save and Cancel, and folds Approve away", async () => {
     setDesktopViewport();
     const wrapper = await mountEdit(billWith());
 
-    expect(wrapper.find('button[type="submit"]').text()).toBe("Update Bill");
-    expect(navbarTitles()).toContain("Approve");
-    expect(navbarTitles()).not.toContain("Void Bill");
+    // Save leads the bar with its word, Cancel sits beside it, and the print is an
+    // icon of its own.
+    expect(navbarTitles()).toEqual(["Save", "Cancel", "Print"]);
+    // Approving the draft is a real choice, but not the one this screen is for
+    // while it is being edited, so it waits behind the menu.
+    const folded = await openMoreMenu();
+    expect(folded).toContain("Approve");
+    expect(folded).not.toContain("Void Bill");
 
     // A draft is the only status the form may still edit.
     expect(wrapper.find("fieldset").element.disabled).toBe(false);
     expect(wrapper.text()).not.toContain("can no longer be edited");
   });
 
-  it("offers Void Bill and no save once the bill is approved", async () => {
+  it("leads a posted bill with Pay and folds Void Bill away", async () => {
     setDesktopViewport();
     const wrapper = await mountEdit(billWith({ status: "approved" }));
 
-    expect(navbarTitles()).toContain("Void Bill");
-    // Paying a posted bill stays available; saving it does not.
-    expect(navbarTitles()).toContain("Pay");
+    // Paying a posted bill is what is left to do; saving it is not offered at all.
+    expect(navbarTitles()).toEqual(["Pay", "Print"]);
+    expect(await openMoreMenu()).toContain("Void Bill");
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
 
     // The form is read-only: the API refuses a rewrite of a posted bill.
@@ -227,7 +258,8 @@ describe("BillFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     await mountEdit(billWith({ status: "approved" }));
-    await clickNavbarAction("Void Bill");
+    await openMoreMenu();
+    await clickMenuItem("Void Bill");
 
     expect(confirmSpy).toHaveBeenCalledWith(
       expect.stringContaining("reversing entry"),
@@ -251,7 +283,8 @@ describe("BillFormView.vue", () => {
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
     await mountEdit(billWith({ status: "approved" }));
-    await clickNavbarAction("Void Bill");
+    await openMoreMenu();
+    await clickMenuItem("Void Bill");
 
     expect(alertSpy).toHaveBeenCalledWith(message);
     alertSpy.mockRestore();

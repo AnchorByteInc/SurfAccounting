@@ -135,6 +135,7 @@ describe("BillListView.vue actions", () => {
 
     expect(await openRowMenu(wrapper, "BILL-001")).toEqual([
       "Download PDF",
+      "Print",
       "Delete",
     ]);
   });
@@ -144,16 +145,20 @@ describe("BillListView.vue actions", () => {
 
     expect(await openRowMenu(wrapper, "BILL-002")).toEqual([
       "Download PDF",
+      "Print",
       "Void",
     ]);
   });
 
-  it("offers only the PDF for a voided bill", async () => {
+  it("offers only the copies for a voided bill", async () => {
     const wrapper = await mountList();
 
-    // A voided bill is still the paper the vendor sent: it can be downloaded,
-    // but there is nothing left to void or delete.
-    expect(await openRowMenu(wrapper, "BILL-003")).toEqual(["Download PDF"]);
+    // A voided bill is still the paper the vendor sent: it can be downloaded or
+    // printed, but there is nothing left to void or delete.
+    expect(await openRowMenu(wrapper, "BILL-003")).toEqual([
+      "Download PDF",
+      "Print",
+    ]);
   });
 
   it("voids a posted bill and reloads the list", async () => {

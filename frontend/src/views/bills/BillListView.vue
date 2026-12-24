@@ -227,6 +227,7 @@ const rowActions = (bill) => {
       icon: "picture_as_pdf",
       onClick: () => downloadPdf(bill),
     },
+    { label: "Print", icon: "print", to: `/bills/${bill.id}/print` },
   ];
 
   if (canVoid(bill)) {

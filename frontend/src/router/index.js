@@ -468,10 +468,42 @@ const routes = [
       },
     ],
   },
+  // One printable screen serves every document the application sends out; the
+  // route says which kind it is and `utils/printableDocuments.js` says what that
+  // kind differs in.
   {
     path: "/invoices/:id/print",
     name: "InvoicePrint",
-    component: () => import("../views/invoices/InvoicePrintView.vue"),
+    component: () => import("../views/documents/DocumentPrintView.vue"),
+    props: { kind: "invoice" },
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/quotes/:id/print",
+    name: "QuotePrint",
+    component: () => import("../views/documents/DocumentPrintView.vue"),
+    props: { kind: "quote" },
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/purchase-orders/:id/print",
+    name: "PurchaseOrderPrint",
+    component: () => import("../views/documents/DocumentPrintView.vue"),
+    props: { kind: "purchase_order" },
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/bills/:id/print",
+    name: "BillPrint",
+    component: () => import("../views/documents/DocumentPrintView.vue"),
+    props: { kind: "bill" },
+    meta: { requiresAuth: true },
+  },
+  {
+    path: "/credit-notes/:id/print",
+    name: "CreditNotePrint",
+    component: () => import("../views/documents/DocumentPrintView.vue"),
+    props: { kind: "credit_note" },
     meta: { requiresAuth: true },
   },
   {

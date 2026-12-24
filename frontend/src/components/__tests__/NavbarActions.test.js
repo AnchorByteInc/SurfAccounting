@@ -9,8 +9,8 @@ vi.mock("vue-router", () => ({
   },
 }));
 
-// `NavbarActions` decides with a media query whether actions stay inline or
-// collapse into the triple-dot menu, so each test pins the viewport width.
+// `NavbarActions` decides with a media query how many secondary actions stay in
+// the bar, so each test pins the viewport width.
 const originalMatchMedia = window.matchMedia;
 
 const setViewport = (isDesktop) => {
@@ -47,19 +47,44 @@ describe("NavbarActions.vue", () => {
       .forEach((menu) => menu.remove());
   });
 
-  it("collapses secondary actions into the triple-dot menu on phones", () => {
-    const wrapper = mountActions(actions);
+  it("leads with the primary action and its label, and folds the rest away on phones", () => {
+    const wrapper = mountActions([
+      {
+        key: "save",
+        label: "Save",
+        icon: "save",
+        primary: true,
+        onClick: vi.fn(),
+      },
+      { key: "print", label: "Print", icon: "print", to: "/x/print" },
+    ]);
 
-    // Only the primary action stays inline, and as an icon.
-    const inline = wrapper.findAll("a, button");
-    expect(inline).toHaveLength(2); // the link plus the menu trigger
-    expect(wrapper.find("a").attributes("href")).toBe("/invoices/new");
-    expect(wrapper.find("a").text()).toBe("add");
+    // The primary action is first and says what it does; the secondary action is
+    // behind the triple-dot menu, which is last.
+    const inline = wrapper.findAll("button, a");
+    expect(inline).toHaveLength(2); // Save plus the menu trigger
+    expect(inline[0].text()).toContain("Save");
     expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(true);
   });
 
+  it("keeps a labelled secondary action beside the primary one", () => {
+    const wrapper = mountActions([
+      { key: "save", label: "Save", icon: "save", primary: true },
+      { key: "cancel", label: "Cancel", icon: "close", showLabel: true },
+    ]);
+
+    const labels = wrapper.findAll("button, a").map((item) => item.text());
+    expect(labels[0]).toContain("Save");
+    expect(labels[1]).toContain("Cancel");
+    // Nothing is left to fold away, so there is no triple-dot menu.
+    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(false);
+  });
+
   it("opens the collapsed actions from the triple-dot menu", async () => {
-    const wrapper = mountActions(actions);
+    const wrapper = mountActions([
+      { key: "save", label: "Save", icon: "save", primary: true },
+      ...actions.slice(1),
+    ]);
 
     await wrapper.find('[aria-haspopup="menu"]').trigger("click");
     expect(menuElement().textContent).toContain("Bulk Import");
@@ -71,24 +96,34 @@ describe("NavbarActions.vue", () => {
     expect(menuElement()).toBeNull();
   });
 
-  it("shows every action inline with its label on desktop", () => {
+  it("adds up to two icon-only actions beside the labelled ones on desktop", () => {
     setViewport(true);
-    const wrapper = mountActions(actions);
+    const wrapper = mountActions([
+      { key: "save", label: "Save", icon: "save", primary: true },
+      { key: "cancel", label: "Cancel", icon: "close", showLabel: true },
+      { key: "print", label: "Print", icon: "print" },
+      { key: "pdf", label: "Download PDF", icon: "picture_as_pdf" },
+      { key: "delete", label: "Delete", icon: "delete" },
+    ]);
 
-    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(false);
-    const items = wrapper.findAll("a, button");
-    expect(items).toHaveLength(2);
-    expect(items[0].text()).toContain("New Invoice");
-    expect(items[1].text()).toContain("Bulk Import");
+    const items = wrapper.findAll("button, a");
+    // Save, Cancel, Print, PDF and the menu trigger — the delete is folded away.
+    expect(items).toHaveLength(5);
+    expect(items[0].text()).toContain("Save");
+    expect(items[1].text()).toContain("Cancel");
+    // An icon-only action carries its label as its accessible name only.
+    expect(items[2].text()).toBe("print");
+    expect(items[2].attributes("title")).toBe("Print");
+    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(true);
   });
 
   it("keeps a single action inline when none is flagged primary", () => {
     const wrapper = mountActions([
-      { key: "export", label: "Export PDF", icon: "download", iconOnly: true },
+      { key: "export", label: "Export PDF", icon: "download" },
       { key: "print", label: "Print", icon: "print" },
     ]);
 
-    expect(wrapper.findAll("button")).toHaveLength(2); // action + menu trigger
+    expect(wrapper.findAll("button, a")).toHaveLength(2); // action + menu trigger
     expect(wrapper.find('[aria-label="Export PDF"]').exists()).toBe(true);
   });
 
@@ -106,7 +141,7 @@ describe("NavbarActions.vue", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("renders nothing without actions or leading content", () => {
+  it("renders nothing without actions", () => {
     const wrapper = mountActions([]);
     expect(wrapper.find(".pill-nav").exists()).toBe(false);
   });

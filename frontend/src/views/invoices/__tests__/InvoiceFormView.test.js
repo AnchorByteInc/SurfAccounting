@@ -45,22 +45,59 @@ const setDesktopViewport = () => {
   }));
 };
 
-// Titles of the actions in the navbar bar.
+// Titles of the actions in the navbar bar. The triple-dot trigger is the bar's
+// own furniture rather than one of the view's actions, so it is left out; a
+// "Print" action is a link to the document's printable page, so anchors count too.
 const navbarTitles = () =>
-  Array.from(document.querySelectorAll("#navbar-actions button")).map(
-    (button) => button.getAttribute("title"),
-  );
+  Array.from(
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+  )
+    .map((item) => item.getAttribute("title"))
+    .filter((title) => title && title !== "More Actions");
 
 const clickNavbarAction = async (title) => {
   const button = Array.from(
-    document.querySelectorAll("#navbar-actions button"),
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
   ).find((candidate) => candidate.getAttribute("title") === title);
   expect(button).toBeTruthy();
   button.click();
   await flushPromises();
 };
 
+//: Opens the bar's triple-dot menu and returns the labels it holds.
+const openMoreMenu = async () => {
+  const trigger = Array.from(
+    document.querySelectorAll("#navbar-actions button"),
+  ).find((button) => button.getAttribute("title") === "More Actions");
+  expect(trigger).toBeTruthy();
+  trigger.click();
+  await flushPromises();
+  return Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).map((item) => item.querySelector("span:last-child")?.textContent.trim());
+};
+
+//: Runs the entry with the given label out of the open menu.
+const clickMenuItem = async (label) => {
+  const item = Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).find((entry) => entry.textContent.includes(label));
+  expect(item).toBeTruthy();
+  item.click();
+  await flushPromises();
+};
+
 describe("InvoiceFormView.vue", () => {
+  //: Every wrapper the current test mounted, unmounted again before its teleport
+  //: targets are removed.
+  let mountedWrappers = [];
+
+  const mountView = (options) => {
+    const wrapper = mount(InvoiceFormView, options);
+    mountedWrappers.push(wrapper);
+    return wrapper;
+  };
+
   const mockCustomers = [
     { id: 1, name: "Customer A" },
     { id: 2, name: "Customer B" },
@@ -119,6 +156,10 @@ describe("InvoiceFormView.vue", () => {
   });
 
   afterEach(() => {
+    // Unmount before the teleport targets go: a component still rendering into a
+    // removed target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
     window.matchMedia = originalMatchMedia;
     ["navbar-actions", "navbar-title"].forEach((id) => {
       const el = document.getElementById(id);
@@ -126,6 +167,9 @@ describe("InvoiceFormView.vue", () => {
         document.body.removeChild(el);
       }
     });
+    document.body
+      .querySelectorAll('[role="menu"]')
+      .forEach((menu) => menu.remove());
   });
 
   it("shows the status pill next to the page title, not in the invoice header", async () => {
@@ -141,7 +185,7 @@ describe("InvoiceFormView.vue", () => {
       },
     });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -160,7 +204,7 @@ describe("InvoiceFormView.vue", () => {
   });
 
   it("should render the form with initial values", async () => {
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -175,7 +219,7 @@ describe("InvoiceFormView.vue", () => {
   });
 
   it("should calculate totals correctly", async () => {
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -202,7 +246,7 @@ describe("InvoiceFormView.vue", () => {
   });
 
   it("should add and remove lines", async () => {
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -228,7 +272,7 @@ describe("InvoiceFormView.vue", () => {
     useRouter.mockReturnValue(mockRouter);
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -257,7 +301,7 @@ describe("InvoiceFormView.vue", () => {
     useRouter.mockReturnValue({ push: vi.fn() });
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -286,7 +330,7 @@ describe("InvoiceFormView.vue", () => {
     useRouter.mockReturnValue({ push: vi.fn() });
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -309,7 +353,7 @@ describe("InvoiceFormView.vue", () => {
     useRouter.mockReturnValue({ push: vi.fn() });
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -343,7 +387,7 @@ describe("InvoiceFormView.vue", () => {
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 123 } });
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -389,7 +433,7 @@ describe("InvoiceFormView.vue", () => {
     invoiceService.approveInvoice.mockResolvedValue({ data: { id: 1 } });
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -401,12 +445,10 @@ describe("InvoiceFormView.vue", () => {
       "Nothing to bill: approve it for documentation only",
     );
 
-    const approveButton = Array.from(
-      document.querySelectorAll("#navbar-actions button"),
-    ).find((button) => button.getAttribute("title") === "Approve Invoice");
-    expect(approveButton).toBeTruthy();
-    approveButton.click();
-    await flushPromises();
+    // The approval waits behind the overflow menu: Save is what the bar is for
+    // while the draft is being edited.
+    expect(await openMoreMenu()).toContain("Approve");
+    await clickMenuItem("Approve");
 
     expect(confirmSpy).toHaveBeenCalledWith(
       expect.stringContaining("documentation only"),
@@ -442,7 +484,7 @@ describe("InvoiceFormView.vue", () => {
     invoiceService.markInvoicePaid.mockResolvedValue({ data: { id: 1 } });
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    mount(InvoiceFormView, {
+    mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -451,7 +493,9 @@ describe("InvoiceFormView.vue", () => {
     await flushPromises();
 
     const actionButtons = () =>
-      Array.from(document.querySelectorAll("#navbar-actions button"));
+      Array.from(
+        document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+      );
     const titles = () => actionButtons().map((b) => b.getAttribute("title"));
 
     // Nothing is owed, so the user completes the invoice instead of paying it.
@@ -497,7 +541,7 @@ describe("InvoiceFormView.vue", () => {
       },
     });
 
-    mount(InvoiceFormView, {
+    mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -506,7 +550,7 @@ describe("InvoiceFormView.vue", () => {
     await flushPromises();
 
     const titles = Array.from(
-      document.querySelectorAll("#navbar-actions button"),
+      document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
     ).map((button) => button.getAttribute("title"));
     expect(titles).toContain("Record Payment");
     expect(titles).not.toContain("Mark as Paid (nothing outstanding)");
@@ -541,7 +585,7 @@ describe("InvoiceFormView.vue", () => {
   const mountEdit = async (invoiceData) => {
     useRoute.mockReturnValue({ params: { id: String(invoiceData.id) } });
     invoiceService.getInvoice.mockResolvedValue({ data: invoiceData });
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -551,13 +595,19 @@ describe("InvoiceFormView.vue", () => {
     return wrapper;
   };
 
-  it("offers Save and Delete, and no Void, while the invoice is a draft", async () => {
+  it("offers Save and Cancel, and folds Delete away, while the invoice is a draft", async () => {
     setDesktopViewport();
     const wrapper = await mountEdit(invoiceWith());
 
-    expect(navbarTitles()).toContain("Update Invoice");
-    expect(navbarTitles()).toContain("Delete Invoice");
-    expect(navbarTitles()).not.toContain("Void Invoice");
+    // Save leads the bar with its word, Cancel sits beside it, and the print is an
+    // icon of its own.
+    expect(navbarTitles()).toEqual(["Save", "Cancel", "Print"]);
+    // Approving and deleting the draft are real choices, but not the one this
+    // screen is for while it is being edited.
+    const folded = await openMoreMenu();
+    expect(folded).toContain("Approve");
+    expect(folded).toContain("Delete Invoice");
+    expect(folded).not.toContain("Void Invoice");
 
     // A draft is the one status whose amounts are not in the ledger yet, so it
     // is the only one the form may still edit.
@@ -565,13 +615,15 @@ describe("InvoiceFormView.vue", () => {
     expect(wrapper.text()).not.toContain("can no longer be edited");
   });
 
-  it("offers Void instead of Save and Delete once the invoice is posted", async () => {
+  it("leads a posted invoice with its next step and folds Void away", async () => {
     setDesktopViewport();
     const wrapper = await mountEdit(invoiceWith({ status: "approved" }));
 
-    expect(navbarTitles()).toContain("Void Invoice");
-    expect(navbarTitles()).not.toContain("Update Invoice");
-    expect(navbarTitles()).not.toContain("Delete Invoice");
+    // Sending is what an approved invoice is waiting for, so it leads the bar.
+    expect(navbarTitles()).toEqual(["Mark as Sent", "Print"]);
+    const folded = await openMoreMenu();
+    expect(folded).toContain("Void Invoice");
+    expect(folded).not.toContain("Delete Invoice");
 
     // The form is read-only: the API refuses a rewrite of a posted invoice.
     expect(wrapper.find("fieldset").element.disabled).toBe(true);
@@ -586,7 +638,8 @@ describe("InvoiceFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     await mountEdit(invoiceWith({ status: "approved" }));
-    await clickNavbarAction("Void Invoice");
+    await openMoreMenu();
+    await clickMenuItem("Void Invoice");
 
     expect(confirmSpy).toHaveBeenCalledWith(
       expect.stringContaining("reversing entry"),
@@ -611,7 +664,8 @@ describe("InvoiceFormView.vue", () => {
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
     await mountEdit(invoiceWith({ status: "approved" }));
-    await clickNavbarAction("Void Invoice");
+    await openMoreMenu();
+    await clickMenuItem("Void Invoice");
 
     expect(alertSpy).toHaveBeenCalledWith(message);
     alertSpy.mockRestore();
@@ -630,7 +684,8 @@ describe("InvoiceFormView.vue", () => {
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
     await mountEdit(invoiceWith());
-    await clickNavbarAction("Delete Invoice");
+    await openMoreMenu();
+    await clickMenuItem("Delete Invoice");
 
     expect(alertSpy).toHaveBeenCalledWith(message);
     alertSpy.mockRestore();
@@ -654,7 +709,7 @@ describe("InvoiceFormView.vue", () => {
     });
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 1 } });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -690,7 +745,7 @@ describe("InvoiceFormView.vue", () => {
   it("sends no rate on an invoice in the ledger's own currency", async () => {
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 1 } });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -708,7 +763,7 @@ describe("InvoiceFormView.vue", () => {
   });
 
   it("rounds each line to the invoice currency before taxing and summing it", async () => {
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],
@@ -739,7 +794,7 @@ describe("InvoiceFormView.vue", () => {
       data: { customers: [{ id: 1, name: "Euro Co", currency: "EUR" }] },
     });
 
-    const wrapper = mount(InvoiceFormView, {
+    const wrapper = mountView({
       global: {
         stubs: ["RouterLink", "PaymentModal"],
         plugins: [createTestingPinia()],

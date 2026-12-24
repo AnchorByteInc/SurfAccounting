@@ -1,7 +1,16 @@
 <template>
-  <div v-if="visible" class="pill-nav flex items-center">
-    <slot name="leading" />
+  <!--
+    The view's action bar.
 
+    One action leads: the primary one, always drawn with its icon and its word so
+    the bar says what pressing it does. Beside it sit the labelled secondary
+    actions (a form's Cancel, for instance) and, when the bar is wide enough, up
+    to two more as icons alone. Everything else — the destructive and the
+    occasional steps — is folded into the triple-dot menu at the end, which is
+    what keeps a document with eight possible actions from becoming a wall of
+    buttons.
+  -->
+  <div v-if="actions.length" class="pill-nav flex items-center">
     <component
       :is="action.to ? RouterLink : 'button'"
       v-for="action in inlineActions"
@@ -11,16 +20,19 @@
       :disabled="action.to ? undefined : Boolean(action.disabled)"
       :aria-disabled="action.disabled ? 'true' : undefined"
       :class="actionClasses(action)"
-      :title="action.label"
-      :aria-label="action.label"
+      :title="action.title || action.label"
+      :aria-label="action.title || action.label"
       @click="handleClick(action)"
     >
       <span class="material-icons" :class="action.iconClass || 'text-[20px]'">{{
         action.icon
       }}</span>
-      <span v-if="showsLabel(action)" class="text-sm font-medium">{{
-        action.label
-      }}</span>
+      <!-- A long label truncates rather than pushing the bar off the viewport. -->
+      <span
+        v-if="showsLabel(action)"
+        class="max-w-[9rem] truncate text-sm font-medium"
+        >{{ action.label }}</span
+      >
     </component>
 
     <ActionMenu
@@ -34,52 +46,85 @@
 </template>
 
 <script setup>
-import { computed, useSlots } from "vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import ActionMenu from "./ActionMenu.vue";
 import { useMediaQuery } from "../composables/useMediaQuery";
 
+//: How many icon-only secondary actions stay in the bar on a wide screen. Two is
+//: what fits beside the labelled primary action before the bar starts to crowd
+//: the page title.
+const MAX_ICON_SECONDARIES = 2;
+
+//: How many labelled secondary actions stay in the bar. One is what a form needs
+//: (Cancel beside Save); a second would read as a competing primary action.
+const MAX_LABELLED_SECONDARIES = 1;
+
 const props = defineProps({
   /**
-   * Navbar actions, in display order. Each entry is
-   * `{ key, label, icon, to?, onClick?, tone?, iconOnly?, primary?, disabled? }`.
+   * Navbar actions, in the order the caller wants them considered. Each entry is
+   * `{ key, label, icon, to?, onClick?, tone?, primary?, showLabel?, menuOnly?,
+   * disabled? }`.
    *
-   * On wide screens every action is shown inline. On narrow screens only the
-   * actions flagged `primary` (or the first one, when none is flagged) stay
-   * inline — as icons, to save room — and the rest collapse into the triple-dot
-   * menu.
+   * The action flagged `primary` (or the first one, when none is flagged) leads
+   * the bar with its label. Then come the labelled secondaries (`showLabel`) and,
+   * on a wide screen, up to two icon-only secondaries. The rest go into the
+   * triple-dot menu, in the order they were given.
+   *
+   * `menuOnly` keeps a secondary action out of the bar even when there is room for
+   * it: the lifecycle steps and the destructive ones belong in the menu, because
+   * an icon alone does not say whether "Decline" is about to decline the quote or
+   * the e-mail.
    */
   actions: { type: Array, default: () => [] },
 });
 
-const slots = useSlots();
-
 // Matches the `lg` breakpoint, where the sidenav takes over from the drawer and
-// the navbar has room for the full set of actions again.
+// the bar has room for icon-only actions again.
 const isDesktop = useMediaQuery("(min-width: 1024px)");
 
-const primaryActions = computed(() => {
-  const flagged = props.actions.filter((action) => action.primary);
-  return flagged.length ? flagged : props.actions.slice(0, 1);
+const primaryAction = computed(
+  () =>
+    props.actions.find((action) => action.primary) || props.actions[0] || null,
+);
+
+//: Everything that is not the leading action, in the order it was given.
+const secondaryActions = computed(() =>
+  props.actions.filter((action) => action !== primaryAction.value),
+);
+
+const labelledSecondaries = computed(() =>
+  secondaryActions.value
+    .filter((action) => action.showLabel)
+    .slice(0, MAX_LABELLED_SECONDARIES),
+);
+
+const iconSecondaries = computed(() => {
+  if (!isDesktop.value) return [];
+  return secondaryActions.value
+    .filter((action) => !action.showLabel && !action.menuOnly)
+    .slice(0, MAX_ICON_SECONDARIES);
 });
 
 const inlineActions = computed(() =>
-  isDesktop.value ? props.actions : primaryActions.value,
+  [
+    primaryAction.value,
+    ...labelledSecondaries.value,
+    ...iconSecondaries.value,
+  ].filter(Boolean),
 );
 
+// A disabled action is left out of the menu rather than shown greyed: the bar is
+// disabled while a request is in flight, and a list of steps that cannot be taken
+// is worse than a shorter list.
 const menuActions = computed(() =>
-  isDesktop.value
-    ? []
-    : props.actions.filter(
-        (action) => !primaryActions.value.includes(action) && !action.disabled,
-      ),
+  secondaryActions.value.filter(
+    (action) => !inlineActions.value.includes(action) && !action.disabled,
+  ),
 );
 
-const showsLabel = (action) => isDesktop.value && !action.iconOnly;
-
-const visible = computed(
-  () => props.actions.length > 0 || Boolean(slots.leading),
-);
+const showsLabel = (action) =>
+  action === primaryAction.value || Boolean(action.showLabel);
 
 const TONES = {
   primary: "text-primary hover:bg-primary/8",
@@ -88,7 +133,7 @@ const TONES = {
 };
 
 const actionClasses = (action) => [
-  "flex items-center justify-center gap-2 h-[40px] rounded-full transition-colors",
+  "flex items-center justify-center gap-2 h-[40px] rounded-full transition-colors min-w-0",
   showsLabel(action) ? "px-4" : "w-[40px]",
   TONES[action.tone] || TONES.primary,
   action.disabled ? "opacity-50 pointer-events-none" : "",

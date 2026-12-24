@@ -277,26 +277,6 @@
             </template>
           </div>
         </div>
-
-        <!-- Action Buttons -->
-        <div class="flex justify-end gap-4 px-6">
-          <button
-            type="button"
-            @click="$router.push('/bills')"
-            class="btn-secondary"
-          >
-            Cancel
-          </button>
-          <!-- A posted bill has nothing to save: the API refuses a rewrite. -->
-          <button
-            v-if="isBillEditable"
-            type="submit"
-            :disabled="isSubmitting"
-            class="btn-primary"
-          >
-            {{ saveLabel }}
-          </button>
-        </div>
       </fieldset>
     </form>
 
@@ -333,6 +313,7 @@ import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { creditLimitCheck, creditLimitRefusal } from "../../utils/creditLimit";
 import { billStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { printAction, saveCancelActions } from "../../utils/navActions";
 import { useAuthStore } from "../../stores/auth";
 import {
   canVoid,
@@ -390,12 +371,6 @@ const isBillEditable = computed(() => isEditable(bill));
 // Voiding is the way out of a posted bill: it keeps the bill and reverses its
 // entry, and the API refuses it while payments are still recorded against it.
 const isVoidable = computed(() => canVoid(bill));
-
-// What the form's save button says; a posted bill never renders it at all.
-const saveLabel = computed(() => {
-  if (isSubmitting.value) return "Saving...";
-  return isEdit.value ? "Update Bill" : "Create Bill";
-});
 
 const hasExchangeRate = computed(() => Number(bill.exchange_rate) > 0);
 
@@ -726,46 +701,65 @@ const saveBill = async () => {
   }
 };
 
-// A draft bill can be approved; an approved (or overdue) one with money left on
-// it can be paid, and a posted one can be voided. Approving is the inline action
-// on phones, paying and voiding join it.
+// The bar while the bill is a draft: Save leads and Cancel leaves, both with their
+// word. Approving is a real choice from a draft, but not the one this screen is for
+// while it is being edited, so it waits behind the menu with the print.
+//
+// A posted bill is read-only: paying what is left on it leads, and voiding waits
+// behind the menu. A bill that is still a draft is deleted from the list instead of
+// voided, since nothing was posted for it.
 const navActions = computed(() => {
   if (!bill.id) return [];
 
   const actions = [];
 
-  if (bill.status === "draft") {
+  if (isBillEditable.value) {
+    actions.push(
+      ...saveCancelActions({
+        onSave: saveBill,
+        onCancel: () => router.push("/bills"),
+        busy: isSubmitting.value,
+      }),
+    );
+
+    actions.push(printAction(`/bills/${bill.id}/print`));
+
     actions.push({
       key: "approve",
       label: "Approve",
       icon: "check_circle",
-      primary: true,
+      menuOnly: true,
       disabled: isSubmitting.value || !canApprove.value,
       onClick: approveBill,
     });
+
+    return actions;
   }
 
-  if (
+  const canPay =
     (bill.status === "approved" || bill.status === "overdue") &&
-    Number(bill.balance) > 0
-  ) {
+    Number(bill.balance) > 0;
+
+  if (canPay) {
     actions.push({
       key: "pay",
       label: "Pay",
       icon: "payments",
       tone: "success",
+      primary: true,
       onClick: () => (isPaymentModalOpen.value = true),
     });
   }
 
-  // Voiding keeps the bill and reverses its entry; a bill that is still a draft
-  // is deleted from the list instead, since nothing was posted for it.
+  actions.push(printAction(`/bills/${bill.id}/print`));
+
   if (isVoidable.value) {
     actions.push({
       key: "void",
       label: "Void Bill",
       icon: "block",
       tone: "error",
+      menuOnly: true,
       onClick: voidBillAction,
     });
   }

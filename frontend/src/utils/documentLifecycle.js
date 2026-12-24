@@ -60,7 +60,7 @@ const LIFECYCLES = {
           `Record that the customer turned down quote "${quote.quote_number}"? The quote is kept on record rather than deleted.`,
       },
       cancel: {
-        label: "Cancel",
+        label: "Cancel Quote",
         icon: "block",
         tone: "error",
         from: ["draft", "sent", "accepted", "declined"],
@@ -104,7 +104,7 @@ const LIFECYCLES = {
           `Record that the goods or services on purchase order "${order.order_number}" arrived? A received order is the only one that can be converted into a bill.`,
       },
       cancel: {
-        label: "Cancel",
+        label: "Cancel Order",
         icon: "block",
         tone: "error",
         from: ["draft", "sent", "received"],
@@ -157,6 +157,30 @@ export const availableConversion = (kind, document) => {
   const conversion = lifecycleOf(kind)?.conversion;
   if (!conversion || !document?.id) return null;
   return conversion.from.includes(document.status) ? conversion : null;
+};
+
+/**
+ * The one step that leads the action bar, or `null` when there is nothing left.
+ *
+ * A document's next step is what its screen is for, so it is the action drawn with
+ * its label. Converting is the furthest a quote or an order can go, so it wins when
+ * the API allows it; otherwise the step that records the counterparty's answer
+ * (accept / receive) comes before sending, and any remaining step is offered
+ * instead of nothing. The caller maps the key back to the request it makes, the
+ * same way `availableActions` is used.
+ */
+export const leadingAction = (kind, document) => {
+  const conversion = availableConversion(kind, document);
+  if (conversion) return { key: "convert", ...conversion };
+
+  const actions = availableActions(kind, document);
+  const preferred = kind === QUOTE ? "accept" : "receive";
+  return (
+    actions.find((action) => action.key === preferred) ||
+    actions.find((action) => action.key === "send") ||
+    actions[0] ||
+    null
+  );
 };
 
 /**

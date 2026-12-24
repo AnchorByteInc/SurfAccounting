@@ -318,6 +318,7 @@ const rowActions = (note) => {
       icon: "picture_as_pdf",
       onClick: () => downloadPdf(note),
     },
+    { label: "Print", icon: "print", to: `/credit-notes/${note.id}/print` },
   ];
 
   if (canPostNote(note)) {

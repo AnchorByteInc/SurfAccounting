@@ -248,6 +248,7 @@ const rowActions = (order) => {
       icon: "picture_as_pdf",
       onClick: () => downloadPdf(order),
     },
+    { label: "Print", icon: "print", to: `/purchase-orders/${order.id}/print` },
   ];
 
   if (isEditable(PURCHASE_ORDER, order)) {

@@ -248,6 +248,7 @@ const rowActions = (quote) => {
       icon: "picture_as_pdf",
       onClick: () => downloadPdf(quote),
     },
+    { label: "Print", icon: "print", to: `/quotes/${quote.id}/print` },
   ];
 
   if (isEditable(QUOTE, quote)) {

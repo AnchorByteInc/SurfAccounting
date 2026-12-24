@@ -33,6 +33,15 @@
         </p>
       </div>
 
+      <!-- What the last lifecycle step said: paused, resumed, generated, deleted. -->
+      <p
+        v-if="statusMessage"
+        class="card text-sm font-bold text-primary"
+        role="status"
+      >
+        {{ statusMessage }}
+      </p>
+
       <form @submit.prevent="saveTemplate">
         <div class="space-y-6">
           <div class="card grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -264,9 +273,12 @@ import { recurringStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY } from "../../utils/currencies";
 import { documentTotals } from "../../utils/documentTotals";
+import { saveCancelActions } from "../../utils/navActions";
 import {
   RECURRING_FREQUENCIES,
   RECURRING_KINDS,
+  canPause,
+  canResume,
   counterpartyLabel,
 } from "../../utils/recurring";
 
@@ -287,6 +299,7 @@ const availableItems = ref([]);
 const baseCurrency = ref(DEFAULT_CURRENCY);
 const errors = ref({});
 const saveError = ref("");
+const statusMessage = ref("");
 
 const template = reactive({
   name: "",
@@ -576,19 +589,135 @@ const saveTemplate = async () => {
   }
 };
 
-const navActions = computed(() => [
-  {
-    key: "save",
-    label: isEdit.value
-      ? "Update Recurring Document"
-      : "Create Recurring Document",
-    icon: "save",
-    iconOnly: true,
-    primary: true,
+// ---- Lifecycle -----------------------------------------------------------
+
+// One transition at a time, reported in the template's own words.
+const runLifecycle = async (request, message) => {
+  if (isSubmitting.value) return;
+
+  isSubmitting.value = true;
+  statusMessage.value = "";
+  saveError.value = "";
+  try {
+    const response = await request(route.params.id);
+    statusMessage.value = message(response?.data);
+    await fetchTemplate();
+  } catch (error) {
+    console.error("Failed to change the recurring document:", error);
+    saveError.value = apiErrorMessage(
+      error,
+      "The recurring document could not be changed.",
+    );
+  } finally {
+    isSubmitting.value = false;
+  }
+};
+
+const pauseTemplate = () =>
+  runLifecycle(
+    recurringService.pauseRecurringDocument,
+    () =>
+      `"${template.name}" was paused: it generates nothing until it is resumed.`,
+  );
+
+const resumeTemplate = () =>
+  runLifecycle(
+    recurringService.resumeRecurringDocument,
+    () => `"${template.name}" was resumed.`,
+  );
+
+// A run turns the template into the next document, which is a draft to review —
+// so the message names the document it generated and the screen stays where it is.
+const generateNow = () =>
+  runLifecycle(
+    (id) => recurringService.runRecurringDocument(id),
+    (data) => {
+      const generated = data?.generated;
+      return generated?.document_number
+        ? `Generated ${generated.document_type || "document"} ${generated.document_number}.`
+        : `Generated the next document for "${template.name}".`;
+    },
+  );
+
+const deleteTemplate = async () => {
+  if (
+    !confirm(
+      `Delete recurring document "${template.name}"? The documents it has already generated are ordinary invoices and bills and stay where they are.`,
+    )
+  )
+    return;
+
+  isSubmitting.value = true;
+  statusMessage.value = "";
+  saveError.value = "";
+  try {
+    await recurringService.deleteRecurringDocument(route.params.id);
+    router.push("/recurring");
+  } catch (error) {
+    console.error("Failed to delete the recurring document:", error);
+    saveError.value = apiErrorMessage(
+      error,
+      "Failed to delete the recurring document.",
+    );
+  } finally {
+    isSubmitting.value = false;
+  }
+};
+
+// Save leads the bar and Cancel leaves, both with their word. What the template can
+// do to itself — pause it, resume it, generate the next document, delete it — is
+// not the point of this screen, so it waits behind the overflow menu.
+const navActions = computed(() => {
+  const actions = saveCancelActions({
+    onSave: saveTemplate,
+    onCancel: () => router.push("/recurring"),
+    busy: isSubmitting.value,
+  });
+
+  if (!isEdit.value) return actions;
+
+  if (canPause(template)) {
+    actions.push({
+      key: "pause",
+      label: "Pause",
+      icon: "pause_circle",
+      menuOnly: true,
+      disabled: isSubmitting.value,
+      onClick: pauseTemplate,
+    });
+  }
+
+  if (canResume(template)) {
+    actions.push({
+      key: "resume",
+      label: "Resume",
+      icon: "play_circle",
+      menuOnly: true,
+      disabled: isSubmitting.value,
+      onClick: resumeTemplate,
+    });
+  }
+
+  actions.push({
+    key: "generate",
+    label: "Generate now",
+    icon: "bolt",
+    menuOnly: true,
     disabled: isSubmitting.value,
-    onClick: saveTemplate,
-  },
-]);
+    onClick: generateNow,
+  });
+
+  actions.push({
+    key: "delete",
+    label: "Delete Recurring Document",
+    icon: "delete",
+    tone: "error",
+    menuOnly: true,
+    onClick: deleteTemplate,
+  });
+
+  return actions;
+});
 
 onMounted(async () => {
   await Promise.all([

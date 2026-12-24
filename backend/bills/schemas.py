@@ -6,6 +6,7 @@ from ..models.bill import Bill, BillLine
 from ..models.document import RATE_SOURCES
 from ..models.tax import Tax
 from ..taxes.schemas import TaxSchema
+from ..vendors.schemas import VendorSchema
 
 
 class BillLineSchema(ma.SQLAlchemyAutoSchema):
@@ -76,7 +77,11 @@ class BillSchema(ma.SQLAlchemyAutoSchema):
     base_currency = fields.String(dump_only=True)
     
     lines = fields.Nested(BillLineSchema, many=True)
-    
+    #: The vendor the bill is from, nested so a screen can name it — the list, the
+    #: form and the printed document all ask "who billed us" — without fetching
+    #: every vendor separately. Mirrors `InvoiceSchema.customer`.
+    vendor = fields.Nested(VendorSchema, dump_only=True)
+
     class Meta:
         model = Bill
         load_instance = True

@@ -29,16 +29,11 @@
         An order that has left draft is frozen: it is the record of what the vendor
         was asked to supply, and the API refuses a rewrite. Saying so up front — in
         the API's own words — is kinder than letting the form be filled in and
-        refused on save, and what the order *can* still do is offered instead.
+        refused on save. What the order can still do is in the action bar, so the
+        card explains the state and leaves the steps there.
       -->
-      <div v-if="!isOrderEditable" class="card space-y-4">
-        <p class="text-sm text-muted">{{ readOnlyReason }}</p>
-        <DocumentLifecycleActions
-          :kind="PURCHASE_ORDER"
-          :document="purchaseOrder"
-          :busy="isSubmitting"
-          @action="runAction"
-        />
+      <div v-if="!isOrderEditable" class="card text-sm text-muted">
+        {{ readOnlyReason }}
       </div>
 
       <form @submit.prevent="saveOrder">
@@ -188,22 +183,18 @@ import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import DocumentLinesEditor from "../../components/DocumentLinesEditor.vue";
 import DocumentTotals from "../../components/DocumentTotals.vue";
-import DocumentLifecycleActions from "../../components/DocumentLifecycleActions.vue";
 import { purchaseOrderStatusClasses } from "../../utils/statusStyles";
-import {
-  apiErrorMessage,
-  blobErrorMessage,
-  fieldErrors,
-} from "../../utils/apiErrors";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY } from "../../utils/currencies";
 import { documentTotals } from "../../utils/documentTotals";
-import { filenameFromDisposition, saveBlob } from "../../utils/download";
+import { printAction, saveCancelActions } from "../../utils/navActions";
 import {
   PURCHASE_ORDER,
   availableActions,
   availableConversion,
   frozenReason,
   isEditable,
+  leadingAction,
 } from "../../utils/documentLifecycle";
 
 const route = useRoute();
@@ -566,82 +557,84 @@ const deleteOrder = async () => {
   }
 };
 
-const downloadPdf = async () => {
-  try {
-    const response = await purchaseOrderService.getPurchaseOrderPdf(
-      route.params.id,
-    );
-    saveBlob(
-      response.data,
-      filenameFromDisposition(response.headers?.["content-disposition"]) ||
-        `${purchaseOrder.order_number}.pdf`,
-    );
-  } catch (error) {
-    console.error("Failed to download purchase order:", error);
-    saveError.value = await blobErrorMessage(
-      error,
-      "The purchase order could not be downloaded.",
-    );
-  }
-};
-
+// The bar while the order is a draft: Save leads and Cancel leaves, both with
+// their word. Printing, the lifecycle steps and the delete are real choices but not
+// the one this screen is for, so they fold into the overflow menu.
+//
+// Once the order has left draft the form is read-only, so the step it can still
+// take leads instead, and the rest wait behind the menu.
 const navActions = computed(() => {
   const actions = [];
 
   if (isOrderEditable.value) {
+    actions.push(
+      ...saveCancelActions({
+        onSave: saveOrder,
+        onCancel: () => router.push("/purchase-orders"),
+        busy: isSubmitting.value,
+      }),
+    );
+
+    if (isEdit.value) {
+      actions.push(printAction(`/purchase-orders/${purchaseOrder.id}/print`));
+    }
+
+    availableActions(PURCHASE_ORDER, purchaseOrder).forEach((action) => {
+      actions.push({
+        // Prefixed because the form's own "Cancel" (leave without saving) is a
+        // different action from cancelling the order.
+        key: `lifecycle-${action.key}`,
+        label: action.label,
+        icon: action.icon,
+        tone: action.tone,
+        menuOnly: true,
+        disabled: isSubmitting.value,
+        onClick: () => runAction(action.key),
+      });
+    });
+
+    if (isEdit.value) {
+      actions.push({
+        key: "delete",
+        label: "Delete Purchase Order",
+        icon: "delete",
+        tone: "error",
+        menuOnly: true,
+        onClick: deleteOrder,
+      });
+    }
+
+    return actions;
+  }
+
+  const leading = leadingAction(PURCHASE_ORDER, purchaseOrder);
+  if (leading) {
     actions.push({
-      key: "save",
-      label: isEdit.value ? "Update Purchase Order" : "Create Purchase Order",
-      icon: "save",
-      iconOnly: true,
+      key: leading.key,
+      label: leading.label,
+      icon: leading.icon,
+      tone: leading.tone,
       primary: true,
       disabled: isSubmitting.value,
-      onClick: saveOrder,
+      onClick: () => runAction(leading.key),
     });
   }
 
-  if (!isEdit.value) return actions;
+  actions.push(printAction(`/purchase-orders/${purchaseOrder.id}/print`));
 
-  actions.push({
-    key: "pdf",
-    label: "Download PDF",
-    icon: "picture_as_pdf",
-    iconOnly: true,
-    onClick: downloadPdf,
-  });
-
-  availableActions(PURCHASE_ORDER, purchaseOrder).forEach((action) => {
-    actions.push({
-      key: action.key,
-      label: action.label,
-      icon: action.icon,
-      tone: action.tone,
-      disabled: isSubmitting.value,
-      onClick: () => runAction(action.key),
+  availableActions(PURCHASE_ORDER, purchaseOrder)
+    .filter((action) => action.key !== leading?.key)
+    .forEach((action) => {
+      actions.push({
+        key: `lifecycle-${action.key}`,
+        label: action.label,
+        icon: action.icon,
+        tone: action.tone,
+        menuOnly: true,
+        disabled: isSubmitting.value,
+        onClick: () => runAction(action.key),
+      });
     });
-  });
-
-  const conversion = availableConversion(PURCHASE_ORDER, purchaseOrder);
-  if (conversion) {
-    actions.push({
-      key: "convert",
-      label: conversion.label,
-      icon: conversion.icon,
-      primary: true,
-      disabled: isSubmitting.value,
-      onClick: convert,
-    });
-  }
-
-  if (isOrderEditable.value) {
-    actions.push({
-      key: "delete",
-      label: "Delete Purchase Order",
-      icon: "delete",
-      tone: "error",
-      onClick: deleteOrder,
-    });
-  }
 
   return actions;
 });

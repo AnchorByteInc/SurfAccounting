@@ -10,7 +10,7 @@ import settingsService from "../../services/settingsService";
 import { useRoute, useRouter } from "vue-router";
 
 vi.mock("vue-router", () => ({
-  useRouter: vi.fn(() => ({ push: vi.fn() })),
+  useRouter: vi.fn(() => ({ push: vi.fn(), replace: vi.fn() })),
   useRoute: vi.fn(() => ({ params: {} })),
   RouterLink: {
     template: "<a><slot /></a>",
@@ -24,9 +24,10 @@ vi.mock("../../services/taxService");
 vi.mock("../../services/itemService");
 vi.mock("../../services/settingsService");
 
-// `NavbarActions` collapses every action but the primary one into the overflow
-// menu on phones, so the tests below pin the viewport to a desktop width and read
-// the actions straight off the bar.
+// `NavbarActions` keeps the primary action, one labelled secondary action and up to
+// two icon-only ones in the bar on a wide screen; everything else folds into the
+// overflow menu. The tests below pin the viewport to a desktop width and read the
+// bar's actions off the DOM, opening the menu when they need a folded-away step.
 const originalMatchMedia = window.matchMedia;
 
 const setDesktopViewport = () => {
@@ -39,9 +40,26 @@ const setDesktopViewport = () => {
 };
 
 const navbarTitles = () =>
-  Array.from(document.querySelectorAll("#navbar-actions button")).map(
-    (button) => button.getAttribute("title"),
-  );
+  Array.from(
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+  )
+    .map((item) => item.getAttribute("title"))
+    // The triple-dot trigger is the bar's own furniture, not one of the view's
+    // actions, so it is not counted among them.
+    .filter((title) => title && title !== "More Actions");
+
+//: The labels of the actions folded into the triple-dot menu, which is teleported
+//: to the body and only rendered once it is opened.
+const openMoreMenu = async () => {
+  const trigger = Array.from(
+    document.querySelectorAll("#navbar-actions button"),
+  ).find((button) => button.getAttribute("title") === "More Actions");
+  trigger.click();
+  await flushPromises();
+  return Array.from(
+    document.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).map((item) => item.querySelector("span:last-child")?.textContent.trim());
+};
 
 // A quote the API has already stored, built fresh for every test because the form
 // assigns the payload it is given and then edits its lines in place.
@@ -80,6 +98,8 @@ const storedQuote = (overrides = {}) => ({
 });
 
 describe("QuoteFormView.vue", () => {
+  let wrapper;
+
   beforeEach(() => {
     ["navbar-actions", "navbar-title"].forEach((id) => {
       if (document.getElementById(id)) return;
@@ -107,15 +127,20 @@ describe("QuoteFormView.vue", () => {
   });
 
   afterEach(() => {
+    // Unmount before the teleport targets go: a component still rendering into a
+    // removed target patches a node that is no longer there.
+    wrapper?.unmount();
+    wrapper = null;
     window.matchMedia = originalMatchMedia;
     ["navbar-actions", "navbar-title"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) document.body.removeChild(el);
     });
+    document.querySelectorAll('[role="menu"]').forEach((menu) => menu.remove());
   });
 
   const mountForm = async () => {
-    const wrapper = mount(QuoteFormView, {
+    wrapper = mount(QuoteFormView, {
       global: { stubs: ["RouterLink"] },
     });
     await flushPromises();
@@ -131,11 +156,13 @@ describe("QuoteFormView.vue", () => {
     await inputs[2].setValue(100);
   };
 
-  it("posts a create payload with the quote's lines and taxes", async () => {
+  it("posts a create payload and then stays on the quote it created", async () => {
     useRoute.mockReturnValue({ params: {} });
-    const mockRouter = { push: vi.fn() };
+    const mockRouter = { push: vi.fn(), replace: vi.fn() };
     useRouter.mockReturnValue(mockRouter);
-    quoteService.createQuote.mockResolvedValue({ data: { id: 1 } });
+    quoteService.createQuote.mockResolvedValue({
+      data: { id: 1, quote_number: "QUO-0001" },
+    });
 
     const wrapper = await mountForm();
     await wrapper.findAll("select")[0].setValue(1); // Customer
@@ -167,7 +194,11 @@ describe("QuoteFormView.vue", () => {
         ],
       }),
     );
-    expect(mockRouter.push).toHaveBeenCalledWith("/quotes");
+    // The quote is not filed away: the screen moves to the stored quote, and the
+    // browser's back button still leads to the list rather than an empty form.
+    expect(mockRouter.replace).toHaveBeenCalledWith("/quotes/1/edit");
+    expect(mockRouter.push).not.toHaveBeenCalledWith("/quotes");
+    expect(wrapper.text()).toContain("Quote QUO-0001 was created.");
   });
 
   it("refuses to save a line that is not filled in", async () => {
@@ -211,6 +242,23 @@ describe("QuoteFormView.vue", () => {
     );
   });
 
+  it("leads a draft with Save and Cancel, both with their word", async () => {
+    useRoute.mockReturnValue({ params: { id: "1" } });
+    quoteService.getQuote.mockResolvedValue({ data: storedQuote() });
+
+    await mountForm();
+
+    // Save leads the bar, Cancel sits beside it with its label, and the print is an
+    // icon of its own; the lifecycle steps wait behind the menu.
+    expect(navbarTitles()).toEqual(["Save", "Cancel", "Print"]);
+    const labels = await openMoreMenu();
+    expect(labels).toContain("Send");
+    expect(labels).toContain("Accept");
+    expect(labels).toContain("Decline");
+    expect(labels).toContain("Cancel Quote");
+    expect(labels).toContain("Delete Quote");
+  });
+
   it("is read-only once the quote has left draft", async () => {
     useRoute.mockReturnValue({ params: { id: "1" } });
     quoteService.getQuote.mockResolvedValue({
@@ -226,14 +274,12 @@ describe("QuoteFormView.vue", () => {
     expect(wrapper.text()).toContain(
       "Quote QUO-0001 cannot be edited because it is sent",
     );
-    // Nothing to save, so the bar offers the lifecycle instead.
-    expect(navbarTitles()).not.toContain("Update Quote");
-    expect(navbarTitles()).toContain("Accept");
-    expect(navbarTitles()).toContain("Download PDF");
-    // The read-only card offers the same steps as buttons.
-    const labels = wrapper.findAll("button").map((button) => button.text());
-    expect(labels.some((label) => label.includes("Accept"))).toBe(true);
-    expect(labels.some((label) => label.includes("Decline"))).toBe(true);
+    // Nothing to save, so the next step leads the bar instead, and the steps that
+    // are not it wait behind the menu.
+    expect(navbarTitles()).toEqual(["Accept", "Print"]);
+    const labels = await openMoreMenu();
+    expect(labels).toContain("Decline");
+    expect(labels).toContain("Cancel Quote");
   });
 
   it("updates a draft without restating its status or number", async () => {
@@ -244,7 +290,7 @@ describe("QuoteFormView.vue", () => {
     const wrapper = await mountForm();
     const save = Array.from(
       document.querySelectorAll("#navbar-actions button"),
-    ).find((button) => button.getAttribute("title") === "Update Quote");
+    ).find((button) => button.getAttribute("title") === "Save");
     save.click();
     await flushPromises();
 
@@ -263,7 +309,7 @@ describe("QuoteFormView.vue", () => {
 
   it("converts an accepted quote into the draft invoice it becomes", async () => {
     useRoute.mockReturnValue({ params: { id: "1" } });
-    const mockRouter = { push: vi.fn() };
+    const mockRouter = { push: vi.fn(), replace: vi.fn() };
     useRouter.mockReturnValue(mockRouter);
     quoteService.getQuote.mockResolvedValue({
       data: storedQuote({ status: "accepted" }),
@@ -277,10 +323,11 @@ describe("QuoteFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const wrapper = await mountForm();
-    const convertButton = wrapper
-      .findAll("button")
-      .find((button) => button.text().includes("Convert to invoice"));
-    await convertButton.trigger("click");
+    // Converting is the furthest an accepted quote can go, so it leads the bar.
+    const convertButton = Array.from(
+      document.querySelectorAll("#navbar-actions button"),
+    ).find((button) => button.getAttribute("title") === "Convert to invoice");
+    await convertButton.click();
     await flushPromises();
 
     expect(quoteService.convertQuote).toHaveBeenCalledWith("1");

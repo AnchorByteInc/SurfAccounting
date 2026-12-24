@@ -24,16 +24,11 @@
         A quote that has left draft is frozen: it is the record of what the
         customer was offered, and the API refuses a rewrite. Saying so up front —
         in the API's own words — is kinder than letting the form be filled in and
-        refused on save, and what the quote *can* still do is offered instead.
+        refused on save. What the quote can still do is in the action bar, so the
+        card explains the state and leaves the steps there.
       -->
-      <div v-if="!isQuoteEditable" class="card space-y-4">
-        <p class="text-sm text-muted">{{ readOnlyReason }}</p>
-        <DocumentLifecycleActions
-          :kind="QUOTE"
-          :document="quote"
-          :busy="isSubmitting"
-          @action="runAction"
-        />
+      <div v-if="!isQuoteEditable" class="card text-sm text-muted">
+        {{ readOnlyReason }}
       </div>
 
       <form @submit.prevent="saveQuote">
@@ -180,22 +175,18 @@ import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import DocumentLinesEditor from "../../components/DocumentLinesEditor.vue";
 import DocumentTotals from "../../components/DocumentTotals.vue";
-import DocumentLifecycleActions from "../../components/DocumentLifecycleActions.vue";
 import { quoteStatusClasses } from "../../utils/statusStyles";
-import {
-  apiErrorMessage,
-  blobErrorMessage,
-  fieldErrors,
-} from "../../utils/apiErrors";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY } from "../../utils/currencies";
 import { documentTotals } from "../../utils/documentTotals";
-import { filenameFromDisposition, saveBlob } from "../../utils/download";
+import { printAction, saveCancelActions } from "../../utils/navActions";
 import {
   QUOTE,
   availableActions,
   availableConversion,
   frozenReason,
   isEditable,
+  leadingAction,
 } from "../../utils/documentLifecycle";
 
 const route = useRoute();
@@ -452,10 +443,23 @@ const saveQuote = async () => {
   try {
     if (isEdit.value) {
       await quoteService.updateQuote(route.params.id, quotePayload());
+      // The quote is saved and stays open: the person is working on this
+      // document, not filing it away, so reload it rather than dropping them back
+      // on a list they would have to find it in again.
+      await fetchQuote();
+      statusMessage.value = `Quote ${quote.quote_number} was saved.`;
     } else {
-      await quoteService.createQuote(quotePayload());
+      const response = await quoteService.createQuote(quotePayload());
+      const created = response.data;
+      // A new quote becomes the stored one it just became, at its own address, so
+      // a reload or a bookmark opens it rather than an empty form. `replace` keeps
+      // the browser's back button pointing at the list, not at the form that no
+      // longer has anything to fill in.
+      quote.id = created.id;
+      quote.quote_number = created.quote_number;
+      statusMessage.value = `Quote ${created.quote_number} was created.`;
+      await router.replace(`/quotes/${created.id}/edit`);
     }
-    router.push("/quotes");
   } catch (error) {
     console.error("Failed to save quote:", error);
     // Field messages go next to their input; the banner carries the API's own
@@ -546,82 +550,84 @@ const deleteQuote = async () => {
   }
 };
 
-const downloadPdf = async () => {
-  try {
-    const response = await quoteService.getQuotePdf(route.params.id);
-    saveBlob(
-      response.data,
-      filenameFromDisposition(response.headers?.["content-disposition"]) ||
-        `${quote.quote_number}.pdf`,
-    );
-  } catch (error) {
-    console.error("Failed to download quote:", error);
-    saveError.value = await blobErrorMessage(
-      error,
-      "The quote could not be downloaded.",
-    );
-  }
-};
-
-// The save action leads the bar and stays inline on phones; the lifecycle steps
-// and the PDF collapse into the bar's overflow menu there.
+// The bar while the quote is still a draft: Save leads and Cancel leaves, both
+// with their word. Printing, the lifecycle steps and the delete are real choices
+// but not the one this screen is for, so they fold into the overflow menu.
+//
+// Once the quote has left draft the form is read-only, so the step it can still
+// take leads instead, and the rest wait behind the menu.
 const navActions = computed(() => {
   const actions = [];
 
   if (isQuoteEditable.value) {
+    actions.push(
+      ...saveCancelActions({
+        onSave: saveQuote,
+        onCancel: () => router.push("/quotes"),
+        busy: isSubmitting.value,
+      }),
+    );
+
+    if (isEdit.value) {
+      actions.push(printAction(`/quotes/${quote.id}/print`));
+    }
+
+    availableActions(QUOTE, quote).forEach((action) => {
+      actions.push({
+        // Prefixed because the form's own "Cancel" (leave without saving) is a
+        // different action from withdrawing the quote.
+        key: `lifecycle-${action.key}`,
+        label: action.label,
+        icon: action.icon,
+        tone: action.tone,
+        menuOnly: true,
+        disabled: isSubmitting.value,
+        onClick: () => runAction(action.key),
+      });
+    });
+
+    if (isEdit.value) {
+      actions.push({
+        key: "delete",
+        label: "Delete Quote",
+        icon: "delete",
+        tone: "error",
+        menuOnly: true,
+        onClick: deleteQuote,
+      });
+    }
+
+    return actions;
+  }
+
+  const leading = leadingAction(QUOTE, quote);
+  if (leading) {
     actions.push({
-      key: "save",
-      label: isEdit.value ? "Update Quote" : "Create Quote",
-      icon: "save",
-      iconOnly: true,
+      key: leading.key,
+      label: leading.label,
+      icon: leading.icon,
+      tone: leading.tone,
       primary: true,
       disabled: isSubmitting.value,
-      onClick: saveQuote,
+      onClick: () => runAction(leading.key),
     });
   }
 
-  if (!isEdit.value) return actions;
+  actions.push(printAction(`/quotes/${quote.id}/print`));
 
-  actions.push({
-    key: "pdf",
-    label: "Download PDF",
-    icon: "picture_as_pdf",
-    iconOnly: true,
-    onClick: downloadPdf,
-  });
-
-  availableActions(QUOTE, quote).forEach((action) => {
-    actions.push({
-      key: action.key,
-      label: action.label,
-      icon: action.icon,
-      tone: action.tone,
-      disabled: isSubmitting.value,
-      onClick: () => runAction(action.key),
+  availableActions(QUOTE, quote)
+    .filter((action) => action.key !== leading?.key)
+    .forEach((action) => {
+      actions.push({
+        key: `lifecycle-${action.key}`,
+        label: action.label,
+        icon: action.icon,
+        tone: action.tone,
+        menuOnly: true,
+        disabled: isSubmitting.value,
+        onClick: () => runAction(action.key),
+      });
     });
-  });
-
-  const conversion = availableConversion(QUOTE, quote);
-  if (conversion) {
-    actions.push({
-      key: "convert",
-      label: conversion.label,
-      icon: conversion.icon,
-      primary: true,
-      disabled: isSubmitting.value,
-      onClick: convert,
-    });
-  }
-
-  if (isQuoteEditable.value) {
-    actions.push({
-      key: "delete",
-      label: "Delete Quote",
-      icon: "delete",
-      tone: "error",
-      onClick: deleteQuote,
-    });
-  }
 
   return actions;
 });

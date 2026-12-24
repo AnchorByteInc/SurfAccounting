@@ -1,5 +1,9 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <form @submit.prevent="saveEntry" class="space-y-6">
       <div class="card grid grid-cols-1 md:grid-cols-4 gap-6">
         <div class="form-group">
@@ -177,23 +181,6 @@
       >
         {{ error }}
       </div>
-
-      <div class="flex justify-end gap-4 px-6">
-        <button
-          type="button"
-          @click="router.push('/journals')"
-          class="btn-secondary"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          class="btn-primary"
-          :disabled="!isBalanced || loading"
-        >
-          {{ loading ? "Saving..." : "Save Entry" }}
-        </button>
-      </div>
     </form>
   </div>
 </template>
@@ -205,8 +192,10 @@ import journalService from "../../services/journalService";
 import accountService from "../../services/accountService";
 import settingsService from "../../services/settingsService";
 import DateInput from "../../components/DateInput.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { saveCancelActions } from "../../utils/navActions";
 
 const route = useRoute();
 const router = useRouter();
@@ -353,6 +342,31 @@ const saveEntry = async () => {
     loading.value = false;
   }
 };
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers. An entry the ledger posted itself cannot be rewritten here, so
+// the bar offers only the way back.
+const navActions = computed(() => {
+  if (isLedgerOwned.value) {
+    return [
+      {
+        key: "back",
+        label: "Back",
+        icon: "arrow_back",
+        primary: true,
+        onClick: () => router.push("/journals"),
+      },
+    ];
+  }
+
+  return saveCancelActions({
+    onSave: saveEntry,
+    onCancel: () => router.push("/journals"),
+    // A journal entry that does not balance cannot be saved, so the action says so
+    // by being unavailable rather than failing after the click.
+    busy: loading.value || !isBalanced.value,
+  });
+});
 
 onMounted(() => {
   fetchAccounts();

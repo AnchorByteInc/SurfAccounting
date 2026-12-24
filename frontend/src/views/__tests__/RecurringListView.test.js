@@ -128,6 +128,11 @@ const clickModalButton = async (wrapper, label) => {
 };
 
 describe("RecurringListView.vue", () => {
+  // `NavbarActions` keeps the primary action, a labelled secondary and up to two
+  // icon-only ones in the bar on a wide screen. "New Recurring Document" leads;
+  // "Run what is due" sits beside it as an icon, which is where this test finds it.
+  const originalMatchMedia = window.matchMedia;
+
   beforeEach(() => {
     if (!document.getElementById("navbar-actions")) {
       const el = document.createElement("div");
@@ -135,11 +140,19 @@ describe("RecurringListView.vue", () => {
       document.body.appendChild(el);
     }
 
+    window.matchMedia = vi.fn((query) => ({
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+
     vi.resetAllMocks();
     useRouter.mockReturnValue({ push });
   });
 
   afterEach(() => {
+    window.matchMedia = originalMatchMedia;
     const el = document.getElementById("navbar-actions");
     if (el) document.body.removeChild(el);
     document.body

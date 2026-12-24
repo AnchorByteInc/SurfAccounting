@@ -38,9 +38,26 @@ const setDesktopViewport = () => {
 };
 
 const navbarTitles = () =>
-  Array.from(document.querySelectorAll("#navbar-actions button")).map(
-    (button) => button.getAttribute("title"),
-  );
+  Array.from(
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+  )
+    .map((item) => item.getAttribute("title"))
+    // The triple-dot trigger is the bar's own furniture, not one of the view's
+    // actions.
+    .filter((title) => title && title !== "More Actions");
+
+//: Opens the bar's triple-dot menu and returns the labels it holds.
+const openMoreMenu = async () => {
+  const trigger = Array.from(
+    document.querySelectorAll("#navbar-actions button"),
+  ).find((button) => button.getAttribute("title") === "More Actions");
+  expect(trigger).toBeTruthy();
+  trigger.click();
+  await flushPromises();
+  return Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).map((item) => item.querySelector("span:last-child")?.textContent.trim());
+};
 
 // An order the API has already stored, built fresh for every test because the form
 // assigns the payload it is given and then edits its lines in place.
@@ -222,9 +239,12 @@ describe("PurchaseOrderFormView.vue", () => {
     expect(wrapper.text()).toContain(
       "Purchase order PO-0001 cannot be edited because it is sent",
     );
-    expect(navbarTitles()).not.toContain("Update Purchase Order");
-    expect(navbarTitles()).toContain("Receive");
-    expect(navbarTitles()).toContain("Download PDF");
+    expect(navbarTitles()).not.toContain("Save");
+    // The order can still be received, and that leads the bar; the print sits
+    // beside it.
+    expect(navbarTitles()).toEqual(["Receive", "Print"]);
+    const folded = await openMoreMenu();
+    expect(folded).toContain("Cancel Order");
   });
 
   it("updates a draft without restating its status or number", async () => {
@@ -239,9 +259,7 @@ describe("PurchaseOrderFormView.vue", () => {
     const wrapper = await mountForm();
     const save = Array.from(
       document.querySelectorAll("#navbar-actions button"),
-    ).find(
-      (button) => button.getAttribute("title") === "Update Purchase Order",
-    );
+    ).find((button) => button.getAttribute("title") === "Save");
     save.click();
     await flushPromises();
 
@@ -273,10 +291,12 @@ describe("PurchaseOrderFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const wrapper = await mountForm();
-    const convertButton = wrapper
-      .findAll("button")
-      .find((button) => button.text().includes("Convert to bill"));
-    await convertButton.trigger("click");
+    // Converting is the furthest a received order can go, so it leads the bar.
+    const convertButton = Array.from(
+      document.querySelectorAll("#navbar-actions button"),
+    ).find((button) => button.getAttribute("title") === "Convert to bill");
+    expect(convertButton).toBeTruthy();
+    convertButton.click();
     await flushPromises();
 
     expect(purchaseOrderService.convertPurchaseOrder).toHaveBeenCalledWith("1");

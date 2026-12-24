@@ -192,26 +192,29 @@ describe("PurchaseOrderListView.vue", () => {
 
     expect(actionLabels(wrapper, 0)).toEqual([
       "Download PDF",
+      "Print",
       "Edit",
       "Send",
       "Receive",
-      "Cancel",
+      "Cancel Order",
       "Delete",
     ]);
     // A sent order can still be received, but no longer sent or edited.
     expect(actionLabels(wrapper, 1)).toEqual([
       "Download PDF",
+      "Print",
       "Receive",
-      "Cancel",
+      "Cancel Order",
     ]);
     // A received order is the one that becomes a bill.
     expect(actionLabels(wrapper, 2)).toEqual([
       "Download PDF",
-      "Cancel",
+      "Print",
+      "Cancel Order",
       "Convert to bill",
     ]);
     // A converted order has nothing left to do.
-    expect(actionLabels(wrapper, 3)).toEqual(["Download PDF"]);
+    expect(actionLabels(wrapper, 3)).toEqual(["Download PDF", "Print"]);
   });
 
   it("receives an order after confirming it, and reloads the list", async () => {

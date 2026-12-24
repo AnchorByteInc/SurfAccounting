@@ -275,19 +275,20 @@ const runModal = reactive({
 
 // The bar's actions are a computed so the handler declared further down is
 // resolved when the bar renders rather than here, and so "Run what is due" is
-// disabled while a dry run is being fetched.
+// disabled while a dry run is being fetched. Writing a new template is what the
+// register is for, so it leads; the run sits beside it and folds away on a phone.
 const navActions = computed(() => [
   {
     key: "new-recurring",
     label: "New Recurring Document",
     icon: "add",
+    primary: true,
     to: "/recurring/new",
   },
   {
     key: "run-due",
     label: "Run what is due",
     icon: "play_circle",
-    primary: true,
     disabled: runModal.busy,
     onClick: openRunDue,
   },

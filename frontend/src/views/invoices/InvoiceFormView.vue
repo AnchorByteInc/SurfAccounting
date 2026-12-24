@@ -8,19 +8,7 @@
     </Teleport>
 
     <Teleport to="#navbar-actions">
-      <NavbarActions :actions="navActions">
-        <!-- The lifecycle step (approve / send / pay) leads the bar and keeps its
-             label on desktop; on phones it shrinks to its icon. -->
-        <template #leading>
-          <InvoiceActionButton
-            v-if="isEdit && invoiceNextAction(invoice)"
-            :invoice="invoice"
-            :compact="!isDesktop"
-            @pay="isPaymentModalOpen = true"
-            @updated="fetchInvoice"
-          />
-        </template>
-      </NavbarActions>
+      <NavbarActions :actions="navActions" />
     </Teleport>
 
     <!-- A posted invoice is frozen: its amounts are already in the ledger, so the
@@ -339,15 +327,14 @@ import CreditLimitNotice from "../../components/CreditLimitNotice.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";
-import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
-import { useMediaQuery } from "../../composables/useMediaQuery";
-import { invoiceNextAction } from "../../utils/invoiceWorkflow";
+import { useInvoiceNextAction } from "../../composables/useInvoiceNextAction";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { creditLimitCheck } from "../../utils/creditLimit";
 import { roundMoney } from "../../utils/money";
+import { printAction, saveCancelActions } from "../../utils/navActions";
 import {
   canDelete,
   canVoid,
@@ -357,10 +344,6 @@ import {
 
 const route = useRoute();
 const router = useRouter();
-
-// Matches the `lg` breakpoint, where the navbar has room for labelled actions
-// again and the lifecycle button can show its text.
-const isDesktop = useMediaQuery("(min-width: 1024px)");
 
 const isEdit = computed(() => !!route.params.id);
 const isSubmitting = ref(false);
@@ -498,6 +481,14 @@ const isInvoiceEditable = computed(() => isEditable(invoice));
 // Voiding is the way out of a posted invoice; only a draft can still be deleted.
 const isVoidable = computed(() => canVoid(invoice));
 const isDeletable = computed(() => canDelete(invoice));
+
+// The one step the invoice has left — approve it, send it, pay it, mark it paid —
+// and the request that takes it. It leads the bar once the invoice is posted, and
+// waits in the overflow menu while the draft is being edited.
+const invoiceAction = useInvoiceNextAction(() => invoice, {
+  onPay: () => (isPaymentModalOpen.value = true),
+  onUpdated: () => fetchInvoice(),
+});
 
 const fetchCustomers = async () => {
   try {
@@ -730,54 +721,85 @@ const saveInvoice = async () => {
   }
 };
 
-// The save button is the one action that stays inline on phones; print, void
-// and delete collapse into the bar's overflow menu there.
+// The bar while the invoice is a draft: Save leads and Cancel leaves, both with
+// their word. The approval the draft is waiting for is a real choice, but not the
+// one this screen is for while it is being edited, so it waits behind the menu
+// with the print and the delete.
+//
+// A posted invoice is read-only: the step it can still take (send, pay, mark paid)
+// leads instead, and voiding waits behind the menu.
 const navActions = computed(() => {
   const actions = [];
+  const next = invoiceAction.action.value;
+  const nextConfig = invoiceAction.config.value;
 
-  // A posted invoice has nothing to save: its amounts are in the ledger and the
-  // API refuses a rewrite, so the bar offers a void instead.
   if (isInvoiceEditable.value) {
+    actions.push(
+      ...saveCancelActions({
+        onSave: saveInvoice,
+        onCancel: () => router.push("/invoices"),
+        busy: isSubmitting.value,
+      }),
+    );
+
+    if (isEdit.value) {
+      actions.push(printAction(`/invoices/${invoice.id}/print`));
+    }
+
+    if (next) {
+      actions.push({
+        key: next,
+        label: nextConfig.label,
+        title: nextConfig.title,
+        icon: nextConfig.icon,
+        tone: nextConfig.tone,
+        menuOnly: true,
+        disabled: isSubmitting.value || invoiceAction.isSubmitting.value,
+        onClick: invoiceAction.run,
+      });
+    }
+
+    if (isDeletable.value) {
+      actions.push({
+        key: "delete",
+        label: "Delete Invoice",
+        icon: "delete",
+        tone: "error",
+        menuOnly: true,
+        onClick: confirmDelete,
+      });
+    }
+
+    return actions;
+  }
+
+  if (next) {
     actions.push({
-      key: "save",
-      label: isEdit.value ? "Update Invoice" : "Create Invoice",
-      icon: "save",
-      iconOnly: true,
+      key: next,
+      label: nextConfig.label,
+      title: nextConfig.title,
+      icon: nextConfig.icon,
+      tone: nextConfig.tone,
       primary: true,
-      disabled: isSubmitting.value,
-      onClick: saveInvoice,
+      disabled: invoiceAction.isSubmitting.value,
+      onClick: invoiceAction.run,
     });
   }
 
-  if (!isEdit.value) return actions;
-
-  actions.push({
-    key: "print",
-    label: "Print",
-    icon: "print",
-    iconOnly: true,
-    to: `/invoices/${invoice.id}/print`,
-  });
+  if (isEdit.value) {
+    actions.push(printAction(`/invoices/${invoice.id}/print`));
+  }
 
   // Voiding keeps the invoice and reverses its entry; deleting is only possible
-  // while it is still a draft.
+  // while it is still a draft, which is the branch above.
   if (isVoidable.value) {
     actions.push({
       key: "void",
       label: "Void Invoice",
       icon: "block",
       tone: "error",
+      menuOnly: true,
       onClick: voidInvoiceAction,
-    });
-  }
-
-  if (isDeletable.value) {
-    actions.push({
-      key: "delete",
-      label: "Delete Invoice",
-      icon: "delete",
-      tone: "error",
-      onClick: confirmDelete,
     });
   }
 

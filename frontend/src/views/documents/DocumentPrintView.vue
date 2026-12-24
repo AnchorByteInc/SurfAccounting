@@ -1,6 +1,16 @@
 <template>
+  <!--
+    The printable copy of a document.
+
+    One screen serves every document the application sends out: an invoice, a
+    quote, a purchase order, a bill and a credit note share the layout, and
+    `utils/printableDocuments.js` says what differs between them. Keeping one view
+    rather than five means the paper a customer receives looks the same whichever
+    document produced it — and the buttons below it behave the same way too:
+    print, download the API's own PDF, e-mail it (invoices only) and go back.
+  -->
   <div
-    v-if="invoice"
+    v-if="document"
     class="p-4 sm:p-10 max-w-4xl mx-auto bg-white"
     id="printable-area"
   >
@@ -26,11 +36,9 @@
           <h1
             class="text-3xl sm:text-4xl font-bold text-gray-800 uppercase tracking-wide"
           >
-            Invoice
+            {{ config.title }}
           </h1>
-          <p class="mt-2 text-gray-600 font-medium">
-            # {{ invoice.invoice_number }}
-          </p>
+          <p class="mt-2 text-gray-600 font-medium"># {{ number }}</p>
         </div>
       </div>
       <div class="sm:text-right">
@@ -52,31 +60,29 @@
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 mb-12">
       <div>
-        <h3 class="text-sm font-bold text-gray-500 uppercase mb-2">Bill To:</h3>
-        <p class="text-lg font-bold text-gray-800">
-          {{ invoice.customer?.name }}
-        </p>
-        <p class="text-gray-600">{{ invoice.customer?.email }}</p>
-        <p class="text-gray-600">{{ invoice.customer?.phone }}</p>
-        <p class="text-gray-600">{{ invoice.customer?.billing_address }}</p>
+        <h3 class="text-sm font-bold text-gray-500 uppercase mb-2">
+          {{ config.partyLabel }}:
+        </h3>
+        <p class="text-lg font-bold text-gray-800">{{ party?.name }}</p>
+        <p v-if="party?.email" class="text-gray-600">{{ party.email }}</p>
+        <p v-if="party?.phone" class="text-gray-600">{{ party.phone }}</p>
+        <p v-if="partyAddress" class="text-gray-600">{{ partyAddress }}</p>
       </div>
       <div class="sm:text-right">
-        <div class="flex gap-4 sm:justify-end">
+        <div
+          v-for="date in dates"
+          :key="date.label"
+          class="flex gap-4 sm:justify-end mt-1"
+        >
           <span class="text-gray-500 font-bold uppercase text-xs"
-            >Invoice Date:</span
+            >{{ date.label }}:</span
           >
-          <span class="text-gray-800">{{ invoice.issue_date }}</span>
+          <span class="text-gray-800">{{ date.value }}</span>
         </div>
-        <div class="flex gap-4 sm:justify-end mt-1">
-          <span class="text-gray-500 font-bold uppercase text-xs"
-            >Due Date:</span
-          >
-          <span class="text-gray-800">{{ invoice.due_date }}</span>
-        </div>
-        <div class="flex gap-4 sm:justify-end mt-1">
+        <div v-if="showStatus" class="flex gap-4 sm:justify-end mt-1">
           <span class="text-gray-500 font-bold uppercase text-xs">Status:</span>
           <span class="text-gray-800 font-bold">{{
-            invoice.status.toUpperCase()
+            (document.status || "").toUpperCase()
           }}</span>
         </div>
       </div>
@@ -108,13 +114,13 @@
         </tr>
       </thead>
       <tbody class="divide-y">
-        <tr v-for="line in invoice.lines" :key="line.id">
+        <tr v-for="line in document.lines" :key="line.id">
           <td class="py-4 text-gray-800">{{ line.description }}</td>
           <td class="py-4 text-right text-gray-800">
             {{ Number(line.quantity).toFixed(2) }}
           </td>
           <td class="py-4 text-right text-gray-800">
-            {{ formatMoney(line.unit_price, ownCurrency) }}
+            {{ formatMoney(unitAmount(line), ownCurrency) }}
           </td>
           <td class="py-4 text-right text-gray-800 font-medium">
             {{ formatMoney(line.line_total, ownCurrency) }}
@@ -125,64 +131,34 @@
 
     <div class="flex justify-end">
       <div class="w-64 space-y-3">
-        <div class="flex justify-between text-sm">
-          <span class="text-gray-600 font-bold uppercase">Subtotal:</span>
-          <span class="text-gray-800 font-medium">{{
-            formatMoney(
-              invoice.currency_subtotal ?? invoice.subtotal,
-              ownCurrency,
-            )
-          }}</span>
-        </div>
-        <template v-if="ownTaxBreakdown.length > 1">
-          <div
-            v-for="tax in ownTaxBreakdown"
-            :key="tax.id"
-            class="flex justify-between text-sm"
+        <div
+          v-for="(row, index) in totals"
+          :key="index"
+          class="flex justify-between text-sm"
+          :class="row.emphasis ? 'border-t-2 border-gray-800 pt-3' : ''"
+        >
+          <span
+            class="text-gray-600 font-bold uppercase"
+            :class="row.emphasis ? 'text-base text-gray-800' : ''"
+            >{{ row.label }}{{ row.value === "" ? "" : ":" }}</span
           >
-            <span class="text-gray-600 font-bold uppercase"
-              >{{ tax.name }}:</span
-            >
-            <span class="text-gray-800 font-medium">{{
-              formatMoney(tax.amount, ownCurrency)
-            }}</span>
-          </div>
-        </template>
-        <div v-else class="flex justify-between text-sm">
-          <span class="text-gray-600 font-bold uppercase">Tax:</span>
-          <span class="text-gray-800 font-medium">{{
-            formatMoney(invoice.currency_tax ?? invoice.tax, ownCurrency)
-          }}</span>
-        </div>
-        <div
-          class="flex justify-between text-xl border-t-2 border-gray-800 pt-3"
-        >
-          <span class="font-bold text-gray-800">TOTAL:</span>
-          <span class="font-bold text-gray-800">{{
-            formatMoney(invoice.currency_total ?? invoice.total, ownCurrency)
-          }}</span>
-        </div>
-        <div
-          v-if="ownBalance < Number(invoice.currency_total ?? invoice.total)"
-          class="flex justify-between text-sm text-green-600 font-bold"
-        >
-          <span>Amount Paid:</span>
-          <span>-{{ formatMoney(ownPaid, ownCurrency) }}</span>
-        </div>
-        <div
-          class="flex justify-between text-lg font-bold bg-gray-100 p-2 rounded mt-2"
-        >
-          <span class="text-gray-800">BALANCE DUE:</span>
-          <span class="text-gray-900">{{
-            formatMoney(ownBalance, ownCurrency)
-          }}</span>
+          <span
+            class="text-gray-800 font-medium"
+            :class="row.emphasis ? 'text-base font-bold text-gray-800' : ''"
+            >{{ row.value }}</span
+          >
         </div>
       </div>
     </div>
 
     <div v-if="hasNotes" class="mt-12">
       <h3 class="text-sm font-bold text-gray-500 uppercase mb-2">Notes:</h3>
-      <p class="text-gray-800 whitespace-pre-line">{{ invoice.notes }}</p>
+      <p class="text-gray-800 whitespace-pre-line">{{ notes }}</p>
+    </div>
+
+    <div v-if="hasTerms" class="mt-8">
+      <h3 class="text-sm font-bold text-gray-500 uppercase mb-2">Terms:</h3>
+      <p class="text-gray-800 whitespace-pre-line">{{ terms }}</p>
     </div>
 
     <div class="mt-20 pt-8 border-t text-center text-gray-500 text-xs">
@@ -207,7 +183,7 @@
         {{ actionError }}
       </p>
       <div class="flex flex-wrap justify-center gap-4">
-        <button @click="printInvoice" class="btn-primary">
+        <button @click="printDocument" class="btn-primary">
           <span class="material-icons">print</span>
           Print
         </button>
@@ -221,41 +197,54 @@
           <span class="material-icons">picture_as_pdf</span>
           {{ isDownloading ? "Preparing..." : "Download PDF" }}
         </button>
-        <button @click="isEmailModalOpen = true" class="btn-secondary">
+        <button
+          v-if="config.email"
+          @click="isEmailModalOpen = true"
+          class="btn-secondary"
+        >
           <span class="material-icons">mail</span>
           E-mail
         </button>
-        <button @click="$router.back()" class="btn-secondary">Go Back</button>
+        <button @click="goBack" class="btn-secondary">Go Back</button>
       </div>
     </div>
 
     <EmailDocumentModal
+      v-if="config.email"
       :is-open="isEmailModalOpen"
-      :invoice="invoice"
+      :invoice="document"
       @close="isEmailModalOpen = false"
       @sent="onEmailSent"
     />
   </div>
   <div v-else class="flex justify-center items-center h-64">
-    <p class="text-gray-500 animate-pulse">Loading invoice for print...</p>
+    <p class="text-gray-500 animate-pulse">
+      Loading {{ config.title.toLowerCase() }} for print...
+    </p>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from "vue";
-import { useRoute } from "vue-router";
-import invoiceService from "../../services/invoiceService";
+import { useRoute, useRouter } from "vue-router";
 import settingsService from "../../services/settingsService";
 import EmailDocumentModal from "../../components/EmailDocumentModal.vue";
 import { getFullImageUrl } from "../../utils/imageUtils";
 import { blobErrorMessage } from "../../utils/apiErrors";
 import { filenameFromDisposition, saveBlob } from "../../utils/download";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
-import { roundMoney } from "../../utils/money";
+import { printableDocument } from "../../utils/printableDocuments";
 import defaultLogo from "../../assets/logo.svg";
 
+const props = defineProps({
+  //: Which document this route prints — `invoice`, `quote`, `purchase_order`,
+  //: `bill` or `credit_note`, as `utils/printableDocuments.js` names them.
+  kind: { type: String, required: true },
+});
+
 const route = useRoute();
-const invoice = ref(null);
+const router = useRouter();
+const document = ref(null);
 const settings = ref(null);
 const isEmailModalOpen = ref(false);
 const isDownloading = ref(false);
@@ -265,53 +254,69 @@ const isDownloading = ref(false);
 const actionMessage = ref("");
 const actionError = ref("");
 
-// Notes are optional: only render the block when the user actually wrote something.
-const hasNotes = computed(() => Boolean(invoice.value?.notes?.trim()));
+const config = computed(() => printableDocument(props.kind));
 
-// What the customer is billed in. The ledger keeps its own figures next to these
-// (`subtotal`, `total`, `balance`), converted at the invoice's rate. The printed
-// document is the customer's, so every figure on it is in the customer's
-// currency — the ledger's own amounts are what gets posted, not what gets sent.
-const ownCurrency = computed(() => invoice.value?.currency || DEFAULT_CURRENCY);
-
-//: The rate the invoice was converted at, or 1 for a document already in the
-//: ledger's currency (and for one whose rate is not known yet).
-const exchangeRate = computed(() => {
-  const rate = Number(invoice.value?.exchange_rate);
-  return rate > 0 ? rate : 1;
-});
-
-//: The per-tax breakdown in the customer's currency, so the printed column adds
-//: up to the printed total. The API's `tax_breakdown` is in the ledger's
-//: currency because that is what is posted; `currency_tax_breakdown` is the same
-//: grouping unconverted.
-const ownTaxBreakdown = computed(
-  () => invoice.value?.currency_tax_breakdown || [],
+const number = computed(() =>
+  document.value ? config.value.number(document.value) : "",
 );
 
-//: What is still owed, restated in the customer's currency. `balance` is in the
-//: ledger's, and dividing it by the rate the invoice was posted at gives the
-//: outstanding amount the customer recognises.
-const ownBalance = computed(() => {
-  const balance = Number(invoice.value?.balance ?? 0);
-  return roundMoney(balance / exchangeRate.value, ownCurrency.value);
-});
+const party = computed(() =>
+  document.value ? config.value.party(document.value) : null,
+);
 
-//: What has been paid, in the customer's currency: the difference between what
-//: was billed and what is still owed.
-const ownPaid = computed(() =>
-  roundMoney(
-    Number(invoice.value?.currency_total ?? 0) - ownBalance.value,
-    ownCurrency.value,
+// A customer keeps a billing address and a vendor keeps one address; the printed
+// document is addressed to whichever the record has.
+const partyAddress = computed(
+  () => party.value?.billing_address || party.value?.address || "",
+);
+
+const dates = computed(() =>
+  (config.value.dates(document.value || {}) || []).filter(
+    (entry) => entry.value,
   ),
 );
 
-const fetchInvoice = async () => {
+const showStatus = computed(
+  () => config.value.showStatus && Boolean(document.value?.status),
+);
+
+// What the counterparty was given. The ledger keeps its own figures next to these,
+// converted at the document's rate; the printed document is theirs, so every
+// figure on it is in their currency.
+const ownCurrency = computed(
+  () => document.value?.currency || DEFAULT_CURRENCY,
+);
+
+const totals = computed(() =>
+  document.value ? config.value.totals(document.value) : [],
+);
+
+// The free text the document carries: an invoice's notes, a quote's notes and
+// terms, a credit note's reason.
+const notes = computed(() =>
+  document.value ? config.value.notes(document.value) : "",
+);
+const terms = computed(() =>
+  document.value && config.value.terms
+    ? config.value.terms(document.value)
+    : "",
+);
+
+// Notes are optional: only render the block when the user actually wrote something.
+const hasNotes = computed(() => Boolean(String(notes.value || "").trim()));
+const hasTerms = computed(() => Boolean(String(terms.value || "").trim()));
+
+// A bill and a purchase order price their lines with `unit_cost`; everything else
+// with `unit_price`.
+const unitAmount = (line) => line[config.value.unitAmountField || "unit_price"];
+
+const fetchDocument = async () => {
   try {
-    const response = await invoiceService.getInvoice(route.params.id);
-    invoice.value = response.data;
+    const response = await config.value.fetch(route.params.id);
+    document.value = response.data;
   } catch (error) {
-    console.error("Failed to fetch invoice:", error);
+    console.error(`Failed to fetch ${props.kind} for print:`, error);
+    actionError.value = "The document could not be loaded for printing.";
   }
 };
 
@@ -326,32 +331,37 @@ const fetchSettings = async () => {
   }
 };
 
-const printInvoice = () => {
+const printDocument = () => {
   window.print();
 };
 
-// The API renders the invoice, so this is the same document the customer is
-// e-mailed rather than a print of the screen.
+// Back to the screen the print was opened from — the document's own form, in
+// practice — without pushing a history entry that would make "back" mean "print
+// it again".
+const goBack = () => router.back();
+
+// The API renders the document, so this is the same file the customer is e-mailed
+// rather than a print of the screen.
 const downloadPdf = async () => {
-  if (!invoice.value) return;
+  if (!document.value) return;
 
   isDownloading.value = true;
   actionMessage.value = "";
   actionError.value = "";
   try {
-    const response = await invoiceService.getInvoicePdf(invoice.value.id);
+    const response = await config.value.pdf(document.value.id);
     const filename =
       filenameFromDisposition(response.headers?.["content-disposition"]) ||
-      `${invoice.value.invoice_number}.pdf`;
+      `${number.value}.pdf`;
     saveBlob(response.data, filename);
     actionMessage.value = `Downloaded ${filename}.`;
   } catch (error) {
     // A download's error body arrives as a Blob as well, so its message has to be
     // read back out of it.
-    console.error("Failed to download invoice:", error);
+    console.error(`Failed to download ${props.kind}:`, error);
     actionError.value = await blobErrorMessage(
       error,
-      "The invoice could not be downloaded.",
+      `The ${props.kind.replace("_", " ")} could not be downloaded.`,
     );
   } finally {
     isDownloading.value = false;
@@ -363,12 +373,10 @@ const downloadPdf = async () => {
 const onEmailSent = async (result) => {
   actionError.value = "";
   actionMessage.value = result?.message || "The invoice was e-mailed.";
-  await fetchInvoice();
+  await fetchDocument();
 };
 
 onMounted(async () => {
-  await Promise.all([fetchInvoice(), fetchSettings()]);
-  // Optionally auto-trigger print dialog if preferred:
-  // setTimeout(() => window.print(), 500);
+  await Promise.all([fetchDocument(), fetchSettings()]);
 });
 </script>

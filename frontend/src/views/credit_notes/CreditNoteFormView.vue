@@ -360,14 +360,10 @@ import StatusPill from "../../components/StatusPill.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { creditNoteStatusClasses } from "../../utils/statusStyles";
-import {
-  apiErrorMessage,
-  blobErrorMessage,
-  fieldErrors,
-} from "../../utils/apiErrors";
+import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { roundMoney } from "../../utils/money";
-import { filenameFromDisposition, saveBlob } from "../../utils/download";
+import { printAction, saveCancelActions } from "../../utils/navActions";
 import {
   PAYABLE_STATUSES,
   usePartyDocuments,
@@ -903,83 +899,67 @@ const deleteNote = async () => {
   }
 };
 
-const downloadPdf = async () => {
-  try {
-    const response = await creditNoteService.getCreditNotePdf(route.params.id);
-    const filename =
-      filenameFromDisposition(response.headers?.["content-disposition"]) ||
-      `${creditNote.credit_note_number}.pdf`;
-    saveBlob(response.data, filename);
-  } catch (error) {
-    // A download's error body arrives as a Blob as well, so its message has to be
-    // read back out of it.
-    console.error("Failed to download credit note:", error);
-    saveError.value = await blobErrorMessage(
-      error,
-      "The credit note could not be downloaded.",
-    );
-  }
-};
-
-// The save action leads the bar and stays inline on phones; print, post, void and
-// delete collapse into the bar's overflow menu there.
+// The bar while the note is a draft: Save leads and Cancel leaves, both with their
+// word. Printing, posting and deleting are real choices but not the one this
+// screen is for, so they fold into the overflow menu.
+//
+// A posted note is read-only: there is nothing to lead with beyond the print, and
+// voiding waits behind the menu.
 const navActions = computed(() => {
   const actions = [];
 
-  // A posted note has nothing to save: its amounts are in the ledger and the API
-  // refuses a rewrite, so the bar offers its lifecycle instead.
   if (isEditableNote.value) {
-    actions.push({
-      key: "save",
-      label: isEdit.value ? "Update Credit Note" : "Create Credit Note",
-      icon: "save",
-      iconOnly: true,
-      primary: true,
-      disabled: isSubmitting.value,
-      onClick: saveCreditNote,
-    });
+    actions.push(
+      ...saveCancelActions({
+        onSave: saveCreditNote,
+        onCancel: () => router.push("/credit-notes"),
+        busy: isSubmitting.value,
+      }),
+    );
+
+    if (isEdit.value) {
+      actions.push(printAction(`/credit-notes/${creditNote.id}/print`));
+    }
+
+    if (canPostNote.value) {
+      actions.push({
+        key: "post",
+        label: "Post Credit Note",
+        icon: "check_circle",
+        menuOnly: true,
+        disabled: isSubmitting.value,
+        onClick: postNote,
+      });
+    }
+
+    if (canDeleteNote.value) {
+      actions.push({
+        key: "delete",
+        label: "Delete Credit Note",
+        icon: "delete",
+        tone: "error",
+        menuOnly: true,
+        onClick: deleteNote,
+      });
+    }
+
+    return actions;
   }
 
-  if (!isEdit.value) return actions;
-
-  actions.push({
-    key: "pdf",
-    label: "Download PDF",
-    icon: "picture_as_pdf",
-    iconOnly: true,
-    onClick: downloadPdf,
-  });
-
-  if (canPostNote.value) {
-    actions.push({
-      key: "post",
-      label: "Post Credit Note",
-      icon: "check_circle",
-      primary: true,
-      disabled: isSubmitting.value,
-      onClick: postNote,
-    });
+  if (isEdit.value) {
+    actions.push(printAction(`/credit-notes/${creditNote.id}/print`));
   }
 
-  // Voiding keeps the note and reverses its entry; deleting is only possible
-  // while it is still a draft, which never reached the ledger.
+  // Voiding keeps the note and reverses its entry; there is no delete once it has
+  // reached the ledger.
   if (canVoidNote.value) {
     actions.push({
       key: "void",
       label: "Void Credit Note",
       icon: "block",
       tone: "error",
+      menuOnly: true,
       onClick: voidNote,
-    });
-  }
-
-  if (canDeleteNote.value) {
-    actions.push({
-      key: "delete",
-      label: "Delete Credit Note",
-      icon: "delete",
-      tone: "error",
-      onClick: deleteNote,
     });
   }
 

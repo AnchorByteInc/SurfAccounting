@@ -39,17 +39,34 @@ const setDesktopViewport = () => {
 };
 
 const navbarTitles = () =>
-  Array.from(document.querySelectorAll("#navbar-actions button")).map(
-    (button) => button.getAttribute("title"),
-  );
+  Array.from(
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+  )
+    .map((item) => item.getAttribute("title"))
+    // The triple-dot trigger is the bar's own furniture, not one of the view's
+    // actions.
+    .filter((title) => title && title !== "More Actions");
 
 const clickNavbarAction = async (title) => {
   const button = Array.from(
-    document.querySelectorAll("#navbar-actions button"),
+    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
   ).find((candidate) => candidate.getAttribute("title") === title);
   expect(button).toBeTruthy();
   button.click();
   await flushPromises();
+};
+
+//: Opens the bar's triple-dot menu and returns the labels it holds.
+const openMoreMenu = async () => {
+  const trigger = Array.from(
+    document.querySelectorAll("#navbar-actions button"),
+  ).find((button) => button.getAttribute("title") === "More Actions");
+  expect(trigger).toBeTruthy();
+  trigger.click();
+  await flushPromises();
+  return Array.from(
+    document.body.querySelectorAll('[role="menu"] [role="menuitem"]'),
+  ).map((item) => item.querySelector("span:last-child")?.textContent.trim());
 };
 
 // A note the API has already stored: a draft that names no invoice, with one
@@ -244,11 +261,11 @@ describe("CreditNoteFormView.vue", () => {
     expect(creditNoteService.getCreditNote).toHaveBeenCalledWith("1");
     expect(wrapper.find("fieldset").attributes()).toHaveProperty("disabled");
     expect(wrapper.text()).toContain("can no longer be edited");
-    // Nothing to save: the API refuses a rewrite, so the bar offers the
-    // lifecycle instead.
-    expect(navbarTitles()).not.toContain("Update Credit Note");
-    expect(navbarTitles()).toContain("Void Credit Note");
-    expect(navbarTitles()).toContain("Download PDF");
+    // Nothing to save: the API refuses a rewrite, so the bar offers the print and
+    // folds the void away.
+    expect(navbarTitles()).not.toContain("Save");
+    expect(navbarTitles()).toEqual(["Print"]);
+    expect(await openMoreMenu()).toContain("Void Credit Note");
   });
 
   it("applies an open credit to the invoice picked in its own panel", async () => {
@@ -276,7 +293,7 @@ describe("CreditNoteFormView.vue", () => {
     creditNoteService.updateCreditNote.mockResolvedValue({ data: draftNote() });
 
     const wrapper = await mountForm();
-    await clickNavbarAction("Update Credit Note");
+    await clickNavbarAction("Save");
 
     const payload = creditNoteService.updateCreditNote.mock.calls[0][1];
     expect(creditNoteService.updateCreditNote).toHaveBeenCalledWith(
