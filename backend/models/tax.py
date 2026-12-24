@@ -13,6 +13,14 @@ bill_line_taxes = db.Table('bill_line_taxes',
     db.Column('tax_id', db.Integer, db.ForeignKey('taxes.id'), primary_key=True)
 )
 
+# Association table for CreditNoteLine and Tax. A credit note credits the same
+# tax the invoice it corrects charged, so its lines carry taxes exactly like an
+# invoice's do.
+credit_note_line_taxes = db.Table('credit_note_line_taxes',
+    db.Column('credit_note_line_id', db.Integer, db.ForeignKey('credit_note_lines.id'), primary_key=True),
+    db.Column('tax_id', db.Integer, db.ForeignKey('taxes.id'), primary_key=True)
+)
+
 class Tax(db.Model, BaseModel):
     __tablename__ = 'taxes'
     

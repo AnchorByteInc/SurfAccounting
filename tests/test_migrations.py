@@ -392,3 +392,79 @@ def test_a_revoked_token_is_recorded_once(migrated_sqlite):
                 "insert into revoked_tokens (jti, expires_at)"
                 " values ('abc', '2026-01-02 00:00:00')"
             )
+
+
+def test_a_bank_line_can_be_cleared_by_a_reconciliation(migrated_sqlite):
+    """Reconciliation is a flag on the ledger line plus the imported statement (M-01)."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        journal_lines = {row[1]: row for row in connection.execute(
+            "pragma table_info(journal_entry_lines)"
+        )}
+        reconciliations = {row[1]: row for row in connection.execute(
+            "pragma table_info(bank_reconciliations)"
+        )}
+        statement_lines = _columns(connection, "bank_statement_lines")
+
+    assert "reconciliation_id" in journal_lines
+    # The arithmetic a person is shown needs both balances: the ledger's, carried
+    # forward from before the period, and the statement's closing one.
+    assert {"starting_balance", "ending_balance", "completed_date"} <= set(reconciliations)
+    # The statement's closing balance is money, so it holds a three-decimal
+    # currency's minor unit like every other monetary column.
+    assert reconciliations["ending_balance"][2].replace(" ", "").upper() == "NUMERIC(20,4)"
+    assert {"reconciliation_id", "date", "amount", "journal_entry_line_id"} <= statement_lines
+
+
+def test_a_credit_note_is_a_document_with_its_own_number(migrated_sqlite):
+    """Correcting a posted invoice keeps a document, not just a reversed entry (M-03)."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        notes = {row[1]: row for row in connection.execute(
+            "pragma table_info(credit_notes)"
+        )}
+        lines = _columns(connection, "credit_note_lines")
+        line_taxes = _columns(connection, "credit_note_line_taxes")
+
+    assert {"credit_note_number", "invoice_id", "status", "total", "balance"} <= set(notes)
+    assert notes["currency"][3] == 1
+    # A note that corrects a specific invoice points at it; an open credit does not.
+    assert notes["invoice_id"][3] == 0
+    assert {"unit_price", "quantity", "account_id", "line_total"} <= lines
+    assert {"credit_note_line_id", "tax_id"} == line_taxes
+
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into customers (name) values ('Note Customer')"
+        )
+        connection.execute(
+            "insert into credit_notes (customer_id, credit_note_number, issue_date,"
+            " status, currency) values (1, 'CN-0001', '2026-03-01', 'draft', 'USD')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "insert into credit_notes (customer_id, credit_note_number, issue_date,"
+                " status, currency) values (1, 'CN-0001', '2026-03-02', 'draft', 'USD')"
+            )
+
+
+def test_an_attachment_belongs_to_exactly_one_document(migrated_sqlite):
+    """A receipt filed against an invoice is not also a bill's (M-06)."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        columns = {row[1]: row for row in connection.execute(
+            "pragma table_info(document_attachments)"
+        )}
+
+        def insert(invoice_id, bill_id):
+            connection.execute(
+                "insert into document_attachments"
+                " (invoice_id, bill_id, filename, mimetype, size, checksum, data)"
+                " values (?, ?, 'receipt.pdf', 'application/pdf', 4, 'abc', x'25504446')",
+                (invoice_id, bill_id),
+            )
+
+        assert columns["data"][2].upper() == "BLOB"
+
+        insert(1, None)
+        with pytest.raises(sqlite3.IntegrityError):
+            insert(2, 2)
+        with pytest.raises(sqlite3.IntegrityError):
+            insert(None, None)

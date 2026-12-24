@@ -313,9 +313,11 @@ def register_blueprints(app):
     from .accounting_periods import accounting_periods_bp
     from .accounts import accounts_bp
     from .api_keys import api_keys_bp
+    from .attachments import attachments_bp
     from .auth import auth_bp
     from .bank_accounts import bank_accounts_bp
     from .bills import bills_bp
+    from .credit_notes import credit_notes_bp
     from .customers import customers_bp
     from .dashboard import dashboard_bp
     from .fx import fx_bp
@@ -323,6 +325,7 @@ def register_blueprints(app):
     from .items import items_bp
     from .journals import journals_bp
     from .payments import payments_bp
+    from .reconciliations import reconciliations_bp
     from .reports import reports_bp
     from .settings import settings_bp
     from .setup import setup_bp
@@ -336,9 +339,12 @@ def register_blueprints(app):
         customers_bp,
         vendors_bp,
         invoices_bp,
+        credit_notes_bp,
         accounts_bp,
         bills_bp,
         bank_accounts_bp,
+        reconciliations_bp,
+        attachments_bp,
         settings_bp,
         journals_bp,
         payments_bp,

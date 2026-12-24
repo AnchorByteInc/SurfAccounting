@@ -3,6 +3,7 @@ from decimal import Decimal
 from ..extensions import db
 from ..models.bank import BankAccount
 from ..models.bill import Bill
+from ..models.credit_note import CreditNote
 from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.payment import Payment, VendorPayment
@@ -18,6 +19,8 @@ BILL_MODULE = 'BILL'
 BILL_REVERSAL_MODULE = 'BILLR'
 PAYMENT_MODULE = 'PAY'
 VENDOR_PAYMENT_MODULE = 'VPAY'
+CREDIT_NOTE_MODULE = 'CN'
+CREDIT_NOTE_REVERSAL_MODULE = 'CNR'
 
 #: Module -> the model holding the records that module refers to. Used to find
 #: entries whose source has gone.
@@ -28,6 +31,8 @@ SOURCE_MODELS = {
     BILL_REVERSAL_MODULE: Bill,
     PAYMENT_MODULE: Payment,
     VENDOR_PAYMENT_MODULE: VendorPayment,
+    CREDIT_NOTE_MODULE: CreditNote,
+    CREDIT_NOTE_REVERSAL_MODULE: CreditNote,
 }
 
 

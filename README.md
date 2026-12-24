@@ -6,12 +6,15 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
 
 - **Dashboard**: Get a quick overview of your financial health.
 - **Invoicing & Billing**: Create, manage, and track invoices for customers and bills from vendors.
+- **Credit Notes**: Correct a posted invoice without erasing it — a numbered document that posts the mirror image of what it fixes and stays linked to it.
 - **Customer & Vendor Management**: Keep track of your business relationships.
 - **Chart of Accounts**: Customize your accounting structure.
 - **General Journal**: Record and manage manual journal entries.
-- **Bank Accounts**: Manage multiple bank accounts and track balances.
-- **Payments**: Record payments against invoices and bills.
-- **Reports**: Generate essential financial reports (Balance Sheet, Profit & Loss).
+- **Bank Accounts & Reconciliation**: Import a statement, match it against the ledger and agree the balance before closing the month.
+- **Payments**: Record payments against invoices and bills, or take a deposit before you know which document it settles and apply it later.
+- **Supporting Documents**: File the receipt or contract behind an invoice or a bill, and read it back with the record.
+- **PDF & E-mail**: Download any document as a PDF, and e-mail an invoice to the customer with that PDF attached.
+- **Reports**: Generate essential financial reports (Balance Sheet, Profit & Loss, Trial Balance, General Ledger, cash flow, A/R and A/P aging, customer and vendor statements, tax return).
 - **Taxes**: Manage tax rates and tracking.
 - **MCP Server**: Integrated Model Context Protocol server for AI-assisted accounting tasks.
 

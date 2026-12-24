@@ -149,7 +149,8 @@ import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import { billStatusClasses } from "../../utils/statusStyles";
 import { formatMoney } from "../../utils/currencies";
-import { apiErrorMessage } from "../../utils/apiErrors";
+import { apiErrorMessage, blobErrorMessage } from "../../utils/apiErrors";
+import { filenameFromDisposition, saveBlob } from "../../utils/download";
 import {
   canDelete,
   canVoid,
@@ -218,7 +219,15 @@ const fetchBills = async () => {
 // deleted — a posted bill has to be voided, which keeps it and reverses its
 // ledger entry.
 const rowActions = (bill) => {
-  const actions = [];
+  // The API's own rendering of the bill is always available, whatever state the
+  // document is in: a voided bill is still the paper the vendor sent.
+  const actions = [
+    {
+      label: "Download PDF",
+      icon: "picture_as_pdf",
+      onClick: () => downloadPdf(bill),
+    },
+  ];
 
   if (canVoid(bill)) {
     actions.push({
@@ -243,6 +252,22 @@ const rowActions = (bill) => {
 
 const editBill = (id) => {
   router.push(`/bills/${id}/edit`);
+};
+
+// The API's own rendering of the bill, saved through the blob helper. A refused
+// download reports the API's sentence rather than failing silently.
+const downloadPdf = async (bill) => {
+  try {
+    const response = await billService.getBillPdf(bill.id);
+    saveBlob(
+      response.data,
+      filenameFromDisposition(response.headers?.["content-disposition"]) ||
+        `${bill.bill_number}.pdf`,
+    );
+  } catch (error) {
+    console.error("Failed to download bill:", error);
+    alert(await blobErrorMessage(error, "The bill could not be downloaded."));
+  }
 };
 
 const handleFilter = () => {

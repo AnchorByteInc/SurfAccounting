@@ -23,6 +23,18 @@ export const billStatusClasses = {
   cancelled: "bg-error text-white",
 };
 
+// A credit note's four states: a draft that is not in the ledger yet, an open
+// credit the customer holds (`approved`), one that has been spent on an invoice
+// (`applied`), and a voided one. An open credit still has money in it, so it
+// carries the primary palette; an applied note is finished business and reads
+// like a paid invoice.
+export const creditNoteStatusClasses = {
+  draft: mutedStatusClasses,
+  approved: "badge-primary",
+  applied: "bg-green-100 text-green-800",
+  cancelled: "bg-gray-400 text-white",
+};
+
 export const fallbackStatusClasses = mutedStatusClasses;
 
 // Statuses of one row of a CSV import: a row that was written ("imported"), one

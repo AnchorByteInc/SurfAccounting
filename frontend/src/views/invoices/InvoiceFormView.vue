@@ -300,6 +300,11 @@
         </div>
       </fieldset>
     </form>
+
+    <!-- Outside the form: a posted invoice turns the fieldset off, and filing a
+         receipt against one is exactly what still has to be possible. -->
+    <AttachmentPanel kind="invoice" :document-id="invoice.id" />
+
     <PaymentModal
       :is-open="isPaymentModalOpen"
       :invoice="invoice"
@@ -319,6 +324,7 @@ import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
 import PaymentModal from "../../components/PaymentModal.vue";
+import AttachmentPanel from "../../components/AttachmentPanel.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";

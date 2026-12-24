@@ -4,6 +4,7 @@ from sqlalchemy import event
 
 from ..extensions import db
 from ..utils.audit import AuthoredMixin
+from ..utils.money import to_decimal, zero
 from .base import BaseModel
 from .document import DocumentLineMixin, DocumentMixin, prepare_documents
 from .document_sequence import DocumentSequence
@@ -102,6 +103,37 @@ class Invoice(AuthoredMixin, DocumentMixin, db.Model, BaseModel):
         from ..services.invoice_service import sync_invoice_journal
 
         sync_invoice_journal(self, delete=delete)
+
+    def applied_credits_total(self):
+        """What posted credit notes have taken off this invoice.
+
+        A credit note that names this invoice settles part of the receivable it
+        raised, so the invoice's balance follows the note the same way it follows
+        a payment — including one this flush is about to write, which is why the
+        pending notes are collected from the session as well.
+        """
+        from .credit_note import POSTED_STATUSES, CreditNote
+
+        notes = []
+        if self.id:
+            with db.session.no_autoflush:
+                notes = db.session.query(CreditNote).filter_by(invoice_id=self.id).all()
+        for obj in db.session.new:
+            if (
+                isinstance(obj, CreditNote)
+                and (obj.invoice is self or (self.id and obj.invoice_id == self.id))
+                and obj not in notes
+            ):
+                notes.append(obj)
+
+        return sum(
+            (
+                to_decimal(note.total or 0)
+                for note in notes
+                if note.status in POSTED_STATUSES and note not in db.session.deleted
+            ),
+            zero(),
+        )
 
     def __repr__(self):
         return f'<Invoice {self.invoice_number}>'

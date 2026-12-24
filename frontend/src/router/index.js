@@ -105,6 +105,56 @@ const routes = [
         meta: { pageTitle: "Edit Bill", backPath: "/bills" },
       },
       {
+        path: "credit-notes",
+        name: "CreditNoteList",
+        component: () => import("../views/credit_notes/CreditNoteListView.vue"),
+        meta: { pageTitle: "Credit Notes" },
+      },
+      {
+        path: "credit-notes/new",
+        name: "CreditNoteCreate",
+        component: () => import("../views/credit_notes/CreditNoteFormView.vue"),
+        meta: { pageTitle: "New Credit Note", backPath: "/credit-notes" },
+      },
+      {
+        path: "credit-notes/:id/edit",
+        name: "CreditNoteEdit",
+        component: () => import("../views/credit_notes/CreditNoteFormView.vue"),
+        meta: { pageTitle: "Edit Credit Note", backPath: "/credit-notes" },
+      },
+      {
+        path: "payments",
+        name: "PaymentList",
+        component: () => import("../views/payments/PaymentListView.vue"),
+        meta: { pageTitle: "Payments" },
+      },
+      {
+        path: "bank-accounts",
+        name: "BankAccountList",
+        component: () => import("../views/bank_accounts/BankAccountListView.vue"),
+        meta: { pageTitle: "Bank Accounts" },
+      },
+      {
+        path: "bank-accounts/new",
+        name: "BankAccountCreate",
+        component: () => import("../views/bank_accounts/BankAccountFormView.vue"),
+        meta: { pageTitle: "New Bank Account", backPath: "/bank-accounts" },
+      },
+      {
+        path: "bank-accounts/:id/edit",
+        name: "BankAccountEdit",
+        component: () => import("../views/bank_accounts/BankAccountFormView.vue"),
+        meta: { pageTitle: "Edit Bank Account", backPath: "/bank-accounts" },
+      },
+      {
+        // One screen per account: it opens (or resumes) the reconciliation that
+        // is in progress and lists the ones already completed.
+        path: "bank-accounts/:id/reconcile",
+        name: "BankReconciliation",
+        component: () => import("../views/bank_accounts/ReconciliationView.vue"),
+        meta: { pageTitle: "Reconcile Account", backPath: "/bank-accounts" },
+      },
+      {
         path: "journals",
         name: "JournalList",
         component: () => import("../views/journals/JournalListView.vue"),

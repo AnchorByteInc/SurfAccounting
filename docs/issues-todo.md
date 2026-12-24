@@ -1444,17 +1444,58 @@ accident.
 
 ### C.1 Blocks day-to-day bookkeeping
 
-| # | Missing | Detail |
+All nine are **done**. The work is recorded per row below; the shape of the fix,
+the new tables and the tests that hold them are summarised under
+[C.1 closed](#c1-closed) further down.
+
+| # | Was missing | What was built |
 | --- | --- | --- |
-| **M-01** | **Bank reconciliation** | `BankReconciliation` exists in `backend/models/bank.py:18-31` with **no routes and no service** — a dead model. There is also no statement import (OFX/CSV), no matching UI and no "cleared" flag on journal lines. The frontend has no bank-account screen at all (zero references to `bank_account` in `frontend/src`). |
-| **M-02** | **Trial balance & general-ledger detail** | No endpoint and no view. The ledger cannot be inspected account by account. |
-| **M-03** | **Credit notes / refunds / write-offs** | No model, no route. Reversing a posted invoice means voiding it — which now keeps the document and posts a reversing entry ([F-04](#f-04)) — and re-entering a corrected one; there is no credit note that keeps a link to the document it corrects. |
-| **M-04** | **Payments register & payment correction** | The API has list/get/update/delete for payments, but no view calls them (`frontend/src/services/paymentService.js` is unused), so a misapplied payment can only be fixed through the API. |
-| **M-05** | **Unapplied / prepaid cash** | Both payment modals always send `invoice_id`/`bill_id`, so deposits and prepayments cannot be recorded (the backend would accept `None`). |
-| **M-06** | **Invoice/bill attachments** | No model for receipts or supporting documents — a compliance requirement in most jurisdictions. |
-| **M-07** | **PDF export and e-mail delivery** | `InvoicePrintView` is `window.print()`; there is no server-side PDF and no "e-mail this invoice". `send_invoice()` only flips a status flag. |
-| **M-08** | **Customer/vendor statements** | No endpoint, no view. |
-| **M-09** | **Sales-tax return** | Taxes have liability accounts but nothing aggregates a period's collected/paid tax by jurisdiction. |
+| **M-01** | **Bank reconciliation** — `BankReconciliation` was a dead model: no routes, no service, no statement import, no matching UI and no "cleared" flag on journal lines. The frontend had no bank-account screen at all. | ✅ **Done.** A journal line is cleared by `journal_entry_lines.reconciliation_id`, and `bank_statement_lines` holds the imported statement itself. `services/reconciliation_service.py` opens a reconciliation (capturing the ledger balance before the period), parses and imports a CSV statement (`date`+`amount`, or `date`+`debit`/`credit`), auto-matches rows to lines by amount and date, clears the set a person ticks, refuses to complete while the difference is not zero or a statement row is unexplained, and releases its lines when a draft is deleted. Routes: `/api/reconciliations…`, plus `/api/bank_accounts` (asset account only, one account per ledger account, a ledger balance in the payload). SPA: `views/bank_accounts/` — a bank-account list and form, and the reconciliation screen with the statement, the ledger lines and the difference. Covered by `tests/test_bank_reconciliation.py`. |
+| **M-02** | **Trial balance & general-ledger detail** — no endpoint, no view. | ✅ **Done.** `GET /api/reports/trial-balance` and `GET /api/reports/general-ledger` behind `views/reports/TrialBalanceView.vue` and `GeneralLedgerView.vue`; the ledger is inspectable account by account, with a running balance on every line. |
+| **M-03** | **Credit notes / refunds / write-offs** — no model, no route; correcting a posted invoice meant voiding it. | ✅ **Done.** `credit_notes`/`credit_note_lines` are a document of their own, numbered `CN-0001` from the same counter as invoices, posted as the mirror image of an invoice (debit revenue, debit the sales tax, credit A/R) through `services/credit_note_service.py`, applied to an invoice later when they are an open credit, and voided with a reversal that keeps the note and its number. `Invoice.applied_credits_total()` makes the invoice balance and the payment limits credit-aware, so a note and a payment cannot both settle the same money. Routes: `/api/credit_notes…` (`/post`, `/apply`, `/void`, `/pdf`) and `/api/credit_note_lines`. SPA: `views/credit_notes/`. Covered by `tests/test_credit_notes.py`. |
+| **M-04** | **Payments register & payment correction** — the API had list/get/update/delete but no view called them. | ✅ **Done.** `views/payments/PaymentListView.vue` is one register for both sides (customer receipts and vendor payments), with date/party/unapplied filters, an apply dialog, an edit for the descriptive fields (`method`, and `reference` on a vendor payment) and a delete that surfaces the closed-period refusal. |
+| **M-05** | **Unapplied / prepaid cash** — both modals always sent `invoice_id`/`bill_id`. | ✅ **Done.** A receipt or vendor payment with no document posts cash against A/R (A/P) as an unapplied item (`is_unapplied` in the payload, `?unapplied=true` on both lists), and is applied to a document later with `POST /api/payments/<id>/apply` / `POST /api/vendor_payments/<id>/apply` — which links it without restating the entry, because the amounts do not change. Both modals gained that mode. Covered by `tests/test_unapplied_payments.py`. |
+| **M-06** | **Invoice/bill attachments** — no model for receipts or supporting documents. | ✅ **Done.** `document_attachments` stores the bytes in the database (like the branding logos, so the deployment still has one file to back up), with a SHA-256, a size and the uploaded name. Upload/list/download/delete under `/api/invoices/<id>/attachments` and `/api/bills/<id>/attachments`, validated by extension **and** magic bytes (PDF, PNG, JPEG, GIF, XLSX, DOCX, ZIP, CSV, TXT; 10 MB cap). SPA: the shared `components/AttachmentPanel.vue`, mounted on both document forms and usable on a posted document, because evidence is not an edit. Covered by `tests/test_attachments.py`. |
+| **M-07** | **PDF export and e-mail delivery** — `InvoicePrintView` was `window.print()`; `send_invoice()` only flipped a status flag. | ✅ **Done.** `backend/utils/pdf.py` writes the format directly (no dependency to add to the container), and `services/document_pdf_service.py` lays out an invoice, a bill or a credit note: business block, counterparty, the priced lines in the document's own currency, the tax breakdown, the totals, and the page footer. `GET /api/invoices/<id>/pdf`, `/api/bills/<id>/pdf`, `/api/credit_notes/<id>/pdf`, and `POST /api/invoices/<id>/email`, which attaches that PDF, advances an `approved` invoice to `sent` and records the delivery in the audit trail. `send_email` gained attachment support (multipart to Mailgun). SPA: the print view and both lists. Covered by `tests/test_document_pdf.py` and `tests/test_invoice_email.py`. |
+| **M-08** | **Customer/vendor statements** — no endpoint, no view. | ✅ **Done.** `GET /api/reports/customer-statement` and `GET /api/reports/vendor-statement` behind `views/reports/StatementView.vue`. |
+| **M-09** | **Sales-tax return** — nothing aggregated a period's collected/paid tax by jurisdiction. | ✅ **Done.** `GET /api/reports/tax-return` aggregates the period's collected and paid tax per rate behind `views/reports/TaxReturnView.vue`. |
+
+<a id="c1-closed"></a>
+#### C.1 closed — the shape of the fix, and what holds it
+
+The four gaps that were not merely missing screens all needed the same thing: a
+document that belongs to the ledger rather than a field on another one. A **bank
+reconciliation** is now a record of its own — the statement it imported
+(`bank_statement_lines`), the closing balance it claims, and the ledger lines it
+cleared (`journal_entry_lines.reconciliation_id`) — so "the books say X, the bank
+says Y" is a query rather than a spreadsheet, and completing one is refused until
+the two agree and every imported row is explained. A **credit note** is a document
+numbered from the same counter as an invoice (`CN-0001`), posted as the mirror image
+of what it corrects (debit revenue, debit the sales tax, credit A/R), and linked to
+the invoice it answers, so a posted invoice is corrected without being erased and
+the invoice's balance and the payment limits follow the credit as they follow a
+payment. **Unapplied cash** is a payment whose document is `NULL`: it posts cash
+against A/R (or A/P) and is applied to a document later, which links it without
+restating the entry because the amounts do not change. **Supporting documents**
+live in the database beside the logo, validated by extension *and* magic bytes, so
+the evidence for a posted invoice is one download away and the deployment still has
+exactly one file to back up. The **PDF** is written by `backend/utils/pdf.py`
+directly — no dependency to add to the hardened image — and the same layout renders
+invoices, bills and credit notes, which is what the e-mail delivery attaches.
+
+The controls are unchanged and still apply to every new path: nothing posts outside
+an open period, a posted document is never edited, a credit or a payment cannot
+settle more than a document owes, a correction is a reversal rather than a rewrite,
+and every write lands in the audit trail. `tests/test_c1_workflow.py` walks one
+small business's month through all of them at once — an invoice, the credit note
+that corrects it, a receipt that arrives before anyone knows what it settles, the
+application of that receipt, its filed bank-transfer confirmation, the invoice's
+PDF, and the statement that contains the receipt reconciled to zero — and asserts
+after each step that the trial balance nets to zero and the integrity check passes.
+The suite is now 673 backend and 421 frontend tests, all green, `flask db heads` ==
+`flask db current` == `d9b3f7a1c2e4`, and `tests/test_migrations.py` covers the
+schema this added: the cleared flag and the statement lines, the credit note and its
+line taxes, and the attachment whose constraint allows exactly one parent document.
 
 ### C.2 Blocks growth and compliance
 
@@ -1568,12 +1609,14 @@ every path) ✅ · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ✅ 
 **Q-07** tests for each invariant fixed above ✅ (for every item fixed so far).
 
 **Phase 4 — close the product gaps.**
-**M-01** bank reconciliation · **M-02** trial balance + GL detail ✅ ·
-**M-03** credit notes · **M-06**/**M-07** attachments and PDF
-delivery · **M-09** tax return ✅ · **M-13** year-end close ✅ (opening balances
+**M-01** bank reconciliation ✅ · **M-02** trial balance + GL detail ✅ ·
+**M-03** credit notes ✅ · **M-04** payments register ✅ · **M-05** unapplied cash ✅ ·
+**M-06**/**M-07** attachments and PDF delivery ✅ · **M-08** statements ✅ ·
+**M-09** tax return ✅ · **M-13** year-end close ✅ (opening balances
 remain) · **M-10** multi-tenancy — **decided, out of scope**: one organisation
 per installation, several companies means several installations
-([C.4](#c4-scope-limits--decided)).
+([C.4](#c4-scope-limits--decided)). [Part C.1](#c1-blocks-day-to-day-bookkeeping)
+is closed in full — see [C.1 closed](#c1-closed).
 
 **Done since this review.** [A.1 Payments](#a1-payments) in full —
 [F-01](#f-01), [F-10](#f-10), [F-11](#f-11), [F-12](#f-12) and
@@ -1594,13 +1637,24 @@ per installation, several companies means several installations
 [S-10b](#s-10b), [S-12](#s-12), [S-13](#s-13), [S-14](#s-14), [S-15](#s-15),
 [S-17](#s-17) and [S-18](#s-18) — with the regression tests in
 `tests/test_authorisation.py`, `tests/test_auth.py`, `tests/test_audit_trail.py`,
-`tests/test_hardening.py` and `mcp_server/tests/test_scopes.py`. The suite is now
-566 backend and 313 frontend tests, all green, `flask db heads` == `flask db
-current` == `b8e4f1c60d92`, and `tests/test_migrations.py` covers the schema every
+`tests/test_hardening.py` and `mcp_server/tests/test_scopes.py`; and
+**[Part C.1](#c1-blocks-day-to-day-bookkeeping) in full** — [M-01](#c1-blocks-day-to-day-bookkeeping),
+[M-02](#c1-blocks-day-to-day-bookkeeping), [M-03](#c1-blocks-day-to-day-bookkeeping),
+[M-04](#c1-blocks-day-to-day-bookkeeping), [M-05](#c1-blocks-day-to-day-bookkeeping),
+[M-06](#c1-blocks-day-to-day-bookkeeping), [M-07](#c1-blocks-day-to-day-bookkeeping),
+[M-08](#c1-blocks-day-to-day-bookkeeping) and [M-09](#c1-blocks-day-to-day-bookkeeping)
+— with the regression tests in `tests/test_bank_reconciliation.py`,
+`tests/test_credit_notes.py`, `tests/test_unapplied_payments.py`,
+`tests/test_attachments.py`, `tests/test_document_pdf.py`,
+`tests/test_invoice_email.py` and `tests/test_c1_workflow.py`. The suite is now
+673 backend and 421 frontend tests, all green, `flask db heads` == `flask db
+current` == `d9b3f7a1c2e4`, and `tests/test_migrations.py` covers the schema every
 fix added — the void dates and the number counter, the cash-flow category, the
 exact tax rate, the audited period close, the foreign-currency invoice columns,
-the widened monetary precision, and now the session generation, the hashed reset
-token, the API-key scopes, the token denylist and the audit trail.
+the widened monetary precision, the session generation, the hashed reset token,
+the API-key scopes, the token denylist, the audit trail, and now the cleared flag
+and statement lines of a reconciliation, the credit note with its line taxes, and
+the attachment that belongs to exactly one document.
 
 The shape of the A.2 fix, in one paragraph: a document's `status` is now the
 ledger's view of it rather than a field a client may write, so only a `draft` can

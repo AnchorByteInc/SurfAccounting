@@ -69,10 +69,24 @@ const invoices = [
 // open row menu cannot leak its document listeners into the next test.
 let mountedWrappers = [];
 
+// The e-mail dialog is covered by its own test; the list only hands it an
+// invoice and takes the result back, so it is stubbed down to its props.
+const EmailModalStub = {
+  name: "EmailDocumentModal",
+  props: ["isOpen", "invoice"],
+  emits: ["close", "sent"],
+  template: '<div class="email-stub"></div>',
+};
+
 const mountList = async () => {
   const wrapper = mount(InvoiceListView, {
     global: {
-      stubs: ["RouterLink", "PaymentModal", "DateInput"],
+      stubs: {
+        RouterLink: true,
+        PaymentModal: true,
+        DateInput: true,
+        EmailDocumentModal: EmailModalStub,
+      },
     },
   });
   mountedWrappers.push(wrapper);
@@ -222,17 +236,22 @@ describe("InvoiceListView.vue actions", () => {
     );
   });
 
-  it("keeps print and delete behind the row's more menu", async () => {
+  it("keeps print, PDF and delete behind the row's more menu", async () => {
     const wrapper = await mountList();
     const row = wrapper.findAll("tbody tr")[0];
 
-    // The row already opens the invoice, so neither action is in the row itself.
+    // The row already opens the invoice, so none of these is in the row itself.
     expect(rowActionTitles(wrapper, "INV-001")).not.toContain("Print");
     expect(rowActionTitles(wrapper, "INV-001")).not.toContain("Delete");
 
     await row.find('button[title="More Actions"]').trigger("click");
 
-    expect(moreMenuLabels()).toEqual(["Print", "Delete"]);
+    expect(moreMenuLabels()).toEqual([
+      "Download PDF",
+      "E-mail",
+      "Print",
+      "Delete",
+    ]);
   });
 
   // A posted invoice is frozen and cannot be deleted any more: it is voided,
@@ -241,7 +260,12 @@ describe("InvoiceListView.vue actions", () => {
   it("offers Void, and no Delete, for a posted invoice", async () => {
     const wrapper = await mountList();
 
-    expect(await openRowMenu(wrapper, "INV-002")).toEqual(["Print", "Void"]);
+    expect(await openRowMenu(wrapper, "INV-002")).toEqual([
+      "Download PDF",
+      "E-mail",
+      "Print",
+      "Void",
+    ]);
   });
 
   it("offers Void, and no Delete, for a paid invoice", async () => {
@@ -250,13 +274,24 @@ describe("InvoiceListView.vue actions", () => {
     // Voiding is the only way to take a paid invoice back; a paid invoice has
     // payments the API refuses to void until they are deleted, so the menu
     // keeps offering it and the refusal explains itself.
-    expect(await openRowMenu(wrapper, "INV-004")).toEqual(["Print", "Void"]);
+    expect(await openRowMenu(wrapper, "INV-004")).toEqual([
+      "Download PDF",
+      "E-mail",
+      "Print",
+      "Void",
+    ]);
   });
 
-  it("offers nothing but print for a voided invoice", async () => {
+  it("offers nothing but the document's own actions for a voided invoice", async () => {
     const wrapper = await mountList();
 
-    expect(await openRowMenu(wrapper, "INV-005")).toEqual(["Print"]);
+    // A voided invoice is still a document: its PDF can be downloaded and it can
+    // be e-mailed, but there is nothing left to void or delete.
+    expect(await openRowMenu(wrapper, "INV-005")).toEqual([
+      "Download PDF",
+      "E-mail",
+      "Print",
+    ]);
   });
 
   it("voids a posted invoice and reloads the list", async () => {
@@ -314,5 +349,74 @@ describe("InvoiceListView.vue actions", () => {
     expect(alertSpy).toHaveBeenCalledWith(message);
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
+  });
+
+  // M-07: the API renders the PDF and e-mails it, so both are row actions.
+
+  it("downloads the row's PDF under the name the API gives it", async () => {
+    const blob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+    invoiceService.getInvoicePdf.mockResolvedValue({
+      data: blob,
+      headers: {
+        "content-disposition": 'inline; filename="INV-002.pdf"',
+      },
+    });
+    URL.createObjectURL = vi.fn(() => "blob:invoice");
+    URL.revokeObjectURL = vi.fn();
+    let downloadedName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function () {
+        downloadedName = this.download;
+      },
+    );
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-002");
+    await clickMenuItem("Download PDF");
+
+    expect(invoiceService.getInvoicePdf).toHaveBeenCalledWith(2);
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+    expect(downloadedName).toBe("INV-002.pdf");
+  });
+
+  it("shows the API's message when a PDF is refused", async () => {
+    invoiceService.getInvoicePdf.mockRejectedValue({
+      response: {
+        status: 403,
+        data: new Blob([JSON.stringify({ message: "Invoice not found." })]),
+      },
+    });
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-001");
+    await clickMenuItem("Download PDF");
+
+    expect(alertSpy).toHaveBeenCalledWith("Invoice not found.");
+    alertSpy.mockRestore();
+  });
+
+  it("opens the e-mail dialog for the row's invoice", async () => {
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-003");
+    await clickMenuItem("E-mail");
+
+    const dialog = wrapper.findComponent(EmailModalStub);
+    expect(dialog.props("isOpen")).toBe(true);
+    expect(dialog.props("invoice").invoice_number).toBe("INV-003");
+  });
+
+  it("shows the API's message after an e-mail and reloads the list", async () => {
+    const message = "Invoice INV-003 was e-mailed to customer-c@example.com.";
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "INV-003");
+    await clickMenuItem("E-mail");
+    wrapper.findComponent(EmailModalStub).vm.$emit("sent", { message });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain(message);
+    // Initial load plus the refresh after the delivery.
+    expect(invoiceService.getInvoices).toHaveBeenCalledTimes(2);
   });
 });

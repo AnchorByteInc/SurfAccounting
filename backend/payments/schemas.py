@@ -20,6 +20,10 @@ class PaymentSchema(ma.SQLAlchemyAutoSchema):
     customer_id = fields.Integer(required=True)
     invoice_id = fields.Integer(allow_none=True)
     account_id = fields.Integer(allow_none=True)
+    # A receipt that settles no document yet: a deposit or a prepayment, waiting
+    # to be applied to an invoice (M-05). Derived, so a register can show it
+    # without reading `invoice_id` itself.
+    is_unapplied = fields.Method("get_is_unapplied", dump_only=True)
 
     class Meta:
         model = Payment
@@ -31,6 +35,10 @@ class PaymentSchema(ma.SQLAlchemyAutoSchema):
     def get_fx_gain_loss(self, obj):
         """The realised exchange difference: positive is a gain, negative a loss."""
         return str(obj.fx_gain_loss)
+
+    def get_is_unapplied(self, obj):
+        """True while the receipt names no invoice, i.e. it settles nothing yet."""
+        return obj.invoice_id is None
 
     @validates("amount")
     def validate_amount(self, value, **kwargs):
@@ -80,6 +88,9 @@ class VendorPaymentSchema(ma.SQLAlchemyAutoSchema):
     vendor_id = fields.Integer(required=True)
     bill_id = fields.Integer(allow_none=True)
     account_id = fields.Integer(allow_none=True)
+    # A payment that settles no bill yet: a prepayment to a vendor, waiting to be
+    # applied (M-05).
+    is_unapplied = fields.Method("get_is_unapplied", dump_only=True)
 
     class Meta:
         model = VendorPayment
@@ -91,6 +102,10 @@ class VendorPaymentSchema(ma.SQLAlchemyAutoSchema):
     def get_fx_gain_loss(self, obj):
         """The realised exchange difference: positive is a loss, negative a gain."""
         return str(obj.fx_gain_loss)
+
+    def get_is_unapplied(self, obj):
+        """True while the payment names no bill, i.e. it settles nothing yet."""
+        return obj.bill_id is None
 
     @validates("amount")
     def validate_amount(self, value, **kwargs):

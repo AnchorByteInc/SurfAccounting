@@ -290,6 +290,10 @@
       </fieldset>
     </form>
 
+    <!-- Outside the form: a posted bill turns the fieldset off, and filing the
+         vendor's paperwork against one is exactly what still has to be possible. -->
+    <AttachmentPanel kind="bill" :document-id="bill.id" />
+
     <VendorPaymentModal
       :is-open="isPaymentModalOpen"
       :bill="bill"
@@ -304,6 +308,7 @@ import { ref, reactive, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
+import AttachmentPanel from "../../components/AttachmentPanel.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import NavbarActions from "../../components/NavbarActions.vue";

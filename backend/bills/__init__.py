@@ -12,6 +12,7 @@ from ..services.bill_service import (
     validate_bill_update,
     void_bill,
 )
+from ..services.document_pdf_service import bill_pdf, pdf_response
 from ..utils.errors import describe_integrity_error
 from ..utils.query import document_number_order, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
@@ -160,6 +161,12 @@ def post_bill_endpoint(id):
     except IntegrityError as e:
         db.session.rollback()
         return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
+
+@bills_bp.route('/bills/<int:id>/pdf', methods=['GET'])
+def bill_pdf_endpoint(id):
+    """The bill as a PDF, the printed form of what the vendor billed (M-07)."""
+    bill = db.get_or_404(Bill, id)
+    return pdf_response(bill_pdf(bill), f"{bill.bill_number}.pdf")
 
 @bills_bp.route('/bills/status', methods=['GET'])
 def status():

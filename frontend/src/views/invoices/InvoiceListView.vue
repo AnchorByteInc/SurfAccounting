@@ -4,6 +4,16 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
+    <!-- What the last e-mail delivery said. The modal closes on success, so its
+         sentence is repeated here, where it stays readable. -->
+    <p
+      v-if="emailMessage"
+      class="card text-sm font-bold text-primary"
+      role="status"
+    >
+      {{ emailMessage }}
+    </p>
+
     <!-- Filters -->
     <div class="card grid grid-cols-1 md:grid-cols-4 gap-6">
       <div class="mb-0">
@@ -135,6 +145,13 @@
       @close="isPaymentModalOpen = false"
       @saved="fetchInvoices"
     />
+
+    <EmailDocumentModal
+      :is-open="isEmailModalOpen"
+      :invoice="emailTarget"
+      @close="isEmailModalOpen = false"
+      @sent="onEmailSent"
+    />
   </div>
 </template>
 
@@ -143,6 +160,7 @@ import { ref, reactive, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import invoiceService from "../../services/invoiceService";
 import PaymentModal from "../../components/PaymentModal.vue";
+import EmailDocumentModal from "../../components/EmailDocumentModal.vue";
 import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
@@ -151,7 +169,8 @@ import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
-import { apiErrorMessage } from "../../utils/apiErrors";
+import { apiErrorMessage, blobErrorMessage } from "../../utils/apiErrors";
+import { filenameFromDisposition, saveBlob } from "../../utils/download";
 import { formatMoney } from "../../utils/currencies";
 import {
   canDelete,
@@ -180,6 +199,11 @@ const filters = reactive({
 
 const isPaymentModalOpen = ref(false);
 const selectedInvoice = ref(null);
+const isEmailModalOpen = ref(false);
+//: The invoice the e-mail dialog was opened for, and what the API said when the
+//: message was accepted.
+const emailTarget = ref(null);
+const emailMessage = ref("");
 
 const navActions = [
   {
@@ -219,6 +243,18 @@ const fetchInvoices = async () => {
 // ledger entry.
 const rowActions = (invoice) => {
   const actions = [
+    {
+      label: "Download PDF",
+      icon: "picture_as_pdf",
+      onClick: () => downloadPdf(invoice),
+    },
+    // The API refuses a draft and says so, which is more useful than hiding the
+    // action: it tells the person the invoice has to be posted first.
+    {
+      label: "E-mail",
+      icon: "mail",
+      onClick: () => openEmailModal(invoice),
+    },
     { label: "Print", icon: "print", to: `/invoices/${invoice.id}/print` },
   ];
 
@@ -245,6 +281,41 @@ const rowActions = (invoice) => {
 
 const editInvoice = (id) => {
   router.push(`/invoices/${id}/edit`);
+};
+
+// ---- PDF and e-mail ------------------------------------------------------
+
+// The API's own rendering of the invoice, which is the copy the customer is
+// sent — not a print of this table.
+const downloadPdf = async (invoice) => {
+  try {
+    const response = await invoiceService.getInvoicePdf(invoice.id);
+    saveBlob(
+      response.data,
+      filenameFromDisposition(response.headers?.["content-disposition"]) ||
+        `${invoice.invoice_number}.pdf`,
+    );
+  } catch (error) {
+    // A download's error body arrives as a Blob as well, so its message has to
+    // be read back out of it.
+    console.error("Failed to download invoice:", error);
+    alert(
+      await blobErrorMessage(error, "The invoice could not be downloaded."),
+    );
+  }
+};
+
+const openEmailModal = (invoice) => {
+  emailTarget.value = invoice;
+  emailMessage.value = "";
+  isEmailModalOpen.value = true;
+};
+
+// A delivery the API accepted moves an `approved` invoice to `sent`, so the list
+// is reloaded rather than assumed, and the API's sentence is kept on screen.
+const onEmailSent = (result) => {
+  emailMessage.value = result?.message || "The invoice was e-mailed.";
+  fetchInvoices();
 };
 
 const handleFilter = () => {

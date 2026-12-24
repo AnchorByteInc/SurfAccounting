@@ -36,7 +36,7 @@ from sqlalchemy.orm import validates
 
 from ..extensions import db
 from ..utils.currency import get_base_currency, normalize_currency
-from ..utils.money import to_money
+from ..utils.money import to_money, zero
 from .item import Item
 
 #: Statuses in which a document has been posted to the ledger. These are the ones
@@ -159,20 +159,20 @@ class DocumentLineMixin:
             self.account_id = getattr(item, self.item_account_field)
 
 
-class DocumentMixin:
-    """A header whose totals, balance and ledger entry follow from its lines."""
+class CurrencyMixin:
+    """A header whose own amounts may be in a currency other than the ledger's.
 
-    #: Model holding this document's lines, and the model holding its payments.
-    line_model = None
-    payment_model = None
-    #: Relationship on the line and payment models that points back at this
-    #: document (`invoice` / `bill`).
-    document_relationship = None
-    #: Relationship to the customer (invoice) or vendor (bill) that owns it.
-    counterparty_relationship = None
-    #: Column holding the number this document is known by (`invoice_number` /
-    #: `bill_number`), so messages and ledger references can be built generically.
-    number_field = None
+    A document is printed in the counterparty's currency and posted in the
+    ledger's. This mixin owns that difference once — the stored currency, the rate
+    that converts between them, the totals in the document's own currency next to
+    the converted ones, and the per-tax breakdown in either unit — so invoices,
+    bills and credit notes all convert the same way.
+
+    Every amount that reaches the ledger goes through `to_base`, which rounds in
+    the document's currency first (the figure the document shows) and again in
+    the ledger's minor unit (the figure the ledger can hold), so a posted entry
+    balances to the cent whatever the rate.
+    """
 
     # Currency the document is denominated in and the rate used to convert it to
     # the ledger's functional currency. A document in the ledger's own currency
@@ -197,78 +197,6 @@ class DocumentMixin:
         if isinstance(value, str) and value.strip():
             return value.strip().upper()
         return value
-
-    def document_number(self):
-        """This document's own number, as printed on it."""
-        return getattr(self, self.number_field)
-
-    def is_editable(self):
-        """True while the document may still be changed through the API."""
-        return self.status in EDITABLE_STATUSES
-
-    @classmethod
-    def line_fk(cls):
-        """Column on the line model that points back at this document."""
-        return _foreign_key(cls.line_model, cls.document_relationship)
-
-    @classmethod
-    def payment_fk(cls):
-        """Column on the payment model that points back at this document."""
-        return _foreign_key(cls.payment_model, cls.document_relationship)
-
-    @classmethod
-    def counterparty_fk(cls):
-        """Column on this document that points at its customer or vendor."""
-        return _foreign_key(cls, cls.counterparty_relationship)
-
-    @classmethod
-    def counterparty_model(cls):
-        """The customer or vendor model that owns documents of this kind."""
-        return _relationship(cls, cls.counterparty_relationship).mapper.class_
-
-    def counterparty(self):
-        """The customer or vendor this document belongs to."""
-        counterparty = getattr(self, self.counterparty_relationship)
-        if counterparty is None:
-            fk = getattr(self, self.counterparty_fk())
-            if fk is not None:
-                counterparty = db.session.get(self.counterparty_model(), fk)
-        return counterparty
-
-    def all_lines(self):
-        """This document's lines: the loaded collection plus any pending in the session.
-
-        Lines about to be deleted are left out, so a document always reports the
-        lines it is going to have once the flush is done.
-        """
-        lines = list(self.lines)
-        for obj in db.session.new:
-            if (
-                isinstance(obj, self.line_model)
-                and (getattr(obj, self.document_relationship) is self
-                     or (self.id and getattr(obj, self.line_fk()) == self.id))
-                and obj not in lines
-            ):
-                lines.append(obj)
-        return [line for line in lines if line not in db.session.deleted]
-
-    def all_payments(self):
-        """The payments recorded against this document, including pending ones."""
-        payments = []
-        if self.id:
-            with db.session.no_autoflush:
-                payments = db.session.query(self.payment_model).filter_by(
-                    **{self.payment_fk(): self.id}
-                ).all()
-        for obj in db.session.new:
-            if (
-                isinstance(obj, self.payment_model)
-                and (getattr(obj, self.document_relationship) is self
-                     or (self.id and getattr(obj, self.payment_fk()) == self.id))
-                and obj not in payments
-            ):
-                payments.append(obj)
-        return [payment for payment in payments if payment not in db.session.deleted]
 
     def document_currency(self):
         """The currency this document's own amounts are denominated in."""
@@ -340,46 +268,6 @@ class DocumentMixin:
         tax = sum((self.base_tax_total(line) for line in lines), Decimal('0.00'))
         return subtotal, tax, subtotal + tax
 
-    def calculate_totals(self):
-        """Recalculate subtotal, tax, total and the outstanding balance."""
-        lines = self.all_lines()
-
-        # A posted document may carry its total without any lines (imported data,
-        # or an invoice issued for documentation only): keep that total and only
-        # refresh the balance from the payments.
-        preserve_existing_totals = (
-            not lines and self.total and Decimal(str(self.total)) > 0
-            and self.status != 'draft'
-        )
-        if not preserve_existing_totals:
-            self.record_currency_totals(lines)
-            self.subtotal, self.tax, self.total = self.base_totals(lines)
-
-        # A cancelled document owes nothing; a draft follows its total, and once
-        # posted the recorded payments decide how much is still outstanding.
-        if self.status == 'cancelled':
-            self.balance = Decimal('0.00')
-            return self.total
-
-        payments = self.all_payments()
-        total_paid = sum(payment.amount for payment in payments)
-
-        if self.status == 'paid' and not payments:
-            # Completed without a payment record, e.g. a zero-value document.
-            self.balance = Decimal('0.00')
-        elif not payments and (self.status == 'draft' or self.status is None):
-            self.balance = self.total
-        else:
-            self.balance = max(self.total - total_paid, Decimal('0.00'))
-
-        # `paid` follows from money that was actually recorded, never from a
-        # balance that merely reads zero: a document is completed by payments
-        # that cover its total, not by editing its total down to nothing.
-        if payments and total_paid >= self.total and self.total > 0 and self.status != 'draft':
-            self.status = 'paid'
-
-        return self.total
-
     @property
     def tax_breakdown(self):
         """Per-tax totals of this document's lines, in the functional currency.
@@ -433,17 +321,15 @@ class DocumentMixin:
             for tax_id in sorted(breakdown, key=lambda tid: breakdown[tid]['name'])
         ]
 
-    def prepare_document(self):
-        """Normalise the header before its totals are recalculated.
+    def apply_currency_defaults(self, counterparty=None):
+        """Normalise the currency and the rate before the totals are calculated.
 
         The currency defaults to the counterparty's, so a vendor that bills in
         euros does not have to be set on every bill by hand, and a document in the
         ledger's own currency always converts at a factor of one — the rate column
-        is only meaningful for a foreign one. Documents that derive a reference
-        (such as the invoice number) override this and call `super()`.
+        is only meaningful for a foreign one.
         """
         if not self.currency:
-            counterparty = self.counterparty()
             self.currency = counterparty.currency if counterparty else None
         self.currency = normalize_currency(self.currency)
         self.rate_source = self.rate_source or 'manual'
@@ -457,6 +343,174 @@ class DocumentMixin:
 
         if self.rate_date is None:
             self.rate_date = self.issue_date
+
+
+class LineCollectionMixin:
+    """A header whose lines may still be pending in the session.
+
+    Everything that reads a document's lines goes through `all_lines`, so the
+    totals, the tax breakdown and the ledger entry can never describe different
+    sets of lines — a line added to or removed from a posted document would
+    otherwise leave one of them out of step.
+    """
+
+    #: Model holding this document's lines, and the relationship on that model
+    #: pointing back at this document (`invoice` / `bill` / `credit_note`).
+    line_model = None
+    document_relationship = None
+
+    @classmethod
+    def line_fk(cls):
+        """Column on the line model that points back at this document."""
+        return _foreign_key(cls.line_model, cls.document_relationship)
+
+    def all_lines(self):
+        """This document's lines: the loaded collection plus any pending in the session.
+
+        Lines about to be deleted are left out, so a document always reports the
+        lines it is going to have once the flush is done.
+        """
+        lines = list(self.lines)
+        for obj in db.session.new:
+            if (
+                isinstance(obj, self.line_model)
+                and (getattr(obj, self.document_relationship) is self
+                     or (self.id and getattr(obj, self.line_fk()) == self.id))
+                and obj not in lines
+            ):
+                lines.append(obj)
+        return [line for line in lines if line not in db.session.deleted]
+
+
+class DocumentMixin(LineCollectionMixin, CurrencyMixin):
+    """A header whose totals, balance and ledger entry follow from its lines."""
+
+    #: Model holding this document's payments.
+    payment_model = None
+    #: Relationship to the customer (invoice) or vendor (bill) that owns it.
+    counterparty_relationship = None
+    #: Column holding the number this document is known by (`invoice_number` /
+    #: `bill_number`), so messages and ledger references can be built generically.
+    number_field = None
+
+    def document_number(self):
+        """This document's own number, as printed on it."""
+        return getattr(self, self.number_field)
+
+    def is_editable(self):
+        """True while the document may still be changed through the API."""
+        return self.status in EDITABLE_STATUSES
+
+    @classmethod
+    def payment_fk(cls):
+        """Column on the payment model that points back at this document."""
+        return _foreign_key(cls.payment_model, cls.document_relationship)
+
+    @classmethod
+    def counterparty_fk(cls):
+        """Column on this document that points at its customer or vendor."""
+        return _foreign_key(cls, cls.counterparty_relationship)
+
+    @classmethod
+    def counterparty_model(cls):
+        """The customer or vendor model that owns documents of this kind."""
+        return _relationship(cls, cls.counterparty_relationship).mapper.class_
+
+    def counterparty(self):
+        """The customer or vendor this document belongs to."""
+        counterparty = getattr(self, self.counterparty_relationship)
+        if counterparty is None:
+            fk = getattr(self, self.counterparty_fk())
+            if fk is not None:
+                counterparty = db.session.get(self.counterparty_model(), fk)
+        return counterparty
+
+    def all_payments(self):
+        """The payments recorded against this document, including pending ones."""
+        payments = []
+        if self.id:
+            with db.session.no_autoflush:
+                payments = db.session.query(self.payment_model).filter_by(
+                    **{self.payment_fk(): self.id}
+                ).all()
+        for obj in db.session.new:
+            if (
+                isinstance(obj, self.payment_model)
+                and (getattr(obj, self.document_relationship) is self
+                     or (self.id and getattr(obj, self.payment_fk()) == self.id))
+                and obj not in payments
+            ):
+                payments.append(obj)
+        return [payment for payment in payments if payment not in db.session.deleted]
+
+    def applied_credits_total(self):
+        """What posted credit notes have taken off this document.
+
+        Zero for a document type nothing can credit. Invoices override it, because
+        a credit note is how a posted invoice is corrected without erasing it: the
+        note posts its own entry and settles part of the receivable the invoice
+        raised.
+        """
+        return zero()
+
+    def calculate_totals(self):
+        """Recalculate subtotal, tax, total and the outstanding balance."""
+        lines = self.all_lines()
+
+        # A posted document may carry its total without any lines (imported data,
+        # or an invoice issued for documentation only): keep that total and only
+        # refresh the balance from the payments.
+        preserve_existing_totals = (
+            not lines and self.total and Decimal(str(self.total)) > 0
+            and self.status != 'draft'
+        )
+        if not preserve_existing_totals:
+            self.record_currency_totals(lines)
+            self.subtotal, self.tax, self.total = self.base_totals(lines)
+
+        # A cancelled document owes nothing; a draft follows its total, and once
+        # posted the payments and the credits recorded against it decide how much
+        # is still outstanding.
+        if self.status == 'cancelled':
+            self.balance = Decimal('0.00')
+            return self.total
+
+        payments = self.all_payments()
+        credited = self.applied_credits_total()
+        settled = sum(payment.amount for payment in payments) + credited
+
+        if self.status == 'paid' and not payments and credited == zero():
+            # Completed without a payment record, e.g. a zero-value document.
+            self.balance = Decimal('0.00')
+        elif (
+            not payments and credited == zero()
+            and (self.status == 'draft' or self.status is None)
+        ):
+            self.balance = self.total
+        else:
+            self.balance = max(self.total - settled, Decimal('0.00'))
+
+        # `paid` follows from what was actually recorded — a payment or a credit
+        # note — never from a balance that merely reads zero: a document is
+        # completed by settlements that cover its total, not by editing its total
+        # down to nothing.
+        if (
+            (payments or credited)
+            and settled >= self.total
+            and self.total > 0
+            and self.status != 'draft'
+        ):
+            self.status = 'paid'
+
+        return self.total
+
+    def prepare_document(self):
+        """Normalise the header before its totals are recalculated.
+
+        Documents that derive a reference (such as the invoice number) override
+        this and call `super()`.
+        """
+        self.apply_currency_defaults(self.counterparty())
 
     def sync_ledger(self, delete=False):
         """Post this document to the ledger, or remove its entry when `delete`.
@@ -481,7 +535,7 @@ def prepare_documents(session, document_cls):
     for obj in session.new | session.dirty:
         if isinstance(obj, document_cls.line_model):
             document = _parent_document(session, obj, document_cls)
-            _prepare_line(session, obj, document)
+            prepare_line(session, obj, document)
             documents.add(document)
         elif isinstance(obj, document_cls):
             obj.prepare_document()
@@ -522,7 +576,7 @@ def prepare_documents(session, document_cls):
             _recalculate_balance(session, counterparty, document_cls)
 
 
-def _prepare_line(session, line, document=None):
+def prepare_line(session, line, document=None):
     """Fill a line from its item, then price it.
 
     The item is resolved through the relationship or, for a line built from a
@@ -551,6 +605,20 @@ def _parent_document(session, obj, document_cls):
     return document
 
 
+def _open_credits(counterparty):
+    """The open credit notes a customer holds, in the ledger's currency.
+
+    An invoice flush recalculates the counterparty's balance from its documents,
+    so the credits have to be subtracted here as well as in
+    `invoice_service.update_customer_balance` — otherwise posting an invoice for a
+    customer who holds a credit would hand the credit back. A vendor has no credit
+    notes, so this is zero for them.
+    """
+    from .credit_note import credit_note_balance
+
+    return credit_note_balance(counterparty)
+
+
 def _recalculate_balance(session, counterparty, document_cls):
     """Set the counterparty's balance to the sum of its open documents."""
     collection = _relationship(
@@ -572,4 +640,4 @@ def _recalculate_balance(session, counterparty, document_cls):
             document.balance
             for document in documents
             if document.status in LEDGER_STATUSES and document not in session.deleted
-        )
+        ) - _open_credits(counterparty)

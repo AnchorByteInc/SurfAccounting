@@ -11,6 +11,13 @@ Nothing is written before a payment is known to be acceptable: the checks run
 first, so a refusal leaves the session untouched instead of half-applying a
 payment the caller was told had failed.
 
+A payment need not settle anything. A receipt recorded with no `invoice_id` (or
+a disbursement with no `bill_id`) is a deposit or a prepayment: the cash is in
+the ledger against A/R (or A/P) and no document has been settled yet.
+`apply_unapplied_payment` names the document it was for once there is one, which
+restates no amount — only the memo and the reference of the entry that was
+already posted.
+
 A payment is then immutable. `update_payment` accepts only the descriptive
 fields (`method`, `reference`), because changing the amount, the date, the
 account or the document a payment settles would restate a ledger entry that has
@@ -103,12 +110,18 @@ def _outstanding(document):
     as the last flush, and an overpayment has to be caught before the session is
     touched. The payments are summed directly instead, including the pending
     ones this flush is about to write.
+
+    A posted credit note has already taken its part off the document, so it is
+    subtracted as well: without it a payment could overpay an invoice a credit
+    note has reduced, and the excess would post to A/R while the balance clamped
+    at zero. A bill has no credits, and `applied_credits_total` is zero for it.
     """
     settled = sum(
         (to_base_money(payment.amount or 0) for payment in document.all_payments()),
         zero(),
     )
-    return to_base_money(document.total or 0) - settled
+    credited = to_base_money(document.applied_credits_total())
+    return to_base_money(document.total or 0) - settled - credited
 
 
 def _invoice_to_pay(invoice_id, customer_id, amount):
@@ -437,6 +450,92 @@ def apply_vendor_payment(amount, date_paid, vendor_id, bill_id=None, method='Cas
     # already recalculated from the payment this flush inserted.
     update_vendor_balance(vendor_id)
 
+    return payment
+
+
+# ---------------------------------------------------------------------------
+# Applying an unapplied receipt
+# ---------------------------------------------------------------------------
+
+def apply_unapplied_payment(payment, invoice_id):
+    """Attach an unapplied customer receipt to the invoice it settles.
+
+    A receipt recorded with no `invoice_id` is a deposit: the money is in the
+    account and the receivable has been credited, but nothing has been settled.
+    Naming the invoice later moves that receipt onto the document it was for,
+    which changes no amount — the entry was posted for exactly this money and
+    stays as it is, and only the memo and the reference that name the document
+    are re-derived. The invoice's balance and the customer's A/R follow.
+
+    The document is judged the same way a payment recorded against it would be:
+    it has to exist, belong to the customer who paid, be posted, and still owe
+    at least the amount being applied. A payment is applied once — moving it to
+    another document is a deletion and a fresh receipt, so the ledger keeps one
+    story about where the money went.
+    """
+    if payment.invoice_id is not None:
+        attached = (
+            payment.invoice.invoice_number
+            if payment.invoice is not None else payment.invoice_id
+        )
+        raise ValueError(
+            f"Payment {payment.id} is already applied to invoice {attached}. Delete "
+            "it and re-record the payment to move it to another invoice."
+        )
+
+    if invoice_id is None:
+        raise ValueError("An invoice id is required to apply a payment.")
+
+    invoice = _invoice_to_pay(
+        invoice_id, payment.customer_id, to_base_money(payment.amount or 0)
+    )
+
+    payment.invoice_id = invoice.id
+    # Flushed before the invoice is recalculated: its balance is read from the
+    # payments recorded against it, and this one only points at it once the row
+    # has been written.
+    db.session.flush()
+
+    # The amounts do not change, so re-deriving the entry keeps it balanced; what
+    # changes is the document its memo and reference name.
+    sync_customer_payment_journal(payment)
+    invoice.calculate_totals()
+    update_customer_balance(payment.customer_id)
+
+    db.session.flush()
+    return payment
+
+
+def apply_unapplied_vendor_payment(payment, bill_id):
+    """Attach an unapplied vendor payment to the bill it settles.
+
+    The mirror of `apply_unapplied_payment`: a payment recorded with no `bill_id`
+    is a prepayment to a vendor, and naming the bill later settles it without
+    restating the entry that already took the money out of the account.
+    """
+    if payment.bill_id is not None:
+        attached = (
+            payment.bill.bill_number if payment.bill is not None else payment.bill_id
+        )
+        raise ValueError(
+            f"Vendor payment {payment.id} is already applied to bill {attached}. "
+            "Delete it and re-record the payment to move it to another bill."
+        )
+
+    if bill_id is None:
+        raise ValueError("A bill id is required to apply a vendor payment.")
+
+    bill = _bill_to_pay(bill_id, payment.vendor_id, to_base_money(payment.amount or 0))
+
+    payment.bill_id = bill.id
+    # As above: the bill's balance is read from the payments recorded against it.
+    db.session.flush()
+
+    sync_vendor_payment_journal(payment)
+    bill.calculate_totals()
+    update_vendor_balance(payment.vendor_id)
+
+    db.session.flush()
     return payment
 
 

@@ -4,6 +4,13 @@ from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.invoice import Invoice, InvoiceLine
+from ..models.settings import Settings
+from ..services.document_pdf_service import (
+    document_total,
+    format_money,
+    invoice_pdf,
+    pdf_response,
+)
 from ..services.invoice_service import (
     delete_invoice as delete_invoice_service,
 )
@@ -14,12 +21,18 @@ from ..services.invoice_service import (
     validate_invoice_update,
     void_invoice,
 )
+from ..utils.audit import record
 from ..utils.errors import describe_integrity_error
+from ..utils.mailer import is_configured, send_email
 from ..utils.query import document_number_order, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import invoice_line_schema, invoice_lines_schema, invoice_schema, invoices_schema
 
 invoices_bp = Blueprint('invoices', __name__)
+
+#: Statuses in which an invoice may be e-mailed. A draft is not in the ledger yet,
+#: so the page it would print is not the one the books hold.
+EMAILABLE_STATUSES = ('approved', 'sent', 'overdue')
 
 @invoices_bp.route('/invoices', methods=['POST'])
 def create_invoice():
@@ -176,6 +189,102 @@ def send_invoice_endpoint(id):
     except IntegrityError as e:
         db.session.rollback()
         return jsonify({"message": "Integrity error", "details": describe_integrity_error(e)}), 400
+
+@invoices_bp.route('/invoices/<int:id>/pdf', methods=['GET'])
+def invoice_pdf_endpoint(id):
+    """The invoice as a PDF, which is the copy the customer is sent (M-07)."""
+    invoice = db.get_or_404(Invoice, id)
+    return pdf_response(invoice_pdf(invoice), f"{invoice.invoice_number}.pdf")
+
+@invoices_bp.route('/invoices/<int:id>/email', methods=['POST'])
+def email_invoice_endpoint(id):
+    """E-mail the invoice to the customer with its PDF attached (M-07).
+
+    `send_invoice()` records that a document reached the customer; this is the
+    sending itself. The status only advances once the provider has accepted the
+    message, so an invoice cannot read "sent" because somebody tried to send it,
+    and a refused delivery leaves the invoice exactly as it was.
+    """
+    invoice = db.get_or_404(Invoice, id)
+
+    if invoice.status not in EMAILABLE_STATUSES:
+        return jsonify({"message": (
+            f"Invoice {invoice.invoice_number} is {invoice.status}. Post it before "
+            "e-mailing it: a draft is not in the ledger yet, so the document a "
+            "customer received would not be the one the books hold."
+        )}), 400
+
+    payload = request.get_json(silent=True) or {}
+    to = _payload_text(payload, 'to') or (invoice.customer.email or '').strip()
+    if not to:
+        return jsonify({"message": (
+            "There is no address to send the invoice to. Pass 'to' in the request, "
+            "or set an e-mail address on the customer."
+        )}), 400
+
+    # A deployment without a mail provider cannot deliver anything, and saying so
+    # is the whole point of the check: answering 200 here would record a delivery
+    # that never happened.
+    if not is_configured():
+        return jsonify({"message": (
+            "E-mail delivery is not configured in this deployment, so the invoice "
+            "was not sent. Set MAILGUN_URL, MAILGUN_KEY and "
+            "MAILGUN_SEND_FROM_ADDRESS to enable it."
+        )}), 400
+
+    subject = _payload_text(payload, 'subject') or _default_subject(invoice)
+    message = _payload_text(payload, 'message') or _default_message(invoice)
+
+    sent = send_email(
+        to,
+        subject,
+        message,
+        attachments=[
+            (f"{invoice.invoice_number}.pdf", 'application/pdf', invoice_pdf(invoice)),
+        ],
+    )
+    if not sent:
+        return jsonify({"message": (
+            "The e-mail could not be sent and nothing was recorded: the invoice is "
+            "unchanged. Check the mail provider's configuration and try again."
+        )}), 502
+
+    if invoice.status == 'approved':
+        send_invoice(invoice.id)
+    record('email', 'invoices', invoice.id, changes={'to': to})
+    db.session.commit()
+
+    return jsonify({
+        "message": f"Invoice {invoice.invoice_number} was e-mailed to {to}.",
+        "to": to,
+        "status": invoice.status,
+    }), 200
+
+def _payload_text(payload, key):
+    """One of the optional strings in the body, or '' when it was not given.
+
+    A caller that sends a number or a nested object where a string belongs gets the
+    default rather than a 500 from calling `.strip()` on it.
+    """
+    value = payload.get(key)
+    return value.strip() if isinstance(value, str) else ''
+
+def _business_name():
+    """The name the invoice is sent on behalf of, or the product's own when unset."""
+    settings = Settings.query.first()
+    return (settings.business_name if settings else None) or 'Surf Accounting'
+
+def _default_subject(invoice):
+    return f"Invoice {invoice.invoice_number} from {_business_name()}"
+
+def _default_message(invoice):
+    """The sentence a customer needs: which invoice, how much, and when it is due."""
+    return (
+        f"Please find invoice {invoice.invoice_number} attached, for "
+        f"{format_money(document_total(invoice), invoice.document_currency())}, "
+        f"due on {invoice.due_date.isoformat()}.\n\n"
+        "Thank you for your business."
+    )
 
 @invoices_bp.route('/invoices/<int:id>/mark-paid', methods=['POST'])
 def mark_paid_endpoint(id):

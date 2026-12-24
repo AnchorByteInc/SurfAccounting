@@ -24,6 +24,12 @@ export default {
   approveBill(id) {
     return api.post(`/bills/${id}/post`);
   },
+  // The bill as the API renders it, for the copy the vendor is sent (M-07). It
+  // comes back as a file rather than JSON, so axios has to keep the body a Blob
+  // instead of parsing it.
+  getBillPdf(id) {
+    return api.get(`/bills/${id}/pdf`, { responseType: "blob" });
+  },
   // Bill lines
   getBillLines(params) {
     return api.get("/bill_lines", { params });

@@ -3,9 +3,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import PaymentModal from "../PaymentModal.vue";
 import paymentService from "../../services/paymentService";
 import accountService from "../../services/accountService";
+import customerService from "../../services/customerService";
+import invoiceService from "../../services/invoiceService";
+import settingsService from "../../services/settingsService";
 
 vi.mock("../../services/paymentService");
 vi.mock("../../services/accountService");
+vi.mock("../../services/customerService");
+vi.mock("../../services/invoiceService");
+vi.mock("../../services/settingsService");
 
 describe("PaymentModal.vue", () => {
   const mockInvoice = {
@@ -32,10 +38,33 @@ describe("PaymentModal.vue", () => {
     { id: 2, code: "1001", name: "Bank" },
   ];
 
+  //: The customer's posted invoices that still owe something, as the dialog lists
+  //: them in its unapplied mode.
+  const openInvoices = [
+    {
+      id: 7,
+      invoice_number: "INV-0003",
+      issue_date: "2026-01-20",
+      balance: "120.00",
+      base_currency: "USD",
+      currency: "USD",
+      status: "approved",
+    },
+  ];
+
   beforeEach(() => {
     vi.resetAllMocks();
     accountService.getAccounts.mockResolvedValue({
       data: { accounts: mockAccounts },
+    });
+    customerService.getCustomers.mockResolvedValue({
+      data: { customers: [{ id: 10, name: "Acme Ltd" }] },
+    });
+    invoiceService.getInvoices.mockResolvedValue({
+      data: { invoices: openInvoices },
+    });
+    settingsService.getSettingsList.mockResolvedValue({
+      data: { settings: [{ default_currency: "USD" }] },
     });
   });
 
@@ -217,5 +246,89 @@ describe("PaymentModal.vue", () => {
     expect(
       paymentService.createPayment.mock.calls[0][0].settlement_amount,
     ).toBe(null);
+  });
+
+  // Opened without an invoice the dialog records money that settles nothing yet
+  // — a deposit or a prepayment (M-05).
+
+  it("records a receipt that settles no invoice when it is opened without one", async () => {
+    paymentService.createPayment.mockResolvedValue({ data: { id: 3 } });
+
+    const wrapper = mount(PaymentModal, { props: { isOpen: true } });
+    await flushPromises();
+
+    expect(wrapper.find("h2").text()).toBe("Record Receipt");
+
+    await wrapper.find("#payment_customer").setValue(10);
+    await flushPromises();
+    await wrapper.find("#payment_amount").setValue(250);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(paymentService.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customer_id: 10,
+        // No invoice: the money is a credit the customer holds.
+        invoice_id: null,
+        amount: 250,
+      }),
+    );
+    expect(wrapper.emitted()).toHaveProperty("saved");
+  });
+
+  it("offers the customer's open invoices and settles the one that is picked", async () => {
+    paymentService.createPayment.mockResolvedValue({ data: { id: 3 } });
+
+    const wrapper = mount(PaymentModal, { props: { isOpen: true } });
+    await flushPromises();
+
+    await wrapper.find("#payment_customer").setValue(10);
+    await flushPromises();
+
+    // Only a posted invoice that still owes something can take the receipt; the
+    // shared lookup fetches the customer's documents and narrows them.
+    expect(invoiceService.getInvoices).toHaveBeenCalledWith({
+      customer_id: 10,
+      per_page: 0,
+    });
+    expect(wrapper.find("#payment_invoice").text()).toContain("INV-0003");
+
+    await wrapper.find("#payment_invoice").setValue(7);
+    await wrapper.find("#payment_amount").setValue(120);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(paymentService.createPayment.mock.calls[0][0].invoice_id).toBe(7);
+  });
+
+  it("shows the ledger's currency when no invoice names one", async () => {
+    settingsService.getSettingsList.mockResolvedValue({
+      data: { settings: [{ default_currency: "EUR" }] },
+    });
+
+    const wrapper = mount(PaymentModal, { props: { isOpen: true } });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Amount (EUR)");
+  });
+
+  it("keeps the invoice it was opened for, with no customer to choose", async () => {
+    paymentService.createPayment.mockResolvedValue({ data: { id: 1 } });
+
+    const wrapper = mount(PaymentModal, {
+      props: { isOpen: true, invoice: mockInvoice },
+    });
+    await flushPromises();
+
+    // The invoice already names the customer, so there is nothing to pick.
+    expect(wrapper.find("#payment_customer").exists()).toBe(false);
+    expect(wrapper.find("#payment_invoice").exists()).toBe(false);
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(paymentService.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ invoice_id: 1, customer_id: 10 }),
+    );
   });
 });

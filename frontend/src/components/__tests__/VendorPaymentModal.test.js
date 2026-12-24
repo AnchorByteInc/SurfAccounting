@@ -3,9 +3,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import VendorPaymentModal from "../VendorPaymentModal.vue";
 import billService from "../../services/billService";
 import accountService from "../../services/accountService";
+import vendorService from "../../services/vendorService";
+import settingsService from "../../services/settingsService";
 
 vi.mock("../../services/billService");
 vi.mock("../../services/accountService");
+vi.mock("../../services/vendorService");
+vi.mock("../../services/settingsService");
 
 describe("VendorPaymentModal.vue", () => {
   const foreignBill = {
@@ -36,6 +40,27 @@ describe("VendorPaymentModal.vue", () => {
       data: { accounts: [{ id: 4, code: "2300", name: "Credit Card" }] },
     });
     billService.createVendorPayment.mockResolvedValue({ data: {} });
+    vendorService.getVendors.mockResolvedValue({
+      data: { vendors: [{ id: 3, name: "Widgets Wholesale" }] },
+    });
+    billService.getBills.mockResolvedValue({
+      data: {
+        bills: [
+          {
+            id: 7,
+            bill_number: "BILL-007",
+            issue_date: "2026-01-25",
+            balance: "75.50",
+            status: "approved",
+            currency: "USD",
+            base_currency: "USD",
+          },
+        ],
+      },
+    });
+    settingsService.getSettingsList.mockResolvedValue({
+      data: { settings: [{ default_currency: "USD" }] },
+    });
   });
 
   const open = async (bill) => {
@@ -117,5 +142,67 @@ describe("VendorPaymentModal.vue", () => {
     expect(alert.exists()).toBe(true);
     expect(alert.text()).toContain("Bill must be approved before payment.");
     expect(wrapper.emitted()).not.toHaveProperty("saved");
+  });
+
+  // Opened without a bill the dialog records money that settles nothing yet — a
+  // prepayment to a vendor (M-05).
+
+  it("records a prepayment that settles no bill when it is opened without one", async () => {
+    const wrapper = await open(null);
+
+    expect(wrapper.find("h2").text()).toBe("Record Vendor Payment");
+
+    await wrapper.find("#vendor_payment_vendor").setValue(3);
+    await flushPromises();
+    await wrapper.findAll('input[type="number"]')[0].setValue(200);
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    expect(billService.createVendorPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vendor_id: 3,
+        // No bill: the money is a prepayment the vendor owes us.
+        bill_id: null,
+        amount: 200,
+      }),
+    );
+    expect(wrapper.emitted()).toHaveProperty("saved");
+  });
+
+  it("offers the vendor's open bills and settles the one that is picked", async () => {
+    const wrapper = await open(null);
+
+    await wrapper.find("#vendor_payment_vendor").setValue(3);
+    await flushPromises();
+
+    // Only a bill that is approved and still owes something can take the payment;
+    // the shared lookup fetches the vendor's documents and narrows them.
+    expect(billService.getBills).toHaveBeenCalledWith({
+      vendor_id: 3,
+      per_page: 0,
+    });
+    expect(wrapper.find("#vendor_payment_bill").text()).toContain("BILL-007");
+
+    await wrapper.find("#vendor_payment_bill").setValue(7);
+    await wrapper.findAll('input[type="number"]')[0].setValue(75.5);
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    expect(billService.createVendorPayment.mock.calls[0][0].bill_id).toBe(7);
+  });
+
+  it("keeps the reference with a prepayment", async () => {
+    const wrapper = await open(null);
+
+    await wrapper.find("#vendor_payment_vendor").setValue(3);
+    await flushPromises();
+    await wrapper.findAll('input[type="number"]')[0].setValue(200);
+    await wrapper.find('input[type="text"]').setValue("DD-8841");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+
+    expect(billService.createVendorPayment.mock.calls[0][0].reference).toBe(
+      "DD-8841",
+    );
   });
 });

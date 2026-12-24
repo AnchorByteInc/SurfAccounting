@@ -115,9 +115,21 @@ class JournalEntryLine(db.Model, BaseModel):
     debit = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     credit = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     description = db.Column(db.Text)
-    
+    #: The bank reconciliation that matched this line to a statement row. A line
+    #: on a bank account that is still `None` is outstanding: the ledger has it
+    #: and the bank has not reported it (or nobody has looked yet).
+    reconciliation_id = db.Column(
+        db.Integer, db.ForeignKey('bank_reconciliations.id'), nullable=True, index=True
+    )
+
     # Relationships
     account = db.relationship('Account', backref='journal_lines')
+    reconciliation = db.relationship('BankReconciliation', backref='cleared_journal_lines')
+
+    @property
+    def signed_amount(self):
+        """This line as the bank sees it: money in is positive, money out negative."""
+        return to_decimal(self.debit or 0) - to_decimal(self.credit or 0)
 
     def __repr__(self):
         return f'<JournalEntryLine {self.id}: Account {self.account_id} D:{self.debit} C:{self.credit}>'

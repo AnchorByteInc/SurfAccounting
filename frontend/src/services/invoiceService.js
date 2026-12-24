@@ -34,6 +34,18 @@ export default {
   markInvoicePaid(id) {
     return api.post(`/invoices/${id}/mark-paid`);
   },
+  // The invoice as the API renders it, which is the copy the customer is sent
+  // (M-07). It comes back as a file rather than JSON, so axios has to keep the
+  // body a Blob instead of parsing it.
+  getInvoicePdf(id) {
+    return api.get(`/invoices/${id}/pdf`, { responseType: "blob" });
+  },
+  // E-mails the invoice with that PDF attached. The API refuses a draft, an
+  // invoice whose customer has no address, and a deployment without a mail
+  // provider; a delivery it accepts advances an approved invoice to `sent`.
+  emailInvoice(id, data = {}) {
+    return api.post(`/invoices/${id}/email`, data);
+  },
   // Invoice lines (usually handled within the invoice creation/update, but available)
   getInvoiceLines(params) {
     return api.get("/invoice_lines", { params });

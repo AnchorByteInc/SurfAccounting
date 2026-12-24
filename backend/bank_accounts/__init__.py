@@ -3,7 +3,7 @@ from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
-from ..models.bank import BankAccount
+from ..models.bank import BankAccount, BankReconciliation
 from ..utils.errors import describe_integrity_error
 from .schemas import bank_account_schema, bank_accounts_schema
 
@@ -91,6 +91,21 @@ def update_bank_account(id):
 @bank_accounts_bp.route('/bank_accounts/<int:id>', methods=['DELETE'])
 def delete_bank_account(id):
     item = db.get_or_404(BankAccount, id)
+
+    # A reconciliation is the record of a period agreed with the bank, and it
+    # points at the journal lines it cleared. Deleting the account would leave
+    # both behind with nothing to explain them, so the drafts have to go first and
+    # a completed one keeps the account alive (M-01).
+    reconciliations = BankReconciliation.query.filter_by(bank_account_id=item.id).count()
+    if reconciliations:
+        return jsonify({
+            "message": (
+                f"Bank account '{item.name}' has {reconciliations} reconciliation(s) and "
+                "cannot be deleted. Delete the drafts first: a completed reconciliation "
+                "is the record of a period that was agreed with the bank."
+            )
+        }), 400
+
     db.session.delete(item)
     db.session.commit()
     return jsonify({"message": "BankAccount deleted"}), 200

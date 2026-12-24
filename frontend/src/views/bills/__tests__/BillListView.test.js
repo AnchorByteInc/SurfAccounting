@@ -133,22 +133,27 @@ describe("BillListView.vue actions", () => {
   it("offers Delete, and no Void, for a draft bill", async () => {
     const wrapper = await mountList();
 
-    expect(await openRowMenu(wrapper, "BILL-001")).toEqual(["Delete"]);
+    expect(await openRowMenu(wrapper, "BILL-001")).toEqual([
+      "Download PDF",
+      "Delete",
+    ]);
   });
 
   it("offers Void, and no Delete, for a posted bill", async () => {
     const wrapper = await mountList();
 
-    expect(await openRowMenu(wrapper, "BILL-002")).toEqual(["Void"]);
+    expect(await openRowMenu(wrapper, "BILL-002")).toEqual([
+      "Download PDF",
+      "Void",
+    ]);
   });
 
-  it("offers no row actions at all for a voided bill", async () => {
+  it("offers only the PDF for a voided bill", async () => {
     const wrapper = await mountList();
-    const row = wrapper
-      .findAll("tbody tr")
-      .find((tr) => tr.text().includes("BILL-003"));
 
-    expect(row.find('button[title="More Actions"]').exists()).toBe(false);
+    // A voided bill is still the paper the vendor sent: it can be downloaded,
+    // but there is nothing left to void or delete.
+    expect(await openRowMenu(wrapper, "BILL-003")).toEqual(["Download PDF"]);
   });
 
   it("voids a posted bill and reloads the list", async () => {
@@ -205,5 +210,50 @@ describe("BillListView.vue actions", () => {
     expect(alertSpy).toHaveBeenCalledWith(message);
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
+  });
+
+  // M-07: the API renders the bill as a PDF, so the row can download it.
+
+  it("downloads the row's PDF under the name the API gives it", async () => {
+    const blob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+    billService.getBillPdf.mockResolvedValue({
+      data: blob,
+      headers: {
+        "content-disposition": 'inline; filename="BILL-002.pdf"',
+      },
+    });
+    URL.createObjectURL = vi.fn(() => "blob:bill");
+    URL.revokeObjectURL = vi.fn();
+    let downloadedName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function () {
+        downloadedName = this.download;
+      },
+    );
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "BILL-002");
+    await clickMenuItem("Download PDF");
+
+    expect(billService.getBillPdf).toHaveBeenCalledWith(2);
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+    expect(downloadedName).toBe("BILL-002.pdf");
+  });
+
+  it("shows the API's message when a PDF is refused", async () => {
+    billService.getBillPdf.mockRejectedValue({
+      response: {
+        status: 404,
+        data: new Blob([JSON.stringify({ message: "Bill not found." })]),
+      },
+    });
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+
+    const wrapper = await mountList();
+    await openRowMenu(wrapper, "BILL-001");
+    await clickMenuItem("Download PDF");
+
+    expect(alertSpy).toHaveBeenCalledWith("Bill not found.");
+    alertSpy.mockRestore();
   });
 });

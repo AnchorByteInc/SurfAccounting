@@ -15,6 +15,7 @@ from datetime import date
 
 from ..extensions import db
 from ..models.account import Account
+from ..models.credit_note import credit_note_balance
 from ..models.customer import Customer
 from ..models.document import LEDGER_STATUSES
 from ..models.invoice import Invoice
@@ -365,6 +366,11 @@ def update_customer_balance(customer_id):
     Only posted invoices count: a draft is not a receivable yet, and including it
     would make the subsidiary ledger disagree with the A/R control account
     whenever a draft exists (F-07).
+
+    An open credit note is the other side of the same balance: it is money the
+    customer holds rather than owes, so it comes off the total. A note that names
+    an invoice is not subtracted here — it has already reduced that invoice's
+    balance, and taking it off twice would understate what is owed.
     """
     customer = db.session.get(Customer, customer_id)
     if not customer:
@@ -375,7 +381,7 @@ def update_customer_balance(customer_id):
         invoice.balance for invoice in customer.invoices
         if invoice.status in LEDGER_STATUSES
     )
-    customer.balance = total_balance
+    customer.balance = total_balance - credit_note_balance(customer)
 
     db.session.add(customer)
     return customer

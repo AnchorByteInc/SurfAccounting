@@ -7,6 +7,7 @@ import accountService from "../../../services/accountService";
 import taxService from "../../../services/taxService";
 import itemService from "../../../services/itemService";
 import settingsService from "../../../services/settingsService";
+import attachmentService from "../../../services/attachmentService";
 import { useRouter, useRoute } from "vue-router";
 
 vi.mock("vue-router", () => ({
@@ -27,6 +28,7 @@ vi.mock("../../../services/accountService");
 vi.mock("../../../services/taxService");
 vi.mock("../../../services/itemService");
 vi.mock("../../../services/settingsService");
+vi.mock("../../../services/attachmentService");
 
 // `NavbarActions` collapses every action but the primary one into the overflow
 // menu on phones, so the tests below pin the viewport to a desktop width and
@@ -84,6 +86,11 @@ describe("BillFormView.vue", () => {
     });
     taxService.getTaxes.mockResolvedValue({ data: { taxes: [] } });
     itemService.getItems.mockResolvedValue({ data: { items: [] } });
+    // The attachment panel on a saved bill lists what the API holds; there is
+    // nothing filed in these tests.
+    attachmentService.getAttachments.mockResolvedValue({
+      data: { attachments: [], total: 0 },
+    });
   });
 
   afterEach(() => {
