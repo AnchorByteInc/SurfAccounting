@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="reportService.getBalanceSheet"
-        :params="currentParams()"
-        filename="balance-sheet.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -182,9 +177,10 @@ import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
 import AccountRowLabel from "../../components/AccountRowLabel.vue";
 import DateInput from "../../components/DateInput.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { roundMoney, sumMoney } from "../../utils/money";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -235,14 +231,23 @@ const exportPDF = () => {
   );
 };
 
-const navActions = [
+// The export is an entry in the bar's "more" menu, and it asks for the report's
+// own endpoint with the date on screen, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: reportService.getBalanceSheet,
+  params: currentParams,
+  filename: "balance-sheet.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "export-pdf",
     label: "Export PDF",
     icon: "download",
     onClick: exportPDF,
   },
-];
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 onMounted(() => {
   fetchReport();

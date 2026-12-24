@@ -147,6 +147,35 @@ describe("NavbarActions.vue", () => {
     expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(true);
   });
 
+  it("gives a screen whose only action is menu-only the triple-dot menu alone", async () => {
+    setViewport(true);
+    const onClick = vi.fn();
+    const wrapper = mountActions([
+      {
+        key: "export-csv",
+        label: "Export CSV",
+        icon: "download",
+        menuOnly: true,
+        onClick,
+      },
+    ]);
+
+    // A menu-only action is never promoted to lead the bar, even when it is the
+    // only one: the export is not the screen's primary action, so what is left is
+    // the triple-dot trigger and nothing beside it.
+    const items = wrapper.findAll("button, a");
+    expect(items).toHaveLength(1);
+    expect(wrapper.find('[aria-label="Export CSV"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(true);
+
+    await wrapper.find('[aria-haspopup="menu"]').trigger("click");
+    expect(menuElement().textContent).toContain("Export CSV");
+
+    menuElement().querySelector('[role="menuitem"]').click();
+    await wrapper.vm.$nextTick();
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it("does not run an action that is disabled", async () => {
     setViewport(true);
     const onClick = vi.fn();

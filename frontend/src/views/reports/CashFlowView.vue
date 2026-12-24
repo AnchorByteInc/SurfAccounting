@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="reportService.getCashFlow"
-        :params="currentParams()"
-        filename="cash-flow.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -228,8 +223,9 @@ import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
 import { roundMoney } from "../../utils/money";
 import DateInput from "../../components/DateInput.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -283,14 +279,23 @@ const exportPDF = () => {
   );
 };
 
-const navActions = [
+// The export is an entry in the bar's "more" menu, and it asks for the report's
+// own endpoint with the range on screen, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: reportService.getCashFlow,
+  params: currentParams,
+  filename: "cash-flow.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "export-pdf",
     label: "Export PDF",
     icon: "download",
     onClick: exportPDF,
   },
-];
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 onMounted(() => {
   fetchReport();

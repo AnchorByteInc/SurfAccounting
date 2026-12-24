@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="itemService.getItems"
-        :params="queryParams()"
-        filename="items.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -128,15 +123,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import itemService from "../../services/itemService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { formatMoney } from "../../utils/currencies";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
@@ -144,24 +140,6 @@ const router = useRouter();
 //: An item's price is in the ledger's currency — the one the settings row
 //: records — so it is formatted with it rather than with a dollar sign (Q-09).
 const { currency, load: loadCurrency } = useLedgerCurrency();
-
-const navActions = [
-  {
-    key: "new-item",
-    label: "New Item",
-    icon: "add",
-    to: "/items/new",
-  },
-  {
-    key: "bulk-import",
-    label: "Bulk Import",
-    icon: "upload_file",
-    menuOnly: true,
-    onClick: () => {
-      showImportModal.value = true;
-    },
-  },
-];
 
 const items = ref([]);
 const currentPage = ref(1);
@@ -185,6 +163,33 @@ const queryParams = () => {
   if (filters.purchaseable) params.purchaseable = true;
   return params;
 };
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: itemService.getItems,
+  params: queryParams,
+  filename: "items.csv",
+});
+
+const navActions = computed(() => [
+  {
+    key: "new-item",
+    label: "New Item",
+    icon: "add",
+    to: "/items/new",
+  },
+  {
+    key: "bulk-import",
+    label: "Bulk Import",
+    icon: "upload_file",
+    menuOnly: true,
+    onClick: () => {
+      showImportModal.value = true;
+    },
+  },
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const fetchItems = async () => {
   try {

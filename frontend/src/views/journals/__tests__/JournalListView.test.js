@@ -4,6 +4,7 @@ import JournalListView from "../JournalListView.vue";
 import journalService from "../../../services/journalService";
 import settingsService from "../../../services/settingsService";
 import { useRouter } from "vue-router";
+import { openNavbarMenu } from "../../__tests__/navbarTargets";
 
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
@@ -68,6 +69,9 @@ describe("JournalListView.vue", () => {
       const el = document.getElementById(id);
       if (el) document.body.removeChild(el);
     });
+    // A bar menu left open would answer the next test's row-menu reads with its
+    // own entries, which are teleported to the body like the row menus are.
+    document.querySelectorAll('[role="menu"]').forEach((menu) => menu.remove());
   });
 
   it("shows each entry's total in the ledger's currency", async () => {
@@ -109,15 +113,19 @@ describe("JournalListView.vue", () => {
     expect(wrapper.text()).toContain("€123.45");
   });
 
-  it("offers the CSV export of the entries on screen", async () => {
-    mount(JournalListView, { global: { stubs: ["RouterLink"] } });
+  it("offers the CSV export in the bar's more menu", async () => {
+    const wrapper = mount(JournalListView, {
+      global: { stubs: ["RouterLink"] },
+    });
     await flushPromises();
 
-    expect(
-      [...document.querySelectorAll("#navbar-actions button")].map((button) =>
-        button.getAttribute("title"),
-      ),
-    ).toContain("Export CSV");
+    // The export is the occasional step, not the action the screen is for, so it
+    // is an entry in the overflow menu rather than a button of its own.
+    expect(await openNavbarMenu()).toContain("Export CSV");
+
+    // This file removes the header between tests, so the view that teleports into
+    // it is unmounted here rather than left pointing at a target that is gone.
+    wrapper.unmount();
   });
 
   it("offers a reversal on each row, and says the original stays", async () => {

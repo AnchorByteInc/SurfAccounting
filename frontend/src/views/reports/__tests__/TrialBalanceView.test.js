@@ -2,6 +2,10 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import TrialBalanceView from "../TrialBalanceView.vue";
 import { reportService } from "../../../services/reportService";
+import {
+  clickNavbarMenuItem,
+  openNavbarMenu,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("../../../services/reportService", () => ({
   reportService: { getTrialBalance: vi.fn(), exportToPDF: vi.fn() },
@@ -119,14 +123,16 @@ describe("TrialBalanceView.vue", () => {
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => {});
 
-    await mountView();
-
-    const exportButton = document.querySelector(
-      '#navbar-actions button[title="Export CSV"]',
-    );
-    expect(exportButton).not.toBeNull();
-    exportButton.click();
+    // The export is an entry in the bar's more menu, so this test mounts the real
+    // action bar and opens the menu the way a person would.
+    reportService.getTrialBalance.mockResolvedValue({ data: report });
+    const wrapper = mount(TrialBalanceView, {
+      global: { stubs: ["DateInput"] },
+    });
     await flushPromises();
+
+    expect(await openNavbarMenu()).toContain("Export CSV");
+    await clickNavbarMenuItem("Export CSV");
 
     // The same endpoint, the same dates and `format=csv` added: the file is the
     // statement on screen rather than a second one built from other dates (M-22).
@@ -139,6 +145,7 @@ describe("TrialBalanceView.vue", () => {
     expect(config).toEqual({ responseType: "blob" });
     expect(click).toHaveBeenCalled();
 
+    wrapper.unmount();
     click.mockRestore();
   });
 });

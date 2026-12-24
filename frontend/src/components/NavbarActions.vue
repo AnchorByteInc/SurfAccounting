@@ -85,7 +85,13 @@ const isDesktop = useMediaQuery("(min-width: 1024px)");
 
 const primaryAction = computed(
   () =>
-    props.actions.find((action) => action.primary) || props.actions[0] || null,
+    props.actions.find((action) => action.primary) ||
+    // A `menuOnly` action is never promoted to lead the bar, even when it is the
+    // only one: a screen whose sole action is an export gets the triple-dot menu
+    // and nothing else, rather than that step standing where the screen's primary
+    // action belongs.
+    props.actions.find((action) => !action.menuOnly) ||
+    null,
 );
 
 //: Everything that is not the leading action, in the order it was given.
@@ -95,7 +101,7 @@ const secondaryActions = computed(() =>
 
 const labelledSecondaries = computed(() =>
   secondaryActions.value
-    .filter((action) => action.showLabel)
+    .filter((action) => action.showLabel && !action.menuOnly)
     .slice(0, MAX_LABELLED_SECONDARIES),
 );
 

@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="creditNoteService.getCreditNotes"
-        :params="queryParams()"
-        filename="credit_notes.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -215,13 +210,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import creditNoteService from "../../services/creditNoteService";
 import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
@@ -236,6 +230,8 @@ import {
   ALL_STATUS_FILTER,
   resolveStatusFilter,
 } from "../../utils/statusFilters";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const router = useRouter();
 
@@ -279,7 +275,22 @@ const canVoidNote = (note) =>
   note?.status === "approved" || note?.status === "applied";
 const canDeleteNote = (note) => note?.status === "draft";
 
-const navActions = [
+//: What the list and its export both ask for: the filters on screen, with the
+//: status group resolved into the statuses the API matches.
+const queryParams = () => ({
+  ...filters,
+  status: resolveStatusFilter(filters.status, creditNoteStatuses),
+});
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: creditNoteService.getCreditNotes,
+  params: queryParams,
+  filename: "credit_notes.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "new-credit-note",
     label: "New Credit Note",
@@ -287,14 +298,8 @@ const navActions = [
     primary: true,
     to: "/credit-notes/new",
   },
-];
-
-//: What the list and its export both ask for: the filters on screen, with the
-//: status group resolved into the statuses the API matches.
-const queryParams = () => ({
-  ...filters,
-  status: resolveStatusFilter(filters.status, creditNoteStatuses),
-});
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const fetchCreditNotes = async () => {
   loading.value = true;

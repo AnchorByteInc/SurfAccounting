@@ -2,6 +2,10 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import BillListView from "../BillListView.vue";
 import billService from "../../../services/billService";
+import {
+  clickNavbarMenuItem,
+  openNavbarMenu,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
@@ -147,12 +151,10 @@ describe("BillListView.vue actions", () => {
     URL.revokeObjectURL = vi.fn();
 
     await mountList();
-    const exportButton = document.querySelector(
-      '#navbar-actions button[title="Export CSV"]',
-    );
-    expect(exportButton).not.toBeNull();
-    exportButton.click();
-    await flushPromises();
+
+    // The export is an entry in the bar's more menu, not a button of its own.
+    expect(await openNavbarMenu()).toContain("Export CSV");
+    await clickNavbarMenuItem("Export CSV");
 
     // The screen's own getter, with the filters it is showing and `format=csv`
     // added: the file is that list, not a second query that has to agree with it.

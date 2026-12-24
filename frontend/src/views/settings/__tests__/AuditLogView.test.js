@@ -1,7 +1,11 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import AuditLogView from "../AuditLogView.vue";
 import auditService from "../../../services/auditService";
+import {
+  installNavbarTargets,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("../../../services/auditService");
 
@@ -71,7 +75,14 @@ const lastParams = () => {
 
 describe("AuditLogView.vue", () => {
   beforeEach(() => {
+    // The view puts its actions in the header, which is a teleport target rather
+    // than part of its own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    removeNavbarTargets();
   });
 
   it("renders the entries the API answered with", async () => {

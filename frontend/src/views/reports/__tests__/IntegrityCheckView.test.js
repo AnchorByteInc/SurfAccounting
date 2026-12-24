@@ -1,7 +1,11 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import IntegrityCheckView from "../IntegrityCheckView.vue";
 import { reportService } from "../../../services/reportService";
+import {
+  installNavbarTargets,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("../../../services/reportService", () => ({
   reportService: { getIntegrityCheck: vi.fn() },
@@ -38,7 +42,14 @@ const report = {
 };
 
 beforeEach(() => {
+  // The view puts its actions in the header, which is a teleport target rather
+  // than part of its own markup.
+  installNavbarTargets();
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  removeNavbarTargets();
 });
 
 describe("IntegrityCheckView.vue", () => {

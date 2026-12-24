@@ -1,10 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="accountService.getAccounts"
-        filename="accounts.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -60,13 +56,21 @@
 import { ref, computed, onMounted } from "vue";
 import accountService from "../../services/accountService";
 import AccountRow from "./AccountRow.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
-const navActions = [
+// The export is an entry in the bar's "more" menu. The chart has no filters, so
+// there is nothing to read at press time: the file is the whole chart.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: accountService.getAccounts,
+  filename: "accounts.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "new-account",
     label: "New Account",
@@ -82,7 +86,8 @@ const navActions = [
       showImportModal.value = true;
     },
   },
-];
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const accounts = ref([]);
 const showImportModal = ref(false);

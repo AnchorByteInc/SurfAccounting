@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="billService.getBills"
-        :params="queryParams()"
-        filename="bills.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -145,7 +140,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
@@ -162,7 +157,6 @@ import {
   voidConfirmation,
 } from "../../utils/documentWorkflow";
 import NavbarActions from "../../components/NavbarActions.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import {
@@ -171,6 +165,8 @@ import {
   resolveStatusFilter,
   statusFilterOptions,
 } from "../../utils/statusFilters";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const bills = ref([]);
 const currentPage = ref(1);
@@ -187,15 +183,6 @@ const filters = reactive({
 
 const router = useRouter();
 
-const navActions = [
-  {
-    key: "new-bill",
-    label: "New Bill",
-    icon: "add",
-    to: "/bills/new",
-  },
-];
-
 const isPaymentModalOpen = ref(false);
 const selectedBill = ref(null);
 
@@ -210,6 +197,24 @@ const queryParams = () => ({
   ...filters,
   status: resolveStatusFilter(filters.status, billStatuses),
 });
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: billService.getBills,
+  params: queryParams,
+  filename: "bills.csv",
+});
+
+const navActions = computed(() => [
+  {
+    key: "new-bill",
+    label: "New Bill",
+    icon: "add",
+    to: "/bills/new",
+  },
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const fetchBills = async () => {
   try {

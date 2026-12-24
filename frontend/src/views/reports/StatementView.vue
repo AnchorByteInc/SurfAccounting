@@ -1,12 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="statementRequest"
-        :params="currentParams()"
-        :filename="exportFilename"
-        :disabled="!filters.partyId"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -147,9 +141,10 @@ import vendorService from "../../services/vendorService";
 import { formatMoney } from "../../utils/currencies";
 import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import DateInput from "../../components/DateInput.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
+import { useCsvExport } from "../../composables/useCsvExport";
+import { exportCsvAction } from "../../utils/navActions";
 
 // One view for both statements: the customer and the vendor statement are the
 // same table over a different endpoint, so only the party list and the request
@@ -249,14 +244,27 @@ const exportPDF = () => {
   );
 };
 
-const navActions = [
+// The export is the statement's own request, so the file is the statement on
+// screen; there is nothing to export until a party has been chosen, and the
+// entry stays out of the menu until there is.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: statementRequest,
+  params: currentParams,
+  filename: exportFilename,
+});
+
+const navActions = computed(() => [
   {
     key: "export-pdf",
     label: "Export PDF",
     icon: "download",
     onClick: exportPDF,
   },
-];
+  exportCsvAction({
+    onClick: exportCsv,
+    disabled: exportBusy.value || !filters.partyId,
+  }),
+]);
 
 onMounted(async () => {
   await fetchParties();

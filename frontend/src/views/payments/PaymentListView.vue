@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="registerRequest"
-        :params="queryParams()"
-        :filename="exportFilename"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -319,13 +314,14 @@ import PaymentModal from "../../components/PaymentModal.vue";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { PICKER_PAGE_SIZE } from "../../utils/pagination";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 import { usePartyDocuments } from "../../composables/usePartyDocuments";
 
 //: The two sides of the register. A receipt settles a customer's invoice; a
@@ -388,22 +384,6 @@ const parties = computed(() =>
   side.value === "customer" ? customers.value : vendors.value,
 );
 
-const navActions = [
-  {
-    key: "record-receipt",
-    label: "Record Receipt",
-    icon: "payments",
-    primary: true,
-    onClick: () => (isReceiptModalOpen.value = true),
-  },
-  {
-    key: "record-vendor-payment",
-    label: "Record Vendor Payment",
-    icon: "receipt_long",
-    onClick: () => (isVendorPaymentModalOpen.value = true),
-  },
-];
-
 // ---- Lookups -------------------------------------------------------------
 
 const partyId = (payment) =>
@@ -463,6 +443,32 @@ const registerRequest = computed(() =>
 const exportFilename = computed(() =>
   side.value === "customer" ? "payments.csv" : "vendor_payments.csv",
 );
+
+// The export is an entry in the bar's "more" menu: it asks the register's own
+// endpoint for the rows the filters and the side on screen select, read when it
+// is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: registerRequest,
+  params: queryParams,
+  filename: exportFilename,
+});
+
+const navActions = computed(() => [
+  {
+    key: "record-receipt",
+    label: "Record Receipt",
+    icon: "payments",
+    primary: true,
+    onClick: () => (isReceiptModalOpen.value = true),
+  },
+  {
+    key: "record-vendor-payment",
+    label: "Record Vendor Payment",
+    icon: "receipt_long",
+    onClick: () => (isVendorPaymentModalOpen.value = true),
+  },
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const fetchPayments = async () => {
   loading.value = true;

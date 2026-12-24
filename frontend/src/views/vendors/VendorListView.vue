@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="vendorService.getVendors"
-        :params="filters"
-        filename="vendors.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -117,15 +112,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import vendorService from "../../services/vendorService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { formatMoney } from "../../utils/currencies";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
@@ -139,7 +135,20 @@ const currentPage = ref(1);
 const totalPages = ref(1);
 const showImportModal = ref(false);
 
-const navActions = [
+const filters = reactive({
+  name: "",
+  email: "",
+});
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: vendorService.getVendors,
+  params: filters,
+  filename: "vendors.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "new-vendor",
     label: "New Vendor",
@@ -155,12 +164,8 @@ const navActions = [
       showImportModal.value = true;
     },
   },
-];
-
-const filters = reactive({
-  name: "",
-  email: "",
-});
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const editVendor = (id) => {
   router.push(`/vendors/${id}/edit`);

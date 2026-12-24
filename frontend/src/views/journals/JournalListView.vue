@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="journalService.getJournalEntries"
-        :params="filters"
-        filename="journal_entries.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -127,12 +122,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import journalService from "../../services/journalService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 import DateInput from "../../components/DateInput.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import TableCard from "../../components/TableCard.vue";
@@ -140,27 +134,11 @@ import TablePagination from "../../components/TablePagination.vue";
 import { formatMoney } from "../../utils/currencies";
 import { sumMoney } from "../../utils/money";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
-
-const navActions = [
-  {
-    key: "new-journal-entry",
-    label: "New Journal Entry",
-    icon: "add",
-    to: "/journals/new",
-  },
-  {
-    key: "bulk-import",
-    label: "Bulk Import",
-    icon: "upload_file",
-    menuOnly: true,
-    onClick: () => {
-      showImportModal.value = true;
-    },
-  },
-];
 
 const entries = ref([]);
 const showImportModal = ref(false);
@@ -179,6 +157,33 @@ const pagination = ref({
   current_page: 1,
   per_page: 10,
 });
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: journalService.getJournalEntries,
+  params: filters,
+  filename: "journal_entries.csv",
+});
+
+const navActions = computed(() => [
+  {
+    key: "new-journal-entry",
+    label: "New Journal Entry",
+    icon: "add",
+    to: "/journals/new",
+  },
+  {
+    key: "bulk-import",
+    label: "Bulk Import",
+    icon: "upload_file",
+    menuOnly: true,
+    onClick: () => {
+      showImportModal.value = true;
+    },
+  },
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const editEntry = (id) => {
   router.push(`/journals/${id}/edit`);

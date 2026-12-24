@@ -1,5 +1,9 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <!-- Filters -->
     <div class="card">
       <form
@@ -139,17 +143,9 @@
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-bold">Every change, newest first</h2>
-          <div class="flex items-center gap-3">
-            <p class="text-sm text-muted m-0">
-              {{ total }} {{ total === 1 ? "entry" : "entries" }}
-            </p>
-            <ExportButton
-              :request="auditService.getEntries"
-              :params="filterParams()"
-              filename="entries.csv"
-              show-label
-            />
-          </div>
+          <p class="text-sm text-muted m-0">
+            {{ total }} {{ total === 1 ? "entry" : "entries" }}
+          </p>
         </div>
       </template>
 
@@ -315,14 +311,16 @@
 // The identifier filters match exactly (that is what the dropdowns hand back) and
 // `q` is the loose one: it searches the recorded change and the request path, so
 // a value can be found by something that appears nowhere else.
-import { onMounted, reactive, ref } from "vue";
+import { onMounted, reactive, ref, computed } from "vue";
 import auditService from "../../services/auditService";
 import DateInput from "../../components/DateInput.vue";
-import ExportButton from "../../components/ExportButton.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { formatDateTime } from "../../utils/dates";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 //: Matches the API's own default page size, so "page 1" is the same set of rows.
 const PER_PAGE = 25;
@@ -379,6 +377,18 @@ const filterParams = () => {
   });
   return params;
 };
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the trail is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: auditService.getEntries,
+  params: filterParams,
+  filename: "entries.csv",
+});
+
+const navActions = computed(() => [
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const currentParams = () => ({
   page: currentPage.value,

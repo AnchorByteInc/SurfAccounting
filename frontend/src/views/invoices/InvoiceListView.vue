@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="invoiceService.getInvoices"
-        :params="queryParams()"
-        filename="invoices.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -175,7 +170,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import invoiceService from "../../services/invoiceService";
 import dunningService from "../../services/dunningService";
@@ -185,10 +180,11 @@ import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
+import { useCsvExport } from "../../composables/useCsvExport";
+import { exportCsvAction } from "../../utils/navActions";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage, blobErrorMessage } from "../../utils/apiErrors";
 import { filenameFromDisposition, saveBlob } from "../../utils/download";
@@ -231,15 +227,6 @@ const emailMessage = ref("");
 const reminderMessage = ref("");
 const reminderError = ref("");
 
-const navActions = [
-  {
-    key: "new-invoice",
-    label: "New Invoice",
-    icon: "add",
-    to: "/invoices/new",
-  },
-];
-
 const router = useRouter();
 
 const openPaymentModal = (invoice) => {
@@ -253,6 +240,24 @@ const queryParams = () => ({
   ...filters,
   status: resolveStatusFilter(filters.status, invoiceStatuses),
 });
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: invoiceService.getInvoices,
+  params: queryParams,
+  filename: "invoices.csv",
+});
+
+const navActions = computed(() => [
+  {
+    key: "new-invoice",
+    label: "New Invoice",
+    icon: "add",
+    to: "/invoices/new",
+  },
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const fetchInvoices = async () => {
   try {

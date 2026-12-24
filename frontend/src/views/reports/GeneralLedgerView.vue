@@ -1,12 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="reportService.getGeneralLedger"
-        :params="currentParams()"
-        :disabled="!filters.accountId"
-        filename="general-ledger.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -143,15 +137,16 @@
 </template>
 
 <script setup>
-import { ref, onMounted, reactive } from "vue";
+import { ref, computed, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
 import accountService from "../../services/accountService";
 import { formatMoney } from "../../utils/currencies";
 import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import DateInput from "../../components/DateInput.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -218,14 +213,28 @@ const exportPDF = () => {
   );
 };
 
-const navActions = [
+// The export is an entry in the bar's "more" menu, and it asks for the report's
+// own endpoint with the account and range on screen, read when it is pressed.
+// There is nothing to export until an account has been chosen, and the entry
+// stays out of the menu until there is.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: reportService.getGeneralLedger,
+  params: currentParams,
+  filename: "general-ledger.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "export-pdf",
     label: "Export PDF",
     icon: "download",
     onClick: exportPDF,
   },
-];
+  exportCsvAction({
+    onClick: exportCsv,
+    disabled: exportBusy.value || !filters.accountId,
+  }),
+]);
 
 onMounted(async () => {
   await fetchAccounts();

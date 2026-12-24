@@ -6,6 +6,7 @@ import settingsService from "../../services/settingsService";
 import {
   installNavbarTargets,
   navbarActionTitles,
+  openNavbarMenu,
   removeNavbarTargets,
 } from "./navbarTargets";
 
@@ -69,10 +70,13 @@ describe("CustomerListView.vue", () => {
     expect(wrapper.text()).not.toContain("$1,234.50");
   });
 
-  it("offers the CSV export beside its other actions", async () => {
+  it("offers the CSV export in the bar's more menu", async () => {
     await mountList();
 
-    expect(navbarActionTitles()).toContain("Export CSV");
+    // The export is the occasional step, not the action the screen is for, so it
+    // is an entry in the overflow menu rather than a button of its own.
+    expect(navbarActionTitles()).not.toContain("Export CSV");
+    expect(await openNavbarMenu()).toContain("Export CSV");
   });
 
   it("asks for the customers on screen, page and filters included", async () => {

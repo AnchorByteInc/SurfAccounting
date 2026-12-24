@@ -1,11 +1,10 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <div class="flex items-center justify-end gap-2 px-4 no-print">
-      <ExportButton
-        :request="reportService.getIntegrityCheck"
-        filename="integrity-check.csv"
-        show-label
-      />
       <button @click="fetchReport" class="btn-primary">
         <span class="material-icons">refresh</span>
         Refresh Checks
@@ -330,9 +329,11 @@
 <script setup>
 import { ref, computed, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
-import ExportButton from "../../components/ExportButton.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { formatMoney } from "../../utils/currencies";
 import { sumMoney } from "../../utils/money";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const loading = ref(true);
@@ -369,6 +370,17 @@ const fetchReport = async () => {
 //: The payload carries no currency of its own, so its amounts are formatted in
 //: the ledger's — the one the settings row records.
 const money = (value) => formatMoney(value, currency.value);
+
+// The export is an entry in the bar's "more" menu: it asks for the checks the
+// screen just ran, so the file and the page cannot disagree.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: reportService.getIntegrityCheck,
+  filename: "integrity-check.csv",
+});
+
+const navActions = computed(() => [
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 onMounted(() => {
   loadCurrency();

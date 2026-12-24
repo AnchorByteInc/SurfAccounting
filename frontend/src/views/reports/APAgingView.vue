@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="reportService.getAPAging"
-        :params="currentParams()"
-        filename="ap-aging.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -40,8 +35,9 @@
 import { computed, ref, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
 import AgingReportTable from "../../components/AgingReportTable.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -73,14 +69,23 @@ const exportPDF = () => {
   reportService.exportToPDF("report-content", `AP-Aging-${today}.pdf`);
 };
 
-const navActions = [
+// The export is an entry in the bar's "more" menu, and it asks for the aging of
+// the day on screen, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: reportService.getAPAging,
+  params: currentParams,
+  filename: "ap-aging.csv",
+});
+
+const navActions = computed(() => [
   {
     key: "export-pdf",
     label: "Export PDF",
     icon: "download",
     onClick: exportPDF,
   },
-];
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 onMounted(() => {
   fetchReport();

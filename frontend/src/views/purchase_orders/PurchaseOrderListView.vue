@@ -1,11 +1,6 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
-      <ExportButton
-        :request="purchaseOrderService.getPurchaseOrders"
-        :params="queryParams()"
-        filename="purchase_orders.csv"
-      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -152,7 +147,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import purchaseOrderService from "../../services/purchaseOrderService";
 import NavbarActions from "../../components/NavbarActions.vue";
@@ -161,7 +156,6 @@ import TablePagination from "../../components/TablePagination.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import EmptyStateCard from "../../components/EmptyStateCard.vue";
-import ExportButton from "../../components/ExportButton.vue";
 import { purchaseOrderStatusClasses } from "../../utils/statusStyles";
 import {
   ACTIVE_STATUS_FILTER,
@@ -179,6 +173,8 @@ import {
   availableConversion,
   isEditable,
 } from "../../utils/documentLifecycle";
+import { exportCsvAction } from "../../utils/navActions";
+import { useCsvExport } from "../../composables/useCsvExport";
 
 const router = useRouter();
 
@@ -198,16 +194,6 @@ const filters = reactive({
   status: ACTIVE_STATUS_FILTER,
 });
 
-const navActions = [
-  {
-    key: "new-purchase-order",
-    label: "New Purchase Order",
-    icon: "add",
-    primary: true,
-    to: "/purchase-orders/new",
-  },
-];
-
 // The request each lifecycle step makes. The rules about *when* a step is offered
 // live in `utils/documentLifecycle.js`, which the order form reads too.
 const transitions = {
@@ -226,6 +212,25 @@ const queryParams = () => ({
     closedStatuses.purchase_order,
   ),
 });
+
+// The export is an entry in the bar's "more" menu, and it asks for the same
+// filters the list is showing, read when it is pressed.
+const { busy: exportBusy, exportCsv } = useCsvExport({
+  request: purchaseOrderService.getPurchaseOrders,
+  params: queryParams,
+  filename: "purchase_orders.csv",
+});
+
+const navActions = computed(() => [
+  {
+    key: "new-purchase-order",
+    label: "New Purchase Order",
+    icon: "add",
+    primary: true,
+    to: "/purchase-orders/new",
+  },
+  exportCsvAction({ onClick: exportCsv, disabled: exportBusy.value }),
+]);
 
 const fetchPurchaseOrders = async () => {
   loading.value = true;
