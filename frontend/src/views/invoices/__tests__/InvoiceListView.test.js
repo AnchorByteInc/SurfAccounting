@@ -1,4 +1,5 @@
 import { mount, flushPromises } from "@vue/test-utils";
+import { createTestingPinia } from "@pinia/testing";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import InvoiceListView from "../InvoiceListView.vue";
 import invoiceService from "../../../services/invoiceService";
@@ -81,6 +82,9 @@ const EmailModalStub = {
 const mountList = async () => {
   const wrapper = mount(InvoiceListView, {
     global: {
+      // `InvoiceActionButton` reads who is signed in to decide whether it may
+      // offer an administrator the credit-limit override (M-16).
+      plugins: [createTestingPinia()],
       stubs: {
         RouterLink: true,
         PaymentModal: true,
@@ -260,10 +264,13 @@ describe("InvoiceListView.vue actions", () => {
   it("offers Void, and no Delete, for a posted invoice", async () => {
     const wrapper = await mountList();
 
+    // A posted invoice with something left on it and a due date in the past is
+    // overdue, so chasing it belongs in the same menu.
     expect(await openRowMenu(wrapper, "INV-002")).toEqual([
       "Download PDF",
       "E-mail",
       "Print",
+      "Remind",
       "Void",
     ]);
   });

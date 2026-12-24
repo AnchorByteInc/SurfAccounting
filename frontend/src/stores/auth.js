@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import api, { refreshSession } from "../services/api";
+import mfaService from "../services/mfaService";
 import setupService from "../services/setupService";
 import { apiErrorMessage } from "../utils/apiErrors";
 import {
@@ -65,10 +66,40 @@ export const useAuthStore = defineStore("auth", {
      * Rejects with the API's own sentence, so the screen can say that the
      * account is locked for a minute, that it has been disabled, or that the
      * password is wrong — three different problems that used to read the same.
+     *
+     * An account with a second factor is answered with `{ mfa_required,
+     * mfa_token, expires_in }` and **no tokens at all**: the password is right,
+     * the sign-in is not finished, and the caller has to collect a code before
+     * there is a session. That answer is returned as it came, so the screen can
+     * tell the two apart; a completed sign-in still returns the identity.
      */
     async login(username, password) {
       try {
         const response = await api.post("/auth/login", { username, password });
+        const data = response.data || {};
+        if (data.mfa_required) return data;
+
+        const { access_token: accessToken, refresh_token, user } = data;
+        this.setSession(accessToken, refresh_token, user);
+        return this.user;
+      } catch (error) {
+        throw new Error(
+          apiErrorMessage(error, "Sign-in failed. Please try again."),
+        );
+      }
+    },
+
+    /**
+     * Finish a sign-in that was challenged for a code (M-17).
+     *
+     * The pending token is what proves the password was already given, so this
+     * needs no session of its own; the pair it answers with is stored through the
+     * same `setSession` the password-only path uses, which is what makes the rest
+     * of the application unable to tell the two apart afterwards.
+     */
+    async verifyMfa(mfaToken, code) {
+      try {
+        const response = await mfaService.verify(mfaToken, code);
         const {
           access_token: accessToken,
           refresh_token,
@@ -78,7 +109,7 @@ export const useAuthStore = defineStore("auth", {
         return this.user;
       } catch (error) {
         throw new Error(
-          apiErrorMessage(error, "Sign-in failed. Please try again."),
+          apiErrorMessage(error, "That code could not be checked."),
         );
       }
     },

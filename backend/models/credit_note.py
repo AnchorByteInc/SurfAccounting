@@ -27,6 +27,7 @@ from sqlalchemy import event
 
 from ..extensions import db
 from ..utils.audit import AuthoredMixin
+from ..utils.configuration import document_prefix
 from ..utils.money import to_decimal, zero
 from .base import BaseModel
 from .customer import Customer
@@ -39,9 +40,6 @@ from .document import (
 )
 from .document_sequence import DocumentSequence
 
-#: Prefix of the numbers this application assigns to its own credit notes.
-CREDIT_NOTE_NUMBER_PREFIX = 'CN'
-
 #: Statuses in which a credit note has been posted to the ledger. `approved` is an
 #: open credit and `applied` one that settles a specific invoice; both post the
 #: same entry and both reduce what the customer owes.
@@ -53,9 +51,10 @@ CREDIT_NOTE_STATUSES = ('draft', 'approved', 'applied', 'cancelled')
 
 def _highest_credit_note_number():
     """The highest number the credit notes already carry, to seed the counter."""
+    prefix = document_prefix('credit_note')
     with db.session.no_autoflush:
         numbers = db.session.query(CreditNote.credit_note_number).filter(
-            CreditNote.credit_note_number.like(f'{CREDIT_NOTE_NUMBER_PREFIX}-%')
+            CreditNote.credit_note_number.like(f'{prefix}-%')
         ).all()
 
     highest = 0
@@ -116,19 +115,18 @@ class CreditNote(AuthoredMixin, LineCollectionMixin, CurrencyMixin, db.Model, Ba
             customer = db.session.get(Customer, self.customer_id)
         self.apply_currency_defaults(customer)
 
+        prefix = document_prefix('credit_note')
         if self.credit_note_number:
             # A number the caller supplied is kept, and the counter is moved past
             # it so the next note cannot collide with it.
-            prefix, _, suffix = self.credit_note_number.partition('-')
-            if prefix == CREDIT_NOTE_NUMBER_PREFIX and suffix.isdigit():
-                DocumentSequence.reserve(CREDIT_NOTE_NUMBER_PREFIX, int(suffix))
+            supplied_prefix, _, suffix = self.credit_note_number.partition('-')
+            if supplied_prefix == prefix and suffix.isdigit():
+                DocumentSequence.reserve(prefix, int(suffix))
             return
 
         with db.session.no_autoflush:
-            number = DocumentSequence.next_number(
-                CREDIT_NOTE_NUMBER_PREFIX, _highest_credit_note_number
-            )
-        self.credit_note_number = f"{CREDIT_NOTE_NUMBER_PREFIX}-{number:04d}"
+            number = DocumentSequence.next_number(prefix, _highest_credit_note_number)
+        self.credit_note_number = f"{prefix}-{number:04d}"
 
     def document_number(self):
         """This credit note's own number, as printed on it."""

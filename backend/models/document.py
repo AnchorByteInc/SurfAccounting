@@ -29,6 +29,7 @@ number from documents — the customer and vendor balances here, the aging repor
 — filters on the former, so a draft never shows up as money owed.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy import inspect
@@ -510,7 +511,24 @@ class DocumentMixin(LineCollectionMixin, CurrencyMixin):
         Documents that derive a reference (such as the invoice number) override
         this and call `super()`.
         """
+        if self.due_date is None and self.issue_date is not None:
+            self.due_date = self.default_due_date()
         self.apply_currency_defaults(self.counterparty())
+
+    def terms_days(self):
+        """How many days this document gives the counterparty to pay (M-16).
+
+        The customer's or vendor's own terms win, then the installation's default,
+        so a due date follows from the party the document is with rather than from
+        a constant nobody can see.
+        """
+        from ..utils.configuration import effective_payment_terms
+
+        return effective_payment_terms(self.counterparty())
+
+    def default_due_date(self):
+        """The date this document falls due, counted from its issue date."""
+        return self.issue_date + timedelta(days=self.terms_days())
 
     def sync_ledger(self, delete=False):
         """Post this document to the ledger, or remove its entry when `delete`.

@@ -19,6 +19,11 @@ class VendorSchema(ma.SQLAlchemyAutoSchema):
     currency = fields.String(
         allow_none=True, validate=validate.Regexp(r'^[A-Za-z]{3}$')
     )
+    # Their tax registration number, kept for the purchase side of a return
+    # (M-15), and the terms and ceiling this vendor trades on (M-16).
+    tax_id = OptionalString(validate=validate.Length(max=60))
+    payment_terms_days = fields.Integer(allow_none=True, validate=validate.Range(min=0, max=365))
+    credit_limit = fields.Decimal(allow_none=True, places=4, validate=validate.Range(min=0))
 
     class Meta:
         model = Vendor

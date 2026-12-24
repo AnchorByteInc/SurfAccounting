@@ -468,3 +468,97 @@ def test_an_attachment_belongs_to_exactly_one_document(migrated_sqlite):
             insert(2, 2)
         with pytest.raises(sqlite3.IntegrityError):
             insert(None, None)
+
+
+def test_permissions_and_the_second_factor_have_the_columns_they_need(migrated_sqlite):
+    """M-11 and M-17: an account may be restricted, and may carry a factor."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        users = _columns(connection, "users")
+
+    assert {
+        "permissions",
+        "approval_limit",
+        "mfa_secret",
+        "mfa_enabled",
+        "mfa_recovery_codes",
+        "mfa_enrolled_at",
+    } <= users
+
+
+def test_an_existing_account_keeps_every_module_and_no_limit(migrated_sqlite):
+    """`NULL` means "unrestricted", which is what every account was before M-11.
+
+    Backfilling an empty list instead would silently strip the installation's
+    existing members of every module the day they upgraded.
+    """
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute(
+            "insert into users (username, email, password_hash)"
+            " values ('legacy-permissions', 'legacy-permissions@example.com', 'x')"
+        )
+        row = connection.execute(
+            "select permissions, approval_limit, mfa_enabled from users"
+            " where username = 'legacy-permissions'"
+        ).fetchone()
+
+    assert row == (None, None, 0)
+
+
+def test_the_trading_terms_have_the_columns_they_need(migrated_sqlite):
+    """M-15 and M-16: a counterparty carries its tax id, terms and ceiling."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        customers = _columns(connection, "customers")
+        vendors = _columns(connection, "vendors")
+        settings = _columns(connection, "settings")
+
+    for counterparty in (customers, vendors):
+        assert {"tax_id", "payment_terms_days", "credit_limit"} <= counterparty
+    assert {
+        "tax_registration_number",
+        "payment_terms_days",
+        "invoice_terms",
+        "invoice_footer",
+        "fiscal_year_start_month",
+    } <= settings
+
+
+def test_a_new_settings_row_defaults_to_the_series_it_already_had(migrated_sqlite):
+    """M-15: the number prefixes default to what earlier releases hard-coded.
+
+    A document type that suddenly numbered itself `DOC-0001` would break the
+    series the installation's tax office has already seen.
+    """
+    with sqlite3.connect(migrated_sqlite) as connection:
+        connection.execute("insert into settings (business_name) values ('Legacy Co')")
+        row = connection.execute(
+            "select payment_terms_days, fiscal_year_start_month,"
+            " invoice_number_prefix, credit_note_number_prefix,"
+            " quote_number_prefix, purchase_order_number_prefix"
+            " from settings where business_name = 'Legacy Co'"
+        ).fetchone()
+
+    assert row == (30, 1, "INV", "CN", "QUO", "PO")
+
+
+def test_the_documents_around_the_invoice_have_their_tables(migrated_sqlite):
+    """M-14: quotes, orders, recurring templates and dunning letters."""
+    with sqlite3.connect(migrated_sqlite) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "select name from sqlite_master where type = 'table'"
+            )
+        }
+
+    assert {
+        "quotes",
+        "quote_lines",
+        "quote_line_taxes",
+        "purchase_orders",
+        "purchase_order_lines",
+        "purchase_order_line_taxes",
+        "recurring_documents",
+        "recurring_document_lines",
+        "recurring_document_line_taxes",
+        "dunning_letters",
+    } <= tables

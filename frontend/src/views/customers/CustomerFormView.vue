@@ -103,6 +103,75 @@
         {{ errors.currency[0] }}
       </p>
 
+      <!-- What the invoice has to carry and what this customer trades on (M-15,
+           M-16). The defaults live on the settings row; these override them for
+           this customer alone. -->
+      <div class="pt-4 border-t border-divider space-y-4">
+        <h3 class="text-lg font-bold text-on-surface">Trading Terms</h3>
+
+        <div class="form-group">
+          <label class="form-label" for="tax_id">Tax ID</label>
+          <input
+            id="tax_id"
+            v-model="form.tax_id"
+            type="text"
+            class="form-input"
+            placeholder="Their VAT or tax registration number"
+          />
+          <p class="text-xs text-muted mt-1">
+            Printed on the invoices sent to this customer, as a VAT invoice has
+            to carry it.
+          </p>
+          <p v-if="errors.tax_id" class="text-error text-xs mt-1">
+            {{ errors.tax_id[0] }}
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="form-group">
+            <label class="form-label" for="payment_terms_days"
+              >Payment Terms (days)</label
+            >
+            <input
+              id="payment_terms_days"
+              v-model.number="form.payment_terms_days"
+              type="number"
+              min="0"
+              max="365"
+              class="form-input"
+              placeholder="The installation's default"
+            />
+            <p class="text-xs text-muted mt-1">
+              How long this customer has to pay. Leave it blank to use the
+              installation's default.
+            </p>
+            <p v-if="errors.payment_terms_days" class="text-error text-xs mt-1">
+              {{ errors.payment_terms_days[0] }}
+            </p>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="credit_limit">Credit Limit</label>
+            <input
+              id="credit_limit"
+              v-model.number="form.credit_limit"
+              type="number"
+              min="0"
+              step="0.01"
+              class="form-input"
+              placeholder="No limit"
+            />
+            <p class="text-xs text-muted mt-1">
+              The most they may owe at once. Leave it blank for no limit;
+              posting past it needs an administrator.
+            </p>
+            <p v-if="errors.credit_limit" class="text-error text-xs mt-1">
+              {{ errors.credit_limit[0] }}
+            </p>
+          </div>
+        </div>
+      </div>
+
       <div class="pt-6 border-t border-divider flex justify-end">
         <button type="submit" :disabled="submitting" class="btn-primary">
           {{ submitting ? "Saving..." : "Save Customer" }}
@@ -118,6 +187,7 @@ import { useRoute, useRouter } from "vue-router";
 import customerService from "../../services/customerService";
 import CurrencySelect from "../../components/CurrencySelect.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { optionalNumber } from "../../utils/forms";
 
 const route = useRoute();
 const router = useRouter();
@@ -136,6 +206,12 @@ const form = ref({
   shipping_address: "",
   // Empty means "the ledger's currency", which is what the API stores as null.
   currency: "",
+  // Trading terms (M-15, M-16). `null` means "not set": the installation's
+  // default terms, and no credit limit. An emptied number input holds `""`, so
+  // `handleSubmit` normalizes both through `optionalNumber`.
+  tax_id: "",
+  payment_terms_days: null,
+  credit_limit: null,
 });
 
 const fetchCustomer = async () => {
@@ -151,6 +227,9 @@ const fetchCustomer = async () => {
       billing_address,
       shipping_address,
       currency,
+      tax_id,
+      payment_terms_days,
+      credit_limit,
     } = response.data;
     form.value = {
       name,
@@ -161,6 +240,12 @@ const fetchCustomer = async () => {
       billing_address: billing_address || "",
       shipping_address: shipping_address || "",
       currency: currency || "",
+      tax_id: tax_id || "",
+      payment_terms_days: payment_terms_days ?? null,
+      credit_limit:
+        credit_limit === null || credit_limit === undefined
+          ? null
+          : Number(credit_limit),
     };
   } catch (error) {
     console.error("Failed to fetch customer:", error);
@@ -172,11 +257,18 @@ const fetchCustomer = async () => {
 const handleSubmit = async () => {
   submitting.value = true;
   errors.value = {};
+  // A cleared number input holds `""`, and the API stores "not set" as `null`
+  // (M-16): the installation's default terms, and no credit limit.
+  const payload = {
+    ...form.value,
+    payment_terms_days: optionalNumber(form.value.payment_terms_days),
+    credit_limit: optionalNumber(form.value.credit_limit),
+  };
   try {
     if (isEdit.value) {
-      await customerService.updateCustomer(route.params.id, form.value);
+      await customerService.updateCustomer(route.params.id, payload);
     } else {
-      await customerService.createCustomer(form.value);
+      await customerService.createCustomer(payload);
     }
     router.push("/customers");
   } catch (error) {

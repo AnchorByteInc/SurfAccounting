@@ -4,6 +4,7 @@ from sqlalchemy import event
 
 from ..extensions import db
 from ..utils.audit import AuthoredMixin
+from ..utils.configuration import document_prefix
 from ..utils.money import to_decimal, zero
 from .base import BaseModel
 from .document import DocumentLineMixin, DocumentMixin, prepare_documents
@@ -14,9 +15,6 @@ from .payment import Payment
 #: to insert, so their ledger entry can be written once they have an id.
 NEW_INVOICES_INFO_KEY = 'invoices_pending_gl_sync'
 
-#: Prefix of the numbers this application assigns to its own invoices.
-INVOICE_NUMBER_PREFIX = 'INV'
-
 
 def _highest_invoice_number():
     """The highest number the invoices already carry.
@@ -24,9 +22,10 @@ def _highest_invoice_number():
     Only used to seed the counter the first time, so an installation that
     numbered its invoices before the counter existed continues where it left off.
     """
+    prefix = document_prefix('invoice')
     with db.session.no_autoflush:
         numbers = db.session.query(Invoice.invoice_number).filter(
-            Invoice.invoice_number.like(f'{INVOICE_NUMBER_PREFIX}-%')
+            Invoice.invoice_number.like(f'{prefix}-%')
         ).all()
 
     highest = 0
@@ -81,20 +80,19 @@ class Invoice(AuthoredMixin, DocumentMixin, db.Model, BaseModel):
         """Number a new invoice and default its currency, so both precede the write."""
         super().prepare_document()
 
+        prefix = document_prefix('invoice')
         if self.invoice_number:
             # A number the caller supplied is kept — an invoice imported from
             # another system has one already — and the counter is moved past it,
             # so the next invoice this application numbers cannot collide with it.
-            prefix, _, suffix = self.invoice_number.partition('-')
-            if prefix == INVOICE_NUMBER_PREFIX and suffix.isdigit():
-                DocumentSequence.reserve(INVOICE_NUMBER_PREFIX, int(suffix))
+            supplied_prefix, _, suffix = self.invoice_number.partition('-')
+            if supplied_prefix == prefix and suffix.isdigit():
+                DocumentSequence.reserve(prefix, int(suffix))
             return
 
         with db.session.no_autoflush:
-            number = DocumentSequence.next_number(
-                INVOICE_NUMBER_PREFIX, _highest_invoice_number
-            )
-        self.invoice_number = f"{INVOICE_NUMBER_PREFIX}-{number:04d}"
+            number = DocumentSequence.next_number(prefix, _highest_invoice_number)
+        self.invoice_number = f"{prefix}-{number:04d}"
 
     def sync_ledger(self, delete=False):
         """Create, update or remove this invoice's ledger entry (3.2.4)."""

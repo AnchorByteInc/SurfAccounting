@@ -12,9 +12,29 @@ catch it themselves to answer with a better status.
 
 import logging
 
-from flask import current_app
+from flask import current_app, jsonify
 
 logger = logging.getLogger(__name__)
+
+
+def credit_limit_refusal(error):
+    """The `400` for a posting refused by a credit limit (M-16).
+
+    The sentence alone would be enough to read, but not enough to act on: the
+    screen has to know *which* refusal this is to offer an administrator the
+    override, and it should show the limit and the projected balance rather than
+    a number a person has to retype out of the prose. So the code and the figures
+    travel with the message.
+
+    Kept here, next to the other response shapes, because the invoice and the
+    bill endpoints have to answer identically — the same refusal through two
+    doors.
+    """
+    return jsonify({
+        "message": str(error),
+        "error": "credit_limit_exceeded",
+        "credit_limit": error.figures(),
+    }), 400
 
 
 def describe_integrity_error(error):

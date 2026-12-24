@@ -97,6 +97,196 @@
           <FormFieldError :errors="errors.default_currency" />
         </div>
 
+        <div class="pt-4 border-t border-divider space-y-4">
+          <div>
+            <h3 class="text-lg font-bold mb-1 m-0">Documents & compliance</h3>
+            <p class="text-sm text-muted m-0">
+              What the documents you issue have to carry. These print on every
+              invoice, credit note, quote and purchase order.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="form-label" for="tax_registration_number">
+                Tax registration number
+              </label>
+              <input
+                id="tax_registration_number"
+                v-model="settings.tax_registration_number"
+                type="text"
+                maxlength="60"
+                placeholder="e.g. GB123456789"
+                class="form-input"
+              />
+              <p class="text-xs text-muted mt-1">
+                Your VAT, GST or sales-tax number, printed on every invoice and
+                credit note. A VAT invoice is not valid without it, so leave it
+                empty only if you are not registered.
+              </p>
+              <FormFieldError :errors="errors.tax_registration_number" />
+            </div>
+
+            <div>
+              <label class="form-label" for="payment_terms_days">
+                Payment terms (days)
+              </label>
+              <input
+                id="payment_terms_days"
+                v-model.number="settings.payment_terms_days"
+                type="number"
+                min="0"
+                max="365"
+                step="1"
+                required
+                class="form-input"
+              />
+              <p class="text-xs text-muted mt-1">
+                How long a customer has to pay. It defaults an invoice's due
+                date and is printed as the terms the document was issued on. 0
+                means due on receipt.
+              </p>
+              <FormFieldError :errors="errors.payment_terms_days" />
+            </div>
+          </div>
+
+          <div>
+            <label class="form-label" for="fiscal_year_start_month">
+              Fiscal year starts in
+            </label>
+            <select
+              id="fiscal_year_start_month"
+              v-model.number="settings.fiscal_year_start_month"
+              class="form-select md:w-64"
+            >
+              <option
+                v-for="month in MONTHS"
+                :key="month.value"
+                :value="month.value"
+              >
+                {{ month.label }}
+              </option>
+            </select>
+            <p class="text-xs text-muted mt-1">
+              The month your financial year opens in. The year-end close, the
+              opening balances and the "this year" column of the reports are all
+              cut on it.
+            </p>
+            <FormFieldError :errors="errors.fiscal_year_start_month" />
+          </div>
+
+          <div>
+            <label class="form-label" for="invoice_terms">
+              Terms & conditions
+            </label>
+            <textarea
+              id="invoice_terms"
+              v-model="settings.invoice_terms"
+              rows="4"
+              class="form-input"
+              placeholder="Payment is due within 30 days of the invoice date."
+            ></textarea>
+            <p class="text-xs text-muted mt-1">
+              Printed under the lines of every document, on every page.
+            </p>
+            <FormFieldError :errors="errors.invoice_terms" />
+          </div>
+
+          <div>
+            <label class="form-label" for="invoice_footer"
+              >Document footer</label
+            >
+            <textarea
+              id="invoice_footer"
+              v-model="settings.invoice_footer"
+              rows="2"
+              class="form-input"
+              placeholder="Thank you for your business. Payment by bank transfer to…"
+            ></textarea>
+            <p class="text-xs text-muted mt-1">
+              A closing line printed at the foot of every page — how to pay, a
+              thank-you, a legal note.
+            </p>
+            <FormFieldError :errors="errors.invoice_footer" />
+          </div>
+
+          <div>
+            <h4 class="text-sm font-bold m-0 mb-1">Number prefixes</h4>
+            <p class="text-xs text-muted mb-3">
+              The series each kind of document is numbered in. Letters and
+              digits only, up to 10 characters. A change affects only documents
+              numbered from now on — numbers already issued keep the prefix they
+              were issued under.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="form-label" for="invoice_number_prefix">
+                  Invoice
+                </label>
+                <input
+                  id="invoice_number_prefix"
+                  v-model="settings.invoice_number_prefix"
+                  type="text"
+                  required
+                  maxlength="10"
+                  pattern="[A-Za-z0-9]+"
+                  class="form-input"
+                  placeholder="INV"
+                />
+                <FormFieldError :errors="errors.invoice_number_prefix" />
+              </div>
+              <div>
+                <label class="form-label" for="credit_note_number_prefix">
+                  Credit note
+                </label>
+                <input
+                  id="credit_note_number_prefix"
+                  v-model="settings.credit_note_number_prefix"
+                  type="text"
+                  required
+                  maxlength="10"
+                  pattern="[A-Za-z0-9]+"
+                  class="form-input"
+                  placeholder="CN"
+                />
+                <FormFieldError :errors="errors.credit_note_number_prefix" />
+              </div>
+              <div>
+                <label class="form-label" for="quote_number_prefix"
+                  >Quote</label
+                >
+                <input
+                  id="quote_number_prefix"
+                  v-model="settings.quote_number_prefix"
+                  type="text"
+                  required
+                  maxlength="10"
+                  pattern="[A-Za-z0-9]+"
+                  class="form-input"
+                  placeholder="QUO"
+                />
+                <FormFieldError :errors="errors.quote_number_prefix" />
+              </div>
+              <div>
+                <label class="form-label" for="purchase_order_number_prefix">
+                  Purchase order
+                </label>
+                <input
+                  id="purchase_order_number_prefix"
+                  v-model="settings.purchase_order_number_prefix"
+                  type="text"
+                  required
+                  maxlength="10"
+                  pattern="[A-Za-z0-9]+"
+                  class="form-input"
+                  placeholder="PO"
+                />
+                <FormFieldError :errors="errors.purchase_order_number_prefix" />
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="pt-4 border-t border-divider">
           <h3 class="text-lg font-bold mb-4">Branding Logos</h3>
 
@@ -151,6 +341,23 @@ const settingsId = ref(null);
 const errors = ref({});
 const errorMessage = ref("");
 
+// The months of a fiscal year, in the order the calendar runs. The API stores
+// the month as an integer 1–12; the picker shows the name.
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+].map((label, index) => ({ value: index + 1, label }));
+
 const settings = ref({
   business_name: "",
   address: "",
@@ -161,6 +368,17 @@ const settings = ref({
   default_currency: "USD",
   app_logo_url: "",
   invoice_logo_url: "",
+  // Documents & compliance (M-15). The defaults are the model's own, so a row
+  // that has never been saved still offers a valid form rather than an empty one.
+  tax_registration_number: "",
+  payment_terms_days: 30,
+  invoice_terms: "",
+  invoice_footer: "",
+  fiscal_year_start_month: 1,
+  invoice_number_prefix: "INV",
+  credit_note_number_prefix: "CN",
+  quote_number_prefix: "QUO",
+  purchase_order_number_prefix: "PO",
 });
 
 const fetchSettings = async () => {
@@ -178,6 +396,19 @@ const fetchSettings = async () => {
         default_currency: s.default_currency || "USD",
         app_logo_url: s.app_logo_url || "",
         invoice_logo_url: s.invoice_logo_url || "",
+        tax_registration_number: s.tax_registration_number || "",
+        // `0` is a real value here (due on receipt), so it is not `|| 30`.
+        payment_terms_days:
+          s.payment_terms_days === null || s.payment_terms_days === undefined
+            ? 30
+            : s.payment_terms_days,
+        invoice_terms: s.invoice_terms || "",
+        invoice_footer: s.invoice_footer || "",
+        fiscal_year_start_month: s.fiscal_year_start_month || 1,
+        invoice_number_prefix: s.invoice_number_prefix || "INV",
+        credit_note_number_prefix: s.credit_note_number_prefix || "CN",
+        quote_number_prefix: s.quote_number_prefix || "QUO",
+        purchase_order_number_prefix: s.purchase_order_number_prefix || "PO",
       };
       settingsId.value = s.id;
     }

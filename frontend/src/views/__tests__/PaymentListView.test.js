@@ -316,9 +316,7 @@ describe("PaymentListView.vue", () => {
     await flushPromises();
 
     await runRowAction(wrapper, 0, "Edit");
-    await wrapper
-      .find(".modal-container select")
-      .setValue("Bank Transfer");
+    await wrapper.find(".modal-container select").setValue("Bank Transfer");
     await wrapper.find(".modal-container form").trigger("submit");
     await flushPromises();
 

@@ -20,6 +20,7 @@ from ..models.customer import Customer
 from ..models.document import LEDGER_STATUSES
 from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
+from ..utils.authz import check_approval_limit
 from ..utils.currency import to_base_money
 from ..utils.ledger import (
     INVOICE_MODULE,
@@ -37,6 +38,7 @@ from ..utils.validation import (
     validate_non_negative_amount,
     validate_positive_amount,
 )
+from .credit_service import ensure_within_credit_limit
 
 
 def sync_invoice_journal(invoice, delete=False):
@@ -162,7 +164,7 @@ def sync_invoice_journal(invoice, delete=False):
             )
             journal_entry.lines.append(tax_line)
 
-def post_invoice(invoice_id):
+def post_invoice(invoice_id, override_credit_limit=False):
     """
     Approves (posts) an invoice, the first step of the lifecycle
     draft -> approved -> sent -> paid:
@@ -186,6 +188,12 @@ def post_invoice(invoice_id):
 
     if invoice.status != 'draft':
         raise ValueError(f"Invoice {invoice.invoice_number} is already posted or cancelled")
+
+    # Approval is the step that commits the business (M-11), and the step that
+    # creates the receivable, so it is where both the account's approval limit and
+    # the customer's credit limit are checked (M-16).
+    check_approval_limit(invoice.total, f"invoice {invoice.invoice_number}")
+    ensure_within_credit_limit(invoice, override=override_credit_limit)
 
     # Line-level validation. Having no lines at all is allowed: the total is
     # derived from the lines, so a line-less invoice is necessarily zero-value and

@@ -35,6 +35,39 @@ export const creditNoteStatusClasses = {
   cancelled: "bg-gray-400 text-white",
 };
 
+// A quote is an offer, so its palette says how far the offer got: `sent` is the
+// customer holding it, `accepted` is the one status that can become an invoice,
+// and the three ways an offer stops being one (`declined`, `expired`,
+// `cancelled`) are closed. `converted` reads like an applied credit note: the
+// quote is finished because the invoice is where the work continues.
+export const quoteStatusClasses = {
+  draft: mutedStatusClasses,
+  sent: "badge-primary",
+  accepted: "bg-green-100 text-green-800",
+  declined: "bg-red-100 text-red-800",
+  expired: "bg-amber-100 text-amber-800",
+  converted: "bg-blue-100 text-blue-800",
+  cancelled: "bg-gray-400 text-white",
+};
+
+// A purchase order has one step fewer than a quote — the vendor supplies what was
+// ordered and that is `received` — and the same two ways of ending.
+export const purchaseOrderStatusClasses = {
+  draft: mutedStatusClasses,
+  sent: "badge-primary",
+  received: "bg-green-100 text-green-800",
+  converted: "bg-blue-100 text-blue-800",
+  cancelled: "bg-gray-400 text-white",
+};
+
+// A recurring template is a standing instruction rather than a document: it runs
+// (`active`), waits (`paused`) or has reached the end of its series (`finished`).
+export const recurringStatusClasses = {
+  active: "bg-green-100 text-green-800",
+  paused: "bg-amber-100 text-amber-800",
+  finished: mutedStatusClasses,
+};
+
 export const fallbackStatusClasses = mutedStatusClasses;
 
 // Statuses of one row of a CSV import: a row that was written ("imported"), one

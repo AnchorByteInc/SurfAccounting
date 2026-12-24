@@ -32,6 +32,7 @@ from ..extensions import db
 from ..models.account import Account
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..services.journal_service import reverse_journal_entry, validate_journal_entry
+from ..utils.authz import check_approval_limit
 from ..utils.errors import describe_integrity_error
 from ..utils.ledger import SOURCE_MODELS
 from ..utils.money import to_decimal
@@ -81,6 +82,10 @@ def create_journal_entry():
             new_entry.transaction_type = "Journal Entry"
         # Validate balance before save (also enforced by model event)
         validate_journal_entry(new_entry)
+        # A manual entry is a commitment of its own; an account with an approval
+        # limit may not post one above it (M-11). Reversals are not checked here:
+        # undoing something must never need a wider permission than doing it.
+        check_approval_limit(new_entry.total_debit(), "journal entry")
         db.session.add(new_entry)
         db.session.commit()
         return journal_entry_schema.jsonify(new_entry), 201

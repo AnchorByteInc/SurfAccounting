@@ -14,6 +14,20 @@
       {{ emailMessage }}
     </p>
 
+    <!-- What the last reminder said: the API's sentence, which also carries a
+         refusal ("the previous letter is younger than 7 days") in the same words
+         the dunning screen would show. -->
+    <p
+      v-if="reminderMessage"
+      class="card text-sm font-bold text-primary"
+      role="status"
+    >
+      {{ reminderMessage }}
+    </p>
+    <p v-if="reminderError" class="card text-error text-sm" role="alert">
+      {{ reminderError }}
+    </p>
+
     <!-- Filters -->
     <div class="card grid grid-cols-1 md:grid-cols-4 gap-6">
       <div class="mb-0">
@@ -159,6 +173,7 @@
 import { ref, reactive, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import invoiceService from "../../services/invoiceService";
+import dunningService from "../../services/dunningService";
 import PaymentModal from "../../components/PaymentModal.vue";
 import EmailDocumentModal from "../../components/EmailDocumentModal.vue";
 import DateInput from "../../components/DateInput.vue";
@@ -172,6 +187,7 @@ import { invoiceStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage, blobErrorMessage } from "../../utils/apiErrors";
 import { filenameFromDisposition, saveBlob } from "../../utils/download";
 import { formatMoney } from "../../utils/currencies";
+import { isOverdueInvoice } from "../../utils/dunning";
 import {
   canDelete,
   canVoid,
@@ -204,6 +220,10 @@ const isEmailModalOpen = ref(false);
 //: message was accepted.
 const emailTarget = ref(null);
 const emailMessage = ref("");
+//: What the API answered about the last reminder sent from this list, and why it
+//: refused one.
+const reminderMessage = ref("");
+const reminderError = ref("");
 
 const navActions = [
   {
@@ -257,6 +277,16 @@ const rowActions = (invoice) => {
     },
     { label: "Print", icon: "print", to: `/invoices/${invoice.id}/print` },
   ];
+
+  // Chasing an overdue invoice belongs next to the invoice it chases, so the
+  // register does not have to be left for the dunning screen to send one letter.
+  if (isOverdueInvoice(invoice)) {
+    actions.push({
+      label: "Remind",
+      icon: "campaign",
+      onClick: () => sendReminder(invoice),
+    });
+  }
 
   if (canVoid(invoice)) {
     actions.push({
@@ -316,6 +346,32 @@ const openEmailModal = (invoice) => {
 const onEmailSent = (result) => {
   emailMessage.value = result?.message || "The invoice was e-mailed.";
   fetchInvoices();
+};
+
+/**
+ * Send the next reminder for an overdue invoice, with no message of its own.
+ *
+ * The API writes a plain, polite letter and attaches the invoice. A refusal — too
+ * soon after the last letter, nothing outstanding, the limit reached — arrives as
+ * a `400` whose sentence names the date or the figure, and that is what is shown.
+ */
+const sendReminder = async (invoice) => {
+  reminderMessage.value = "";
+  reminderError.value = "";
+  try {
+    const response = await dunningService.sendReminder(invoice.id);
+    // The answer says whether the letter was e-mailed or only recorded, which is
+    // the difference the sender needs to know.
+    reminderMessage.value =
+      response.data?.message || "The reminder was recorded.";
+    fetchInvoices();
+  } catch (error) {
+    console.error("Failed to send the reminder:", error);
+    reminderError.value = apiErrorMessage(
+      error,
+      "Failed to send the reminder.",
+    );
+  }
 };
 
 const handleFilter = () => {

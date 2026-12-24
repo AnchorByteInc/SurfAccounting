@@ -254,7 +254,9 @@ describe("CreditNoteFormView.vue", () => {
   it("applies an open credit to the invoice picked in its own panel", async () => {
     useRoute.mockReturnValue({ params: { id: "1" } });
     creditNoteService.getCreditNote.mockResolvedValue({ data: approvedNote() });
-    creditNoteService.applyCreditNote.mockResolvedValue({ data: approvedNote() });
+    creditNoteService.applyCreditNote.mockResolvedValue({
+      data: approvedNote(),
+    });
 
     const wrapper = await mountForm();
 

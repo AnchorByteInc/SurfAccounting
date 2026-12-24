@@ -23,15 +23,7 @@
             <code class="flex-1 text-sm break-all select-all font-mono">{{
               newlyCreatedKey
             }}</code>
-            <button
-              @click="copyKey"
-              class="p-2 hover:bg-primary/8 rounded-full text-primary shrink-0"
-              title="Copy to clipboard"
-            >
-              <span class="material-icons text-[20px]">{{
-                copied ? "check" : "content_copy"
-              }}</span>
-            </button>
+            <CopyButton :text="newlyCreatedKey" title="Copy the key" />
           </div>
           <button
             @click="newlyCreatedKey = null"
@@ -124,6 +116,7 @@ import { ref, onMounted } from "vue";
 import apiKeyService from "../../services/apiKeyService";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
+import CopyButton from "../../components/CopyButton.vue";
 import { formatDate } from "../../utils/dates";
 import { useNewApiKeyStore } from "../../stores/newApiKey";
 
@@ -140,7 +133,6 @@ const navActions = [
 
 const apiKeys = ref([]);
 const newlyCreatedKey = ref(null);
-const copied = ref(false);
 
 const fetchKeys = async () => {
   try {
@@ -148,24 +140,6 @@ const fetchKeys = async () => {
     apiKeys.value = response.data;
   } catch (error) {
     console.error("Failed to fetch API keys:", error);
-  }
-};
-
-const copyKey = async () => {
-  try {
-    await navigator.clipboard.writeText(newlyCreatedKey.value);
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 2000);
-  } catch {
-    // Fallback
-    const el = document.createElement("textarea");
-    el.value = newlyCreatedKey.value;
-    document.body.appendChild(el);
-    el.select();
-    document.execCommand("copy");
-    document.body.removeChild(el);
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 2000);
   }
 };
 
@@ -209,7 +183,6 @@ onMounted(() => {
   const created = newApiKeyStore.takeKey();
   if (created) {
     newlyCreatedKey.value = created;
-    copied.value = false;
   }
   fetchKeys();
 });

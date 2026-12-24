@@ -131,19 +131,22 @@ const routes = [
       {
         path: "bank-accounts",
         name: "BankAccountList",
-        component: () => import("../views/bank_accounts/BankAccountListView.vue"),
+        component: () =>
+          import("../views/bank_accounts/BankAccountListView.vue"),
         meta: { pageTitle: "Bank Accounts" },
       },
       {
         path: "bank-accounts/new",
         name: "BankAccountCreate",
-        component: () => import("../views/bank_accounts/BankAccountFormView.vue"),
+        component: () =>
+          import("../views/bank_accounts/BankAccountFormView.vue"),
         meta: { pageTitle: "New Bank Account", backPath: "/bank-accounts" },
       },
       {
         path: "bank-accounts/:id/edit",
         name: "BankAccountEdit",
-        component: () => import("../views/bank_accounts/BankAccountFormView.vue"),
+        component: () =>
+          import("../views/bank_accounts/BankAccountFormView.vue"),
         meta: { pageTitle: "Edit Bank Account", backPath: "/bank-accounts" },
       },
       {
@@ -151,8 +154,75 @@ const routes = [
         // is in progress and lists the ones already completed.
         path: "bank-accounts/:id/reconcile",
         name: "BankReconciliation",
-        component: () => import("../views/bank_accounts/ReconciliationView.vue"),
+        component: () =>
+          import("../views/bank_accounts/ReconciliationView.vue"),
         meta: { pageTitle: "Reconcile Account", backPath: "/bank-accounts" },
+      },
+      {
+        path: "quotes",
+        name: "QuoteList",
+        component: () => import("../views/quotes/QuoteListView.vue"),
+        meta: { pageTitle: "Quotes" },
+      },
+      {
+        path: "quotes/new",
+        name: "QuoteCreate",
+        component: () => import("../views/quotes/QuoteFormView.vue"),
+        meta: { pageTitle: "New Quote", backPath: "/quotes" },
+      },
+      {
+        path: "quotes/:id/edit",
+        name: "QuoteEdit",
+        component: () => import("../views/quotes/QuoteFormView.vue"),
+        meta: { pageTitle: "Edit Quote", backPath: "/quotes" },
+      },
+      {
+        path: "purchase-orders",
+        name: "PurchaseOrderList",
+        component: () =>
+          import("../views/purchase_orders/PurchaseOrderListView.vue"),
+        meta: { pageTitle: "Purchase Orders" },
+      },
+      {
+        path: "purchase-orders/new",
+        name: "PurchaseOrderCreate",
+        component: () =>
+          import("../views/purchase_orders/PurchaseOrderFormView.vue"),
+        meta: { pageTitle: "New Purchase Order", backPath: "/purchase-orders" },
+      },
+      {
+        path: "purchase-orders/:id/edit",
+        name: "PurchaseOrderEdit",
+        component: () =>
+          import("../views/purchase_orders/PurchaseOrderFormView.vue"),
+        meta: {
+          pageTitle: "Edit Purchase Order",
+          backPath: "/purchase-orders",
+        },
+      },
+      {
+        path: "recurring",
+        name: "RecurringList",
+        component: () => import("../views/recurring/RecurringListView.vue"),
+        meta: { pageTitle: "Recurring Documents" },
+      },
+      {
+        path: "recurring/new",
+        name: "RecurringCreate",
+        component: () => import("../views/recurring/RecurringFormView.vue"),
+        meta: { pageTitle: "New Recurring Document", backPath: "/recurring" },
+      },
+      {
+        path: "recurring/:id/edit",
+        name: "RecurringEdit",
+        component: () => import("../views/recurring/RecurringFormView.vue"),
+        meta: { pageTitle: "Edit Recurring Document", backPath: "/recurring" },
+      },
+      {
+        path: "dunning",
+        name: "Dunning",
+        component: () => import("../views/dunning/DunningView.vue"),
+        meta: { pageTitle: "Dunning" },
       },
       {
         path: "journals",
@@ -305,6 +375,23 @@ const routes = [
               import("../views/accounting_periods/AccountingPeriodListView.vue"),
             meta: {
               pageTitle: "Accounting Periods",
+              backPath: "/settings",
+              requiresAdmin: true,
+            },
+          },
+          {
+            path: "opening-balances",
+            name: "OpeningBalances",
+            component: () =>
+              import("../views/settings/OpeningBalancesView.vue"),
+            meta: { pageTitle: "Opening Balances", backPath: "/settings" },
+          },
+          {
+            path: "audit-log",
+            name: "AuditLog",
+            component: () => import("../views/settings/AuditLogView.vue"),
+            meta: {
+              pageTitle: "Audit Trail",
               backPath: "/settings",
               requiresAdmin: true,
             },

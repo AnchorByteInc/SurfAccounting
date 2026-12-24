@@ -15,9 +15,13 @@ const password = ref("");
 const email = ref("");
 const resetToken = ref("");
 const newPassword = ref("");
+// The second step (M-17): the pending token the API issued instead of a session,
+// and the code that turns it into one.
+const mfaToken = ref("");
+const mfaCode = ref("");
 const error = ref(null);
 const message = ref(null);
-const view = ref("login"); // 'login', 'forgot', 'reset'
+const view = ref("login"); // 'login', 'mfa', 'forgot', 'reset'
 
 /**
  * The reset link carries its token in the fragment (`/login#token=…`), which a
@@ -57,7 +61,16 @@ const handleLogin = async () => {
   error.value = null;
   message.value = null;
   try {
-    await authStore.login(username.value, password.value);
+    const result = await authStore.login(username.value, password.value);
+    // The password was right but the account has a second factor: there is no
+    // session yet, only a token good for one call, so the screen asks for the
+    // code instead of going anywhere.
+    if (result?.mfa_required) {
+      mfaToken.value = result.mfa_token;
+      mfaCode.value = "";
+      view.value = "mfa";
+      return;
+    }
     router.push("/");
   } catch (err) {
     // The API says which of the three it is — a locked account, a disabled
@@ -65,6 +78,36 @@ const handleLogin = async () => {
     // person could act on.
     error.value = err.message || "Sign-in failed. Please try again.";
   }
+};
+
+/**
+ * The code step: six digits from the app, or one of the recovery codes handed out
+ * at enrolment. Both go to the same endpoint, and a recovery code is spent by
+ * being used, so there is nothing here to choose between.
+ */
+const handleVerifyMfa = async () => {
+  error.value = null;
+  message.value = null;
+  try {
+    await authStore.verifyMfa(mfaToken.value, mfaCode.value);
+    router.push("/");
+  } catch (err) {
+    // "That code is not correct. Enter the code the app is showing now." is worth
+    // showing as it came: a wrong digit and an expired attempt are different
+    // problems with different next steps.
+    error.value = err.message || "That code could not be checked.";
+  }
+};
+
+const backToSignIn = () => {
+  // The pending token is spent by going back, and the password is cleared so a
+  // half-finished sign-in does not sit in the form behind it.
+  view.value = "login";
+  mfaToken.value = "";
+  mfaCode.value = "";
+  password.value = "";
+  error.value = null;
+  message.value = null;
 };
 
 const handleForgotPassword = async () => {
@@ -175,6 +218,62 @@ const handleResetPassword = async () => {
           >
             Set up this installation
           </RouterLink>
+        </p>
+      </form>
+    </div>
+
+    <!-- Second factor: the code that turns the pending token into a session -->
+    <div v-if="view === 'mfa'" class="space-y-8 animate-fade-in">
+      <div>
+        <button
+          type="button"
+          @click="backToSignIn"
+          class="flex items-center text-primary font-bold mb-4 hover:translate-x-[-4px] transition-transform"
+        >
+          <span class="material-icons mr-1">arrow_back</span> Back to sign in
+        </button>
+        <h2 class="text-3xl font-extrabold text-on-surface">
+          Two-step verification
+        </h2>
+        <p class="mt-2 text-muted font-medium">
+          Enter the six-digit code from your authenticator app for
+          {{ username }}.
+        </p>
+      </div>
+
+      <form class="space-y-6" @submit.prevent="handleVerifyMfa">
+        <div class="form-group">
+          <label for="mfaCode" class="form-label">Verification code</label>
+          <input
+            id="mfaCode"
+            v-model="mfaCode"
+            name="mfaCode"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="32"
+            required
+            class="form-input"
+            placeholder="123456"
+          />
+          <p class="text-xs text-muted mt-2">
+            Lost the device? A recovery code works here too, and is used up when
+            it is entered.
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          class="btn-primary w-full py-3 text-lg font-bold shadow-lg"
+        >
+          Verify and sign in
+        </button>
+
+        <p v-if="error" class="text-center text-sm text-error font-bold">
+          {{ error }}
+        </p>
+        <p v-if="message" class="text-center text-sm text-success font-bold">
+          {{ message }}
         </p>
       </form>
     </div>

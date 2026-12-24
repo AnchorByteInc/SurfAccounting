@@ -22,6 +22,17 @@ class Customer(db.Model, BaseModel):
     # ledger's invoices in dollars.
     currency = db.Column(db.String(3), nullable=True)
 
+    #: The customer's own tax registration number, printed on their invoices
+    #: (M-15). A B2B invoice in the EU has to carry it.
+    tax_id = db.Column(db.String(60), nullable=True)
+    #: How many days this customer is given to pay, overriding the installation's
+    #: default (M-16). Unset means "use the default on the settings row".
+    payment_terms_days = db.Column(db.Integer, nullable=True)
+    #: The most this customer may owe at once (M-16). Unset means no limit. A
+    #: posting that would take them past it is refused unless an administrator
+    #: says otherwise, so the limit is a control rather than a hint.
+    credit_limit = db.Column(db.Numeric(precision=20, scale=4), nullable=True)
+
     @validates('currency')
     def normalize_currency_code(self, key, value):
         """Store the code in the upper case form the rest of the app compares against."""

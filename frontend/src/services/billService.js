@@ -21,8 +21,13 @@ export default {
   voidBill(id, data) {
     return api.post(`/bills/${id}/void`, data);
   },
-  approveBill(id) {
-    return api.post(`/bills/${id}/post`);
+  // Approves the bill. `overrideCreditLimit` is the administrator's deliberate
+  // decision to exceed the vendor's credit limit (M-16); the API checks the role,
+  // so the flag alone grants nothing.
+  approveBill(id, { overrideCreditLimit = false } = {}) {
+    return api.post(`/bills/${id}/post`, null, {
+      params: overrideCreditLimit ? { override_credit_limit: true } : undefined,
+    });
   },
   // The bill as the API renders it, for the copy the vendor is sent (M-07). It
   // comes back as a file rather than JSON, so axios has to keep the body a Blob

@@ -1,4 +1,5 @@
 import { mount, flushPromises } from "@vue/test-utils";
+import { createTestingPinia } from "@pinia/testing";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import InvoiceFormView from "../InvoiceFormView.vue";
 import invoiceService from "../../../services/invoiceService";
@@ -143,6 +144,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -161,6 +163,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -175,6 +178,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -201,6 +205,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -226,6 +231,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -254,6 +260,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -282,6 +289,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -304,6 +312,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -337,6 +346,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -382,6 +392,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -434,6 +445,7 @@ describe("InvoiceFormView.vue", () => {
     mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -488,6 +500,7 @@ describe("InvoiceFormView.vue", () => {
     mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -531,6 +544,7 @@ describe("InvoiceFormView.vue", () => {
     const wrapper = mount(InvoiceFormView, {
       global: {
         stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -641,7 +655,10 @@ describe("InvoiceFormView.vue", () => {
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 1 } });
 
     const wrapper = mount(InvoiceFormView, {
-      global: { stubs: ["RouterLink", "PaymentModal"] },
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
+      },
     });
     await flushPromises();
 
@@ -674,7 +691,10 @@ describe("InvoiceFormView.vue", () => {
     invoiceService.createInvoice.mockResolvedValue({ data: { id: 1 } });
 
     const wrapper = mount(InvoiceFormView, {
-      global: { stubs: ["RouterLink", "PaymentModal"] },
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
+      },
     });
     await flushPromises();
 
@@ -689,7 +709,10 @@ describe("InvoiceFormView.vue", () => {
 
   it("rounds each line to the invoice currency before taxing and summing it", async () => {
     const wrapper = mount(InvoiceFormView, {
-      global: { stubs: ["RouterLink", "PaymentModal"] },
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
+      },
     });
     await flushPromises();
 
@@ -717,7 +740,10 @@ describe("InvoiceFormView.vue", () => {
     });
 
     const wrapper = mount(InvoiceFormView, {
-      global: { stubs: ["RouterLink", "PaymentModal"] },
+      global: {
+        stubs: ["RouterLink", "PaymentModal"],
+        plugins: [createTestingPinia()],
+      },
     });
     await flushPromises();
 

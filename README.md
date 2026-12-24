@@ -6,16 +6,21 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
 
 - **Dashboard**: Get a quick overview of your financial health.
 - **Invoicing & Billing**: Create, manage, and track invoices for customers and bills from vendors.
+- **Quotes & Purchase Orders**: Offer a price and place an order as documents of their own, then convert the one the customer accepts into an invoice (or the order into the bill it becomes).
+- **Recurring Documents**: Put a retainer or a rent bill on a schedule; it generates the drafts and you review them.
+- **Dunning**: Chase an overdue invoice by letter level, with a cooling-off period between letters.
 - **Credit Notes**: Correct a posted invoice without erasing it — a numbered document that posts the mirror image of what it fixes and stays linked to it.
-- **Customer & Vendor Management**: Keep track of your business relationships.
+- **Customer & Vendor Management**: Keep track of your business relationships, including their tax registration number, payment terms and credit limit.
 - **Chart of Accounts**: Customize your accounting structure.
 - **General Journal**: Record and manage manual journal entries.
+- **Opening Balances**: Enter what the business already had when the books were opened, and post it as one balanced entry.
 - **Bank Accounts & Reconciliation**: Import a statement, match it against the ledger and agree the balance before closing the month.
 - **Payments**: Record payments against invoices and bills, or take a deposit before you know which document it settles and apply it later.
 - **Supporting Documents**: File the receipt or contract behind an invoice or a bill, and read it back with the record.
 - **PDF & E-mail**: Download any document as a PDF, and e-mail an invoice to the customer with that PDF attached.
-- **Reports**: Generate essential financial reports (Balance Sheet, Profit & Loss, Trial Balance, General Ledger, cash flow, A/R and A/P aging, customer and vendor statements, tax return).
+- **Reports**: Generate essential financial reports (Balance Sheet, Profit & Loss, Trial Balance, General Ledger, cash flow, A/R and A/P aging, customer and vendor statements, tax return), and close a fiscal year into retained earnings.
 - **Taxes**: Manage tax rates and tracking.
+- **Audit Trail**: Read every change the application has recorded — who made it, through which credential, and the before and after of each field.
 - **MCP Server**: Integrated Model Context Protocol server for AI-assisted accounting tasks.
 
 ## Scope
@@ -44,6 +49,14 @@ companies, or consolidated statements across them, needs a different product;
 combining exported snapshots outside the application is the supported answer. The
 decision, and what would have to change to revisit it, is recorded in
 [docs/issues-todo.md](docs/issues-todo.md#m-10).
+
+It is also deliberately a **bookkeeping and invoicing** product. **Inventory,
+payroll and fixed assets are not part of it**, and will not be: a business that
+needs them keeps stock in a stock system, runs payroll in a payroll product and
+depreciates its equipment there, and this application records the journal entries
+those systems produce. Saying so is the point — an installation that expects a
+payroll run will import a year of it into the wrong product first.
+
 
 ## Tech Stack
 
@@ -365,6 +378,23 @@ rest, and leaves rows the snapshot does not mention alone. A snapshot can be
 partial (`--exclude api_keys`), and the tables it does not cover are left
 untouched rather than emptied.
 
+### Recurring documents on a schedule
+
+There is no background scheduler in the application, so a recurring template is
+advanced by whoever asks for it: **Recurring → Generate what is due** in the SPA,
+or the same thing from a crontab:
+
+```bash
+# in the deployment's crontab, shortly after midnight
+5 0 * * * cd /app && python3 scripts/run_recurring.py
+```
+
+`--dry-run` prints what would be generated and writes nothing. What it generates
+are **drafts**: a draft posts nothing, so a run that fires on the wrong day costs
+an edit rather than an unwound ledger entry, and the person who reviews the
+invoices posts them through the ordinary lifecycle. A run catches up on periods it
+missed, and running it twice in a day does nothing the second time.
+
 ### Database Regeneration
 
 If the database (`data.sqlite`) is deleted or needs to be reset, use the `scripts/reset_db.py` script:
@@ -387,9 +417,13 @@ The application ships with these controls on by default:
   password the person choosing it has to meet (12+ characters, not their username
   or e-mail address, not a common password). The policy applies to every password
   the application sets.
-- **Two roles.** A member does the bookkeeping; an administrator additionally
-  manages users, API keys, settings, accounting periods and the data snapshot.
-  Those are refused for an API key even when an administrator minted it.
+- **Two roles, and what each member may change.** A member does the bookkeeping;
+  an administrator additionally manages users, API keys, settings, accounting
+  periods and the data snapshot. Those are refused for an API key even when an
+  administrator minted it. Within the bookkeeping, a member may be restricted to
+  the modules they work in and to an amount they may commit alone, so a junior
+  can raise invoices up to the figure the business is willing to let them commit
+  and no further.
 - **Scoped API keys.** A key is read-only unless it was created with the `write`
   scope, it always has an expiry, and only an administrator signed in with their
   own session can create or revoke one.
@@ -397,11 +431,16 @@ The application ships with these controls on by default:
   on use, signing out revokes the token, and a password change or reset ends every
   session at once. A disabled account is refused on the next request, not at the
   next sign-in.
+- **A second factor when you want one.** Any account can enrol an authenticator
+  app. Once it is on, a correct password returns a pending token that can do
+  exactly one thing — be exchanged with a code for a session — and one-time
+  recovery codes (stored only as hashes) get you back in if the device is lost.
 - **Throttled sign-in.** Repeated failures lock the account for a doubling delay,
   and nginx rate-limits the sign-in routes per address.
 - **An audit trail.** Every change is recorded in `audit_log` with the actor, the
-  credential, the API key and the field-level before/after. The table is
-  append-only and a data snapshot never replaces it.
+  credential, the API key and the field-level before/after, and can be read back
+  under **Settings → Audit Trail**. The table is append-only and a data snapshot
+  never replaces it.
 - **Hardened defaults.** Signing keys are required outside `FLASK_ENV=development`,
   CORS is an allow-list, security headers are set by the application as well as by
   nginx, credentials never travel in a URL, and the access logs record the path

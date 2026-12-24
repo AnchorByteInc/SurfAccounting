@@ -98,6 +98,25 @@ const sections = [
     adminOnly: true,
   },
   {
+    key: "opening-balances",
+    icon: "flag",
+    title: "Opening Balances",
+    description:
+      "Enter what the business already had when these books were opened, and post it as one balanced entry.",
+    to: "/settings/opening-balances",
+    action: "Open Opening Balances",
+  },
+  {
+    key: "audit-log",
+    icon: "history",
+    title: "Audit Trail",
+    description:
+      "Every change, who made it, through which credential, and the before and after of each field.",
+    to: "/settings/audit-log",
+    action: "Read the Trail",
+    adminOnly: true,
+  },
+  {
     key: "account",
     icon: "account_circle",
     title: "Your Account",

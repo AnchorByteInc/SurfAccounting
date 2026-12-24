@@ -135,4 +135,94 @@ describe("LoginView.vue", () => {
     // Shown once: reading it takes it away.
     expect(sessionStorage.getItem("session_notice")).toBeNull();
   });
+
+  // ---- The second factor (M-17) -------------------------------------------
+
+  const signInWithCodeChallenge = async () => {
+    const wrapper = mountView();
+    const authStore = useAuthStore();
+    // The password was right, but the account has a factor on: no session yet,
+    // only a pending token good for one call.
+    authStore.login = vi.fn().mockResolvedValue({
+      mfa_required: true,
+      mfa_token: "pending-token",
+      expires_in: 300,
+    });
+
+    await wrapper.find("input#username").setValue("ada");
+    await wrapper.find("input#password").setValue("secret123");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    return { wrapper, authStore };
+  };
+
+  it("asks for a code when the account has a second factor", async () => {
+    const { wrapper } = await signInWithCodeChallenge();
+
+    expect(wrapper.find("input#mfaCode").exists()).toBe(true);
+    expect(wrapper.text()).toContain("Two-step verification");
+    expect(wrapper.text()).toContain("recovery code");
+    // Nothing was stored, so the screen stays here.
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("verifies the code and stores the session it answers with", async () => {
+    const { wrapper, authStore } = await signInWithCodeChallenge();
+    authStore.verifyMfa = vi.fn().mockResolvedValue({ username: "ada" });
+
+    await wrapper.find("input#mfaCode").setValue("123456");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(authStore.verifyMfa).toHaveBeenCalledWith("pending-token", "123456");
+    expect(mockPush).toHaveBeenCalledWith("/");
+  });
+
+  it("accepts a recovery code in place of the six digits", async () => {
+    const { wrapper, authStore } = await signInWithCodeChallenge();
+    authStore.verifyMfa = vi.fn().mockResolvedValue({ username: "ada" });
+
+    await wrapper.find("input#mfaCode").setValue("abcd-efghij");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(authStore.verifyMfa).toHaveBeenCalledWith(
+      "pending-token",
+      "abcd-efghij",
+    );
+  });
+
+  it("shows the API's sentence for a wrong code and stays on the step", async () => {
+    const { wrapper, authStore } = await signInWithCodeChallenge();
+    authStore.verifyMfa = vi
+      .fn()
+      .mockRejectedValue(
+        new Error(
+          "That code is not correct. Enter the code the app is showing now.",
+        ),
+      );
+
+    await wrapper.find("input#mfaCode").setValue("000000");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(wrapper.find(".text-error").text()).toBe(
+      "That code is not correct. Enter the code the app is showing now.",
+    );
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the sign-in form, with the password cleared", async () => {
+    const { wrapper } = await signInWithCodeChallenge();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("Back to sign in"))
+      .trigger("click");
+
+    expect(wrapper.find("input#mfaCode").exists()).toBe(false);
+    expect(wrapper.find("input#username").element.value).toBe("ada");
+    expect(wrapper.find("input#password").element.value).toBe("");
+  });
 });

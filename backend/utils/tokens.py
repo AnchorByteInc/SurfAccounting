@@ -63,10 +63,20 @@ def revoke(decoded, token_type='access'):
 
 
 def decode(raw_token, *, refresh=False):
-    """Decode a token without raising, returning `None` when it is not valid."""
+    """Decode a token without raising, returning `None` when it is not usable.
+
+    `refresh` says which *kind* of token the caller is holding. The two kinds are
+    signed the same way, so a token that decodes but is the wrong kind is as
+    useless to the caller as one that does not decode at all — and answering
+    `None` for both is what the sign-out path relies on.
+    """
     if not raw_token:
         return None
     try:
-        return decode_token(raw_token, allow_expired=False, refresh=refresh)
+        decoded = decode_token(raw_token, allow_expired=False)
     except Exception:
         return None
+
+    if bool(refresh) != (decoded.get('type') == 'refresh'):
+        return None
+    return decoded

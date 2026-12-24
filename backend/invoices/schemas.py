@@ -58,6 +58,9 @@ class InvoiceSchema(ma.SQLAlchemyAutoSchema):
     #: payment validation at all (F-02).
     status = fields.String(dump_only=True)
     notes = fields.String(required=False, allow_none=True)
+    #: Optional: an invoice left without one falls due on the customer's payment
+    #: terms, counted from its issue date (M-16).
+    due_date = fields.Date(required=False, allow_none=True)
     #: Set by the void endpoint, which is what dates the reversing entry.
     cancelled_date = fields.Date(dump_only=True)
     # The currency the customer was billed in, and the rate it is converted at.

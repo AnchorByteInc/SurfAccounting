@@ -75,6 +75,11 @@ REDACTED_FIELDS = frozenset({
     'reset_token',
     'key_hash',
     'token_version',
+    # A working second factor is a credential: a TOTP secret in the trail is a
+    # second factor an administrator reading the trail could use, and the recovery
+    # codes are passwords by another name (M-17).
+    'mfa_secret',
+    'mfa_recovery_codes',
 })
 
 #: Bookkeeping columns that are not a change worth a row of their own.

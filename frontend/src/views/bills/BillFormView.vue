@@ -18,6 +18,16 @@
       </template>
     </div>
 
+    <!-- The vendor's ceiling, said before the approval is attempted rather than
+         after it is refused (M-16). Only while the bill is still a draft: once it
+         is approved the limit has either been applied or knowingly exceeded. -->
+    <CreditLimitNotice
+      v-if="isBillEditable"
+      :check="creditLimit"
+      kind="bill"
+      :currency="baseCurrency"
+    />
+
     <form @submit.prevent="saveBill">
       <!-- `fieldset[disabled]` switches off every control below it at once, so
            the lines cannot be edited either. -->
@@ -309,6 +319,7 @@ import { useRoute, useRouter } from "vue-router";
 import billService from "../../services/billService";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import AttachmentPanel from "../../components/AttachmentPanel.vue";
+import CreditLimitNotice from "../../components/CreditLimitNotice.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
@@ -319,8 +330,10 @@ import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { creditLimitCheck, creditLimitRefusal } from "../../utils/creditLimit";
 import { billStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { useAuthStore } from "../../stores/auth";
 import {
   canVoid,
   isEditable,
@@ -329,6 +342,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const authStore = useAuthStore();
 
 const isEdit = computed(() => !!route.params.id);
 const isPaymentModalOpen = ref(false);
@@ -425,6 +439,24 @@ const convertedTotal = computed(
   () =>
     totals.value.total *
     (hasExchangeRate.value ? Number(bill.exchange_rate) : 1),
+);
+
+// The vendor this bill is being entered for, from the list the picker was filled
+// from — the API does not nest the vendor in a bill the way it nests a customer
+// in an invoice.
+const selectedVendor = computed(
+  () => vendors.value.find((vendor) => vendor.id === bill.vendor_id) || null,
+);
+
+// Whether approving this bill would take what we owe the vendor past their credit
+// limit (M-16). Compared in the ledger's currency, which is what the limit and
+// the vendor's balance are stated in.
+const creditLimit = computed(() =>
+  creditLimitCheck(
+    selectedVendor.value,
+    convertedTotal.value,
+    baseCurrency.value,
+  ),
 );
 
 const fetchSettings = async () => {
@@ -552,13 +584,43 @@ const approveBill = async () => {
     await fetchBill();
   } catch (error) {
     console.error("Failed to approve bill:", error);
-    alert(
-      "Failed to approve bill: " +
-        (error.response?.data?.message || error.message),
-    );
+    // The vendor's credit limit is the one refusal an administrator can decide to
+    // exceed (M-16), so it is offered as a second, explicit step rather than
+    // reported as a failure.
+    if (!(await approvePastCreditLimit(error))) {
+      alert(apiErrorMessage(error, "Failed to approve bill."));
+    }
   } finally {
     isSubmitting.value = false;
   }
+};
+
+/**
+ * Ask an administrator whether to approve the bill past the vendor's credit
+ * limit, and do it if they say yes.
+ *
+ * Returns whether the approval was retried, so the caller does not report the
+ * original refusal as well.
+ */
+const approvePastCreditLimit = async (error) => {
+  const refusal = creditLimitRefusal(error);
+  if (!refusal || !authStore.isAdmin) return false;
+
+  const proceed = confirm(
+    `${refusal.message}\n\nApprove it anyway? This exceeds the credit limit the business set for this vendor.`,
+  );
+  // Declining is still an answer: the refusal has been read in the dialog, so it
+  // is not repeated as an alert on top.
+  if (!proceed) return true;
+
+  try {
+    await billService.approveBill(bill.id, { overrideCreditLimit: true });
+    await fetchBill();
+  } catch (retryError) {
+    console.error("Failed to override the credit limit:", retryError);
+    alert(apiErrorMessage(retryError, "Failed to approve bill."));
+  }
+  return true;
 };
 
 const voidBillAction = async () => {

@@ -21,6 +21,24 @@ credit_note_line_taxes = db.Table('credit_note_line_taxes',
     db.Column('tax_id', db.Integer, db.ForeignKey('taxes.id'), primary_key=True)
 )
 
+# Association tables for the documents that price lines without posting them
+# (M-14): a quote, a purchase order and a recurring template charge or incur the
+# same tax an invoice or a bill does, so their lines carry taxes the same way.
+quote_line_taxes = db.Table('quote_line_taxes',
+    db.Column('quote_line_id', db.Integer, db.ForeignKey('quote_lines.id'), primary_key=True),
+    db.Column('tax_id', db.Integer, db.ForeignKey('taxes.id'), primary_key=True)
+)
+
+purchase_order_line_taxes = db.Table('purchase_order_line_taxes',
+    db.Column('purchase_order_line_id', db.Integer, db.ForeignKey('purchase_order_lines.id'), primary_key=True),
+    db.Column('tax_id', db.Integer, db.ForeignKey('taxes.id'), primary_key=True)
+)
+
+recurring_document_line_taxes = db.Table('recurring_document_line_taxes',
+    db.Column('recurring_document_line_id', db.Integer, db.ForeignKey('recurring_document_lines.id'), primary_key=True),
+    db.Column('tax_id', db.Integer, db.ForeignKey('taxes.id'), primary_key=True)
+)
+
 class Tax(db.Model, BaseModel):
     __tablename__ = 'taxes'
     

@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import db
 from ..models.invoice import Invoice, InvoiceLine
 from ..models.settings import Settings
+from ..services.credit_service import CreditLimitExceeded
 from ..services.document_pdf_service import (
     document_total,
     format_money,
@@ -22,9 +23,9 @@ from ..services.invoice_service import (
     void_invoice,
 )
 from ..utils.audit import record
-from ..utils.errors import describe_integrity_error
+from ..utils.errors import credit_limit_refusal, describe_integrity_error
 from ..utils.mailer import is_configured, send_email
-from ..utils.query import document_number_order, parse_status_filter
+from ..utils.query import document_number_order, parse_flag, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import invoice_line_schema, invoice_lines_schema, invoice_schema, invoices_schema
 
@@ -165,12 +166,22 @@ def void_invoice_endpoint(id):
 @invoices_bp.route('/invoices/<int:id>/post', methods=['POST'])
 def post_invoice_endpoint(id):
     try:
-        invoice = post_invoice(id)
+        # `?override_credit_limit=true` is the administrator's deliberate decision
+        # to post past a customer's credit limit; the service checks the role
+        # (M-16), so the flag alone grants nothing.
+        invoice = post_invoice(
+            id,
+            override_credit_limit=parse_flag(request.args.get('override_credit_limit')),
+        )
         db.session.commit()
         return invoice_schema.jsonify(invoice), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except CreditLimitExceeded as e:
+        db.session.rollback()
+        return credit_limit_refusal(e)
     except ValueError as e:
+        db.session.rollback()
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()

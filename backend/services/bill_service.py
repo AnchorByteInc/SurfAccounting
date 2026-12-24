@@ -14,6 +14,7 @@ from ..models.bill import Bill
 from ..models.document import LEDGER_STATUSES
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..models.vendor import Vendor
+from ..utils.authz import check_approval_limit
 from ..utils.currency import get_base_currency, to_base_money
 from ..utils.ledger import (
     BILL_MODULE,
@@ -31,9 +32,10 @@ from ..utils.validation import (
     validate_non_negative_amount,
     validate_positive_amount,
 )
+from .credit_service import ensure_within_credit_limit
 
 
-def post_bill(bill_id):
+def post_bill(bill_id, override_credit_limit=False):
     """
     Finalizes a bill:
     3.4.2 Generate journal entry (Debit Expense, Credit A/P)
@@ -58,6 +60,12 @@ def post_bill(bill_id):
     
     if bill.status != 'draft':
         raise ValueError(f"Bill {bill.bill_number} is already approved or cancelled")
+
+    # Approving a bill commits the business (M-11) and creates the payable, so the
+    # account's approval limit and the vendor's credit limit are both checked here
+    # (M-16) — the same place an invoice checks them.
+    check_approval_limit(bill.total, f"bill {bill.bill_number}")
+    ensure_within_credit_limit(bill, override=override_credit_limit)
 
     # A foreign bill cannot be posted until its rate is known: the ledger has to
     # be debited in the functional currency, and guessing one would post an
@@ -145,6 +153,10 @@ def sync_bill_gl(bill_id, delete=False):
         # Update header
         journal_entry.date = bill.issue_date
         journal_entry.memo = f"Bill {bill.bill_number}"
+        # `BILL-` in front of the bill's own number, exactly as an invoice's entry
+        # is `INV-` in front of its number: the reference names the document it
+        # came from, whether that number is the vendor's or one this application
+        # assigned.
         journal_entry.reference = f"BILL-{bill.bill_number}"
         journal_entry.vendor_id = bill.vendor_id
 

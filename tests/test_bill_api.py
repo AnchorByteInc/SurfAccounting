@@ -189,4 +189,5 @@ def test_create_bill_missing_data(client, auth_headers):
     # Marshmallow returns error for required fields
     assert 'vendor_id' in json_data
     assert 'issue_date' in json_data
-    assert 'due_date' in json_data
+    # `due_date` is no longer required: it defaults from the customer's payment
+    # terms (M-16), so only the fields the document cannot exist without are.

@@ -47,6 +47,33 @@ def get_users():
     users = User.query.all()
     return jsonify(user_list_schema.dump(users)), 200
 
+
+@settings_bp.route('/permissions', methods=['GET'])
+def get_permissions():
+    """The modules an account can be granted write rights on (M-11).
+
+    Served rather than hard-coded in the SPA so the settings screen cannot offer a
+    module the API does not enforce, and so a member can see what their own
+    account may do without guessing from the buttons that disappear.
+    """
+    from ..utils.authz import WRITE_MODULES
+
+    user = getattr(g, 'current_user', None)
+    return jsonify({
+        "modules": [
+            {
+                "key": key,
+                "label": label,
+                "granted": True if user is None else user.can_write(key),
+            }
+            for key, label in WRITE_MODULES.items()
+        ],
+        "approval_limit": (
+            None if user is None or user.approval_limit_value() is None
+            else str(user.approval_limit_value())
+        ),
+    }), 200
+
 @settings_bp.route('/users', methods=['POST'])
 def create_user():
     data = request.get_json(silent=True)
@@ -80,6 +107,57 @@ def create_user():
         # sentence, not a schema (S-14).
         current_app.logger.exception("Could not create user %r", username)
         return jsonify({"message": "The user could not be created."}), 400
+
+@settings_bp.route('/users/<int:id>', methods=['PUT'])
+def update_user(id):
+    """Change who a user is, what they may write and what they may approve (M-11).
+
+    Before this, an account was created once and could only be deleted: a member
+    could not be made an administrator, a new colleague could not be restricted to
+    the modules they actually work in, and nobody could set an approval limit. The
+    rules that already existed for deletion are applied here too — the installation
+    always keeps an administrator — and a password sent here goes through the same
+    policy as everywhere else.
+    """
+    user = db.get_or_404(User, id)
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"message": "No input data provided"}), 400
+
+    password = data.pop('password', None)
+    if password:
+        try:
+            validate_password(password, username=data.get('username', user.username),
+                              email=data.get('email', user.email))
+        except ValueError as error:
+            return jsonify({"message": str(error)}), 400
+
+    # Demoting or disabling the only administrator locks the installation out of
+    # its own administration, exactly as deleting them would (S-02).
+    if (
+        data.get('is_admin') is False
+        and user.is_admin
+        and User.query.filter_by(is_admin=True).count() <= 1
+    ):
+        return jsonify({
+            "message": "This is the only administrator, so it cannot stop being one. "
+                       "Make another user an administrator first."
+        }), 400
+
+    try:
+        updated = user_schema.load(data, instance=user, partial=True)
+        if password:
+            updated.set_password(password)
+        db.session.commit()
+        return user_schema.jsonify(updated), 200
+    except ValidationError as err:
+        db.session.rollback()
+        return jsonify(err.messages), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Could not update user %r", id)
+        return jsonify({"message": "The user could not be updated."}), 400
+
 
 @settings_bp.route('/users/<int:id>', methods=['DELETE'])
 def delete_user(id):

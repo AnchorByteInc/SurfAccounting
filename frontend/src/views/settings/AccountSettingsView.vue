@@ -40,6 +40,9 @@
     <!-- The password -->
     <ChangePasswordCard />
 
+    <!-- The second factor (M-17) -->
+    <MfaCard />
+
     <!-- Signing out -->
     <section class="card">
       <h2 class="text-xl font-bold mb-2">Sign out</h2>
@@ -66,6 +69,7 @@
 import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import ChangePasswordCard from "../../components/ChangePasswordCard.vue";
+import MfaCard from "../../components/MfaCard.vue";
 import { useAuthStore } from "../../stores/auth";
 import { formatDate, formatDateTime } from "../../utils/dates";
 

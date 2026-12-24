@@ -40,6 +40,9 @@ describe("SettingsView.vue", () => {
     expect(destinations(wrapper)).toEqual([
       "/settings/accounts",
       "/settings/taxes",
+      // Opening the books is a posting, not a configuration change, so it is a
+      // member's to do.
+      "/settings/opening-balances",
       "/settings/account",
     ]);
   });
@@ -55,6 +58,8 @@ describe("SettingsView.vue", () => {
       "/settings/users",
       "/settings/api-keys",
       "/settings/data-transfer",
+      "/settings/opening-balances",
+      "/settings/audit-log",
       "/settings/account",
     ]);
   });

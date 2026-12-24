@@ -22,7 +22,6 @@ from datetime import date
 from ..extensions import db
 from ..models.account import Account
 from ..models.credit_note import (
-    CREDIT_NOTE_NUMBER_PREFIX,
     POSTED_STATUSES,
     CreditNote,
 )
@@ -31,6 +30,8 @@ from ..models.invoice import Invoice
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..services.invoice_service import update_customer_balance
 from ..services.payment_service import resolve_ar_account
+from ..utils.authz import check_approval_limit
+from ..utils.configuration import document_prefix
 from ..utils.currency import get_base_currency, to_base_money
 from ..utils.ledger import (
     CREDIT_NOTE_MODULE,
@@ -74,9 +75,10 @@ def _credit_note_reference(note):
     as it stands; a note imported with a number of its own gets the prefix added.
     """
     number = note.credit_note_number or ''
-    if number.startswith(f'{CREDIT_NOTE_NUMBER_PREFIX}-'):
+    prefix = document_prefix('credit_note')
+    if number.startswith(f'{prefix}-'):
         return number
-    return f'{CREDIT_NOTE_NUMBER_PREFIX}-{number}'
+    return f'{prefix}-{number}'
 
 
 def sync_credit_note_journal(note, delete=False):
@@ -225,6 +227,10 @@ def post_credit_note(note_id):
             f"Credit note {note.credit_note_number} has no value, and a credit note "
             "with no value corrects nothing."
         )
+
+    # Posting the note commits the business to giving the money back, so it is a
+    # commitment like any other (M-11).
+    check_approval_limit(note.total, f"credit note {note.credit_note_number}")
 
     # A foreign note cannot be posted until its rate is known: the ledger has to be
     # debited in the functional currency, and guessing a rate would credit back an

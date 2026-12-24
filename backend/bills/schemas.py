@@ -48,6 +48,10 @@ class BillSchema(ma.SQLAlchemyAutoSchema):
     bill_number = fields.String(required=True, validate=validate.Length(min=1, max=50))
     #: Owned by the lifecycle endpoints (`/post`, `/void`); see `InvoiceSchema`.
     status = fields.String(dump_only=True)
+    #: Optional: a bill left without one falls due on the vendor's payment terms,
+    #: counted from its issue date (M-16).
+    due_date = fields.Date(required=False, allow_none=True)
+    notes = fields.String(required=False, allow_none=True)
     #: Set by the void endpoint, which is what dates the reversing entry.
     cancelled_date = fields.Date(dump_only=True)
     subtotal = fields.Decimal(dump_only=True)

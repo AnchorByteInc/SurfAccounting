@@ -21,8 +21,13 @@ export default {
   voidInvoice(id, data) {
     return api.post(`/invoices/${id}/void`, data);
   },
-  approveInvoice(id) {
-    return api.post(`/invoices/${id}/post`);
+  // Posts the invoice. `overrideCreditLimit` is the administrator's deliberate
+  // decision to exceed the customer's credit limit (M-16); the API checks the
+  // role, so the flag alone grants nothing.
+  approveInvoice(id, { overrideCreditLimit = false } = {}) {
+    return api.post(`/invoices/${id}/post`, null, {
+      params: overrideCreditLimit ? { override_credit_limit: true } : undefined,
+    });
   },
   // Marks an approved invoice as sent to the customer. The ledger entry was
   // already posted on approval, so this has no financial impact.

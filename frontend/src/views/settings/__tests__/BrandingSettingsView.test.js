@@ -105,4 +105,90 @@ describe("BrandingSettingsView.vue", () => {
     );
     expect(push).not.toHaveBeenCalled();
   });
+
+  // ---- Documents & compliance (M-15) --------------------------------------
+
+  const complianceSettings = {
+    ...existingSettings,
+    tax_registration_number: "GB123456789",
+    payment_terms_days: 14,
+    invoice_terms: "Payment is due within 14 days.",
+    invoice_footer: "Thank you for your business.",
+    fiscal_year_start_month: 4,
+    invoice_number_prefix: "INV",
+    credit_note_number_prefix: "CN",
+    quote_number_prefix: "QUO",
+    purchase_order_number_prefix: "PO",
+  };
+
+  it("carries the compliance fields back to the API", async () => {
+    settingsService.updateSettings.mockResolvedValue({
+      data: complianceSettings,
+    });
+
+    const wrapper = await mountView([complianceSettings]);
+    await submit(wrapper);
+
+    expect(settingsService.updateSettings).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        tax_registration_number: "GB123456789",
+        payment_terms_days: 14,
+        invoice_terms: "Payment is due within 14 days.",
+        invoice_footer: "Thank you for your business.",
+        fiscal_year_start_month: 4,
+        invoice_number_prefix: "INV",
+        credit_note_number_prefix: "CN",
+        quote_number_prefix: "QUO",
+        purchase_order_number_prefix: "PO",
+      }),
+    );
+  });
+
+  it("starts a new settings row from a valid document configuration", async () => {
+    settingsService.createSettings.mockResolvedValue({
+      data: { ...existingSettings, id: 7 },
+    });
+
+    const wrapper = await mountView([]);
+    await submit(wrapper);
+
+    // A prefix is printed on the document and parsed back off it, so a blank one
+    // would be refused: the form starts from the model's own defaults.
+    expect(settingsService.createSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_terms_days: 30,
+        fiscal_year_start_month: 1,
+        invoice_number_prefix: "INV",
+        credit_note_number_prefix: "CN",
+        quote_number_prefix: "QUO",
+        purchase_order_number_prefix: "PO",
+      }),
+    );
+  });
+
+  it("explains what the compliance fields do", async () => {
+    const wrapper = await mountView([complianceSettings]);
+
+    expect(wrapper.text()).toContain("Documents & compliance");
+    expect(wrapper.text()).toContain("VAT");
+    expect(wrapper.text()).toContain("every page");
+    expect(wrapper.text()).toContain("only documents numbered from now on");
+
+    [
+      "tax_registration_number",
+      "payment_terms_days",
+      "fiscal_year_start_month",
+      "invoice_terms",
+      "invoice_footer",
+      "invoice_number_prefix",
+      "credit_note_number_prefix",
+      "quote_number_prefix",
+      "purchase_order_number_prefix",
+    ].forEach((id) => {
+      expect(wrapper.find(`#${id}`).exists()).toBe(true);
+    });
+
+    expect(wrapper.find("#fiscal_year_start_month").element.value).toBe("4");
+  });
 });

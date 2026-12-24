@@ -21,6 +21,9 @@ PUBLIC_ENDPOINTS = frozenset({
     # asks whether it has been before it has a token (S-01).
     'setup.setup_status',
     'setup.complete_setup',
+    # The second factor is checked before there is a session: the caller holds a
+    # token that says "this password was right, now prove the code" (M-17).
+    'auth.verify_mfa',
     # Branding images are rendered in <img> tags, which cannot send an
     # Authorization header, so the logo endpoint stays public.
     'settings.get_logo',
@@ -160,6 +163,16 @@ def register_request_gate(app):
 
         claims = get_jwt()
         identity = get_jwt_identity()
+
+        # A token that only proves the first factor is good for one thing: the
+        # endpoint that checks the second one (M-17). Everywhere else it is
+        # refused, so a password alone never becomes a session.
+        if claims.get('mfa_pending') and request.endpoint != 'auth.verify_mfa':
+            return jsonify({
+                "msg": "Finish signing in with your second factor.",
+                "error": "mfa_required",
+            }), 401
+
         user = User.query.filter_by(username=identity).first()
         if user is None:
             return jsonify({"msg": "User not found"}), 401
@@ -314,18 +327,24 @@ def register_blueprints(app):
     from .accounts import accounts_bp
     from .api_keys import api_keys_bp
     from .attachments import attachments_bp
+    from .audit import audit_bp
     from .auth import auth_bp
     from .bank_accounts import bank_accounts_bp
     from .bills import bills_bp
     from .credit_notes import credit_notes_bp
     from .customers import customers_bp
     from .dashboard import dashboard_bp
+    from .dunning import dunning_bp
     from .fx import fx_bp
     from .invoices import invoices_bp
     from .items import items_bp
     from .journals import journals_bp
+    from .opening_balances import opening_balances_bp
     from .payments import payments_bp
+    from .purchase_orders import purchase_orders_bp
+    from .quotes import quotes_bp
     from .reconciliations import reconciliations_bp
+    from .recurring import recurring_bp
     from .reports import reports_bp
     from .settings import settings_bp
     from .setup import setup_bp
@@ -340,13 +359,16 @@ def register_blueprints(app):
         vendors_bp,
         invoices_bp,
         credit_notes_bp,
+        quotes_bp,
         accounts_bp,
         bills_bp,
+        purchase_orders_bp,
         bank_accounts_bp,
         reconciliations_bp,
         attachments_bp,
         settings_bp,
         journals_bp,
+        opening_balances_bp,
         payments_bp,
         dashboard_bp,
         reports_bp,
@@ -356,6 +378,9 @@ def register_blueprints(app):
         items_bp,
         api_keys_bp,
         transfer_bp,
+        audit_bp,
+        recurring_bp,
+        dunning_bp,
     ):
         app.register_blueprint(blueprint, url_prefix='/api')
 

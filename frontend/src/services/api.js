@@ -33,9 +33,14 @@ api.interceptors.request.use((config) => {
  * They are handed back to the screen that made the request so it can show the
  * API's own wording. Redirecting to the sign-in page instead is why a mistyped
  * password used to look like nothing had happened at all.
+ *
+ * `/auth/mfa/verify` belongs here for the same reason (M-17): its `401` says the
+ * pending token expired or its account changed, and the person is already on the
+ * code screen, where that sentence belongs.
  */
 const CREDENTIAL_PATHS = [
   "/auth/login",
+  "/auth/mfa/verify",
   "/auth/refresh",
   "/auth/forgot-password",
   "/auth/reset-password",

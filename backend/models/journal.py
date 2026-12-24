@@ -83,6 +83,14 @@ class JournalEntry(AuthoredMixin, db.Model, BaseModel):
     vendor = db.relationship('Vendor', backref='journal_entries')
     customer = db.relationship('Customer', backref='journal_entries')
 
+    def total_debit(self):
+        """The size of this entry: the debit side, which equals the credit side.
+
+        One number for "how big is this posting", which the approval limit needs
+        and which the entry's own screen shows next to the balance.
+        """
+        return sum((to_decimal(line.debit or 0) for line in self.lines), Decimal('0.00'))
+
     def is_balanced(self):
         """2.2.14 Enforce debit/credit balance validation method"""
         debits = sum(to_decimal(line.debit or 0) for line in self.lines)

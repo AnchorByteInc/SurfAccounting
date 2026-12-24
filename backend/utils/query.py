@@ -33,3 +33,19 @@ def parse_status_filter(raw_status):
     if not raw_status:
         return []
     return [status.strip() for status in raw_status.split(",") if status.strip()]
+
+
+#: What a query string counts as "yes".
+TRUTHY = frozenset({'1', 'true', 'yes', 'on'})
+
+
+def parse_flag(raw_value):
+    """Read a query-string flag as a boolean.
+
+    `?dry_run=1`, `?dry_run=true` and `?dry_run=` are all written by clients in
+    the wild, and a flag that only understood one of them would silently do the
+    opposite of what was asked. Anything not listed is false.
+    """
+    if raw_value is None:
+        return False
+    return str(raw_value).strip().lower() in TRUTHY

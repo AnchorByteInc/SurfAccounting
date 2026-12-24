@@ -34,6 +34,7 @@ from ..models.payment import Payment, VendorPayment
 from ..services.bill_service import update_vendor_balance
 from ..services.fx_service import get_fx_account
 from ..services.invoice_service import update_customer_balance
+from ..utils.authz import check_approval_limit
 from ..utils.currency import to_base_money
 from ..utils.ledger import (
     PAYMENT_MODULE,
@@ -366,6 +367,9 @@ def apply_payment(amount, date_paid, customer_id, invoice_id=None, method='Cash'
     """
     validate_date_is_open(date_paid)
     validate_positive_amount(amount, "Payment amount")
+    # A payment moves money, so it is a commitment like a posting: an account with
+    # an approval limit may not move more than it at once (M-11).
+    check_approval_limit(amount, "payment")
     amount = to_base_money(amount)
 
     if settlement_amount is not None:
@@ -414,6 +418,7 @@ def apply_vendor_payment(amount, date_paid, vendor_id, bill_id=None, method='Cas
     """
     validate_date_is_open(date_paid)
     validate_positive_amount(amount, "Vendor payment amount")
+    check_approval_limit(amount, "vendor payment")
     amount = to_base_money(amount)
 
     if settlement_amount is None:

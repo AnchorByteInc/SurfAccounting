@@ -33,6 +33,16 @@
       </template>
     </div>
 
+    <!-- The customer's ceiling, said before the posting is attempted rather than
+         after it is refused (M-16). Only while the document is still a draft: once
+         it is posted the limit has either been applied or knowingly exceeded. -->
+    <CreditLimitNotice
+      v-if="isInvoiceEditable"
+      :check="creditLimit"
+      kind="invoice"
+      :currency="baseCurrency"
+    />
+
     <form @submit.prevent="saveInvoice">
       <!-- `fieldset[disabled]` switches off every control below it at once, so
            the lines cannot be edited either. -->
@@ -325,6 +335,7 @@ import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
 import PaymentModal from "../../components/PaymentModal.vue";
 import AttachmentPanel from "../../components/AttachmentPanel.vue";
+import CreditLimitNotice from "../../components/CreditLimitNotice.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";
@@ -335,6 +346,7 @@ import { invoiceNextAction } from "../../utils/invoiceWorkflow";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { creditLimitCheck } from "../../utils/creditLimit";
 import { roundMoney } from "../../utils/money";
 import {
   canDelete,
@@ -457,6 +469,27 @@ const totals = computed(() => {
 // A zero-value invoice is issued for documentation purposes only: it owes
 // nothing, so approving it creates no general ledger entry.
 const isZeroValue = computed(() => totals.value.total === 0);
+
+// The customer the invoice is being written for, taken from the list the picker
+// was filled from and falling back to the record the API nests in the invoice.
+const selectedCustomer = computed(
+  () =>
+    customers.value.find((customer) => customer.id === invoice.customer_id) ||
+    invoice.customer ||
+    null,
+);
+
+// Whether posting this invoice would take the customer past their credit limit
+// (M-16). Compared in the ledger's currency, because that is the currency the
+// limit is stated in — a foreign invoice's `posted` total is what the customer
+// will actually owe.
+const creditLimit = computed(() =>
+  creditLimitCheck(
+    selectedCustomer.value,
+    totals.value.posted,
+    baseCurrency.value,
+  ),
+);
 
 // A posted invoice is frozen: its amounts are already in the ledger, so the API
 // refuses a rewrite and the form turns read-only (see utils/documentWorkflow).

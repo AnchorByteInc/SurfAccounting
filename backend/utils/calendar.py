@@ -10,11 +10,18 @@ period starts and ends.
 
 from datetime import date, timedelta
 
-#: The fiscal year the books are cut on. The application keeps calendar years —
-#: `Settings` has no fiscal-year start — but every caller asks here rather than
-#: assuming January, so introducing a different year end later is a change to
-#: these three functions and nothing else.
-FISCAL_YEAR_START_MONTH = 1
+
+def fiscal_year_start_month():
+    """The month this installation's fiscal year starts in (M-15).
+
+    Read from the settings row rather than assumed, so an installation whose year
+    runs April to March gets the right bounds everywhere the year is cut — the
+    year-end close, the opening balances and the reports. The fallback keeps this
+    module usable without an application context (a migration, a script).
+    """
+    from .configuration import fiscal_year_start_month as configured
+
+    return configured()
 
 
 def month_start(day):
@@ -55,13 +62,53 @@ def trailing_months(end_day, count):
 
 def fiscal_year_bounds(year):
     """The `(start, end)` dates of fiscal year `year`."""
-    start = date(year, FISCAL_YEAR_START_MONTH, 1)
-    end = date(year + 1, FISCAL_YEAR_START_MONTH, 1) - timedelta(days=1)
+    start_month = fiscal_year_start_month()
+    start = date(year, start_month, 1)
+    end = date(year + 1, start_month, 1) - timedelta(days=1)
     return start, end
 
 
 def fiscal_year_of(day):
     """The fiscal year `day` belongs to."""
-    if FISCAL_YEAR_START_MONTH == 1 or day.month >= FISCAL_YEAR_START_MONTH:
+    start_month = fiscal_year_start_month()
+    if start_month == 1 or day.month >= start_month:
         return day.year
     return day.year - 1
+
+
+def add_months_keeping_day(day, months):
+    """`day` shifted `months` later, keeping the day of the month where it can.
+
+    The 31st of January plus one month is the 28th of February (or the 29th in a
+    leap year) rather than an invalid date or a slide into March: a document that
+    recurs on the last day of the month keeps landing in the month it belongs to.
+    """
+    from calendar import monthrange
+
+    index = day.year * 12 + day.month - 1 + months
+    year, month = divmod(index, 12)
+    month += 1
+    return date(year, month, min(day.day, monthrange(year, month)[1]))
+
+
+#: How many months each recurrence step is worth.
+FREQUENCY_MONTHS = {'monthly': 1, 'quarterly': 3, 'yearly': 12}
+
+
+def advance(day, frequency):
+    """The next occurrence of `frequency` after `day` (M-14).
+
+    A weekly schedule is seven days, and a monthly, quarterly or yearly one is a
+    whole number of months, so a monthly retainer raised on the 15th stays on the
+    15th and one raised on the 31st clamps to the end of a shorter month.
+    """
+    if frequency == 'weekly':
+        return day + timedelta(days=7)
+    months = FREQUENCY_MONTHS.get(frequency)
+    if months is None:
+        raise ValueError(
+            f"Unknown recurrence '{frequency}'. Use one of: weekly, monthly, "
+            "quarterly, yearly."
+        )
+    return add_months_keeping_day(day, months)
+

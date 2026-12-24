@@ -67,6 +67,7 @@ def invoice_pdf(invoice):
     layout.totals(rows)
 
     layout.notes(invoice.notes)
+    layout.terms()
     return layout.finish()
 
 
@@ -82,6 +83,7 @@ def bill_pdf(bill):
     rows.append(('Balance due', _own_balance(bill), True))
     layout.totals(rows)
 
+    layout.notes(bill.notes)
     return layout.finish()
 
 
@@ -104,6 +106,58 @@ def credit_note_pdf(note):
     layout.totals(rows)
 
     layout.notes(note.reason, heading='Reason')
+    layout.terms()
+    return layout.finish()
+
+
+def quote_pdf(quote):
+    """The quote as a PDF, in the currency the offer was made in (M-14).
+
+    The printed form is the same layout as an invoice with one line fewer: a
+    heading, who it is for, the priced lines, the totals, and the notes and terms
+    under them. What is specific to an offer is the date it stops standing, printed
+    under the total so the customer reads it with the figure it applies to.
+    """
+    layout = _DocumentLayout(quote, 'QUOTE')
+    # A quote has no due date — it is not owed until it is an invoice — so its
+    # heading carries the date it was issued and the status it is in.
+    layout.heading(quote.issue_date, show_status=True)
+    layout.counterparty('Prepared for', quote.customer)
+    layout.line_table()
+
+    rows, total = _total_rows(quote)
+    rows.append(('Total', total, True))
+    if quote.expiry_date is not None:
+        rows.append((f"Valid until {quote.expiry_date.isoformat()}", None, False))
+    layout.totals(rows)
+
+    layout.notes(quote.notes)
+    layout.terms(quote.terms)
+    return layout.finish()
+
+
+def purchase_order_pdf(order):
+    """The order as a PDF, in the currency it was placed in (M-14).
+
+    An order is the same page as a bill with one line fewer. What is specific to it
+    is the date the goods are expected, printed under the total so it is read with
+    the commitment it applies to.
+    """
+    layout = _DocumentLayout(order, 'PURCHASE ORDER')
+    # An order has no due date — nothing is owed until it is a bill — so its
+    # heading carries the date it was placed and the status it is in.
+    layout.heading(order.order_date, show_status=True)
+    layout.counterparty('Ordered from', order.vendor)
+    layout.line_table()
+
+    rows, total = _total_rows(order)
+    rows.append(('Total', total, True))
+    if order.expected_date is not None:
+        rows.append((f"Expected {order.expected_date.isoformat()}", None, False))
+    layout.totals(rows)
+
+    layout.notes(order.notes)
+    layout.terms(order.terms)
     return layout.finish()
 
 
@@ -163,6 +217,10 @@ class _DocumentLayout:
             (heading, self.right if x is None else x, align, width)
             for heading, x, align, width in LINE_COLUMNS
         )
+        # Read once: the business block, the terms and the footer are all "this
+        # installation", and a document printed while somebody edits the settings
+        # should not show two different businesses on one page.
+        self.settings = Settings.query.first()
 
     # -- the blocks of a document ---------------------------------------
 
@@ -244,13 +302,34 @@ class _DocumentLayout:
             self.y += 12
         self.y += 6
 
+    def terms(self, text=None, heading='Terms'):
+        """The terms this document was issued on (M-15).
+
+        Printed from the settings row when the document does not carry its own,
+        which is what makes the block a policy rather than something retyped on
+        every invoice.
+        """
+        if text is None and self.settings is not None:
+            text = self.settings.invoice_terms
+        self.notes(text, heading=heading)
+
     def finish(self):
         """Draw the footer on every page and return the file."""
         number = self.document.document_number()
+        # The closing line — how to pay, a legal note — belongs to every page, so
+        # it is drawn with the footer rather than as the last thing on the last
+        # one, where a two-page invoice would lose it.
+        closing = (getattr(self.settings, 'invoice_footer', None) or '').strip() \
+            if self.settings is not None else ''
+        closing_lines = _wrap(closing, self.pdf.width - LEFT_MARGIN - RIGHT_MARGIN, 7)[:2] \
+            if closing else []
 
         def footer(pdf, page, total):
             y = pdf.height - 34
             pdf.line(LEFT_MARGIN, y - 12, pdf.width - RIGHT_MARGIN, y - 12, gray=0.85)
+            for offset, line in enumerate(closing_lines):
+                pdf.text(LEFT_MARGIN, y - 24 - (offset * 9), line, size=7,
+                         width=pdf.width - LEFT_MARGIN - RIGHT_MARGIN)
             pdf.text(LEFT_MARGIN, y, number, size=8)
             pdf.text(pdf.width - RIGHT_MARGIN, y, f"Page {page} of {total}", size=8,
                      align='right')
@@ -262,7 +341,7 @@ class _DocumentLayout:
 
     def _business_block(self):
         """The seller's own details, from the settings row."""
-        settings = Settings.query.first()
+        settings = self.settings
         name = (settings.business_name if settings else None) or 'Surf Accounting'
 
         y = TOP_MARGIN
@@ -411,15 +490,28 @@ def _business_lines(settings):
 
     if settings.email:
         lines.append(settings.email)
+
+    # A VAT invoice has to name the seller's registration number (M-15); without
+    # it the document is a delivery note with figures on it.
+    registration = (getattr(settings, 'tax_registration_number', None) or '').strip()
+    if registration:
+        lines.append(f"Tax registration {registration}")
     return [line.strip() for line in lines if line and line.strip()]
 
 
 def _party_lines(party):
-    """The lines under a customer's or a vendor's name: e-mail, then address."""
+    """The lines under a customer's or a vendor's name: e-mail, address, tax id."""
     lines = []
     email = getattr(party, 'email', None)
     if email:
         lines.append(email)
+
+    # The buyer's own registration number is what makes a B2B invoice a valid
+    # one in the EU and the UK, and a reverse-charge note is unreadable without
+    # it (M-15).
+    tax_id = (getattr(party, 'tax_id', None) or '').strip()
+    if tax_id:
+        lines.append(f"Tax ID {tax_id}")
 
     # A customer keeps a billing address and a vendor keeps one address; the
     # document is addressed to whichever the model has.

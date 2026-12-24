@@ -11,12 +11,13 @@ first items are the ones that can silently lose or misstate money.
 - **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
   `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
   defects below are covered by it.
-- **Since then:** 566 backend and 313 frontend tests pass, the migration head is
-  `b8e4f1c60d92` (sessions, API-key scopes and the audit trail), and
-  [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
+- **Since then:** 870 backend and 568 frontend tests pass, the migration head is
+  `8100024c825b` (permissions, trading terms, compliance metadata and the second
+  factor), and [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
   [A.3](#a3-journal-entries-and-the-general-ledger),
-  [A.4](#a4-posting-rules-taxes-and-currency), [A.5](#a5-periods-fx-and-controls)
-  and **all of [Part B](#part-b--security)** are fixed in full — see
+  [A.4](#a4-posting-rules-taxes-and-currency), [A.5](#a5-periods-fx-and-controls),
+  **all of [Part B](#part-b--security)**, **[Part C.1](#c1-blocks-day-to-day-bookkeeping)**
+  and **[Part C.2](#c2-blocks-growth-and-compliance)** are fixed in full — see
   [Done since this review](#suggested-sequencing).
 - **Method:** static reading of every module plus targeted runtime reproduction
   against an in-memory SQLite app. Findings marked **[verified]** were reproduced
@@ -1499,17 +1500,76 @@ line taxes, and the attachment whose constraint allows exactly one parent docume
 
 ### C.2 Blocks growth and compliance
 
-| # | Missing | Detail |
+All eight are **done**, and [M-10](#m-10) is the one that is **decided** rather
+than built: one organisation per installation, several companies means several
+installations. The work is recorded per row below; the shape of the fixes and the
+tests that hold them are summarised under [C.2 closed](#c2-closed) further down.
+
+| # | Was missing | What was built |
 | --- | --- | --- |
-| **M-10** | **Multi-tenancy / company separation** | **Decided — out of scope.** There is one global ledger and no `company_id` anywhere, and that is the design rather than an omission: every person signed in to an installation sees the whole ledger, because the installation *is* the company. Several companies means several installations, isolated by the deployment boundary — their own database, signing keys, origin and API keys — instead of by a column every query has to remember to filter on. The reasoning, the operational consequences and the scale ceiling that goes with it are recorded under [M-10](#m-10) in C.4. |
-| **M-11** | **Roles and permissions** | Two roles (member / administrator) are enforced as of [S-02](#s-02) ✅. Finer-grained permissions — per-module write rights, approval limits — are still absent. |
-| **M-12** | **Audit log / change history** | Written and append-only as of [S-17](#s-17) ✅. There is no screen that reads it yet: it is a table an operator queries. |
-| **M-13** | **Year-end close & opening balances** | No retained-earnings rollover, no period reopen, no guided opening-balance entry (only raw CSV imports). |
-| **M-14** | **Estimates/quotes, purchase orders, recurring documents, dunning** | None of these exist, so the app covers invoicing only, not the sales or purchasing cycle around it. |
-| **M-15** | **Document metadata for compliance** | `Settings` has no tax registration number, no payment terms, no invoice footer/terms, no fiscal-year start, no numbering scheme. `Customer`/`Vendor` have no tax ID. Invoices produced by this app would not satisfy VAT-invoice requirements in the EU/UK. |
-| **M-16** | **Payment terms & credit limits** | No `payment_terms` on customer/vendor, no due-date defaulting, no credit-limit warning. |
-| **M-17** | **Password change, MFA, session management** | A signed-in person can change their own password as of [S-06](#s-06) ✅ (`POST /api/auth/change-password`, and Settings → Your Account), which also ends their other sessions. There is still no second factor. |
-| **M-18** | **Inventory, payroll, fixed assets** | Out of scope so far; worth stating explicitly in the README so expectations are set. |
+| **M-10** | **Multi-tenancy / company separation** | ✅ **Decided — out of scope.** There is one global ledger and no `company_id` anywhere, and that is the design rather than an omission: every person signed in to an installation sees the whole ledger, because the installation *is* the company. Several companies means several installations, isolated by the deployment boundary — their own database, signing keys, origin and API keys — instead of by a column every query has to remember to filter on. The reasoning, the operational consequences and the scale ceiling that goes with it are recorded under [M-10](#m-10) in C.4. |
+| **M-11** | **Roles and permissions** | ✅ **Done.** Two roles (member / administrator) were enforced as of [S-02](#s-02); on top of them a member now carries **per-module write rights** (`User.permissions`, `NULL` meaning every module, so an upgraded installation keeps working) and an **approval limit** (`User.approval_limit`) that refuses committing a document, a payment or a journal entry above it. The rules are data, applied once in the request gate (`utils/authz.py`: `ADMIN_BLUEPRINTS`, `ADMIN_ENDPOINTS`, `BLUEPRINT_MODULES`), so a new route in a gated blueprint inherits them; `check_approval_limit` runs inside the services, so the REST API, the MCP tools and a script obey the same ceiling. Reads are never restricted. SPA: the module checkboxes on the user form (`components/ModulePermissions.vue`), the limit field, and a module column on the user list. Covered by `tests/test_permissions.py`. |
+| **M-12** | **Audit log / change history** | ✅ **Done.** `GET /api/audit-log` (one page, newest first, filtered by actor, entity, entity id, action, source, date range and free text), `GET /api/audit-log/<id>` and `GET /api/audit-log/facets` — the distinct values actually in the table, so a dropdown offers what exists instead of a hard-coded list that goes stale. Administrator-only, because the trail names who changed what; `per_page` is clamped at both ends (Q-01). SPA: `views/settings/AuditLogView.vue` with a detail panel showing the field-level before/after. Covered by `tests/test_audit_log_api.py`. |
+| **M-13** | **Year-end close & opening balances** | ✅ **Done.** The retained-earnings rollover and the audited period reopen were built under [F-18](#f-18)/[F-24](#f-24); the **guided opening-balance entry** is now here too: `GET/POST /api/opening_balances` lists the balance-sheet accounts with the amount each is opened at, refuses a set that does not balance or names a Revenue/Expense account, and posts the whole thing as one dated journal entry; `POST /api/opening_balances/reverse` is the correction, because a set of opening figures is never deleted. SPA: `views/settings/OpeningBalancesView.vue`. Covered by `tests/test_opening_balances.py`. |
+| **M-14** | **Estimates/quotes, purchase orders, recurring documents, dunning** | ✅ **Done.** `quotes`/`purchase_orders` are priced documents of their own (`models/priced_document.py`), numbered from the installation's prefixes, sent, accepted/declined or received, and converted into the invoice or bill they become (`POST /api/quotes/<id>/convert`, `POST /api/purchase_orders/<id>/convert`), each with a PDF. `recurring_templates` generate their documents on a schedule (`POST /api/recurring/run`, `scripts/run_recurring.py` for cron) with a dry run first. Dunning letters are a level per invoice with a cooling-off period, e-mailed through the same mailer (`GET /api/dunning`, `POST /api/dunning/<invoice>/remind`). SPA: `views/quotes/`, `views/purchase_orders/`, `views/recurring/`, `views/dunning/`, plus the reminder action on an overdue invoice. Covered by `tests/test_quotes.py`, `tests/test_purchase_orders.py`, `tests/test_recurring_documents.py` and `tests/test_dunning.py`. |
+| **M-15** | **Document metadata for compliance** | ✅ **Done.** `Settings` gained the seller's `tax_registration_number`, the `invoice_terms` and `invoice_footer` printed on every document, a `fiscal_year_start_month` the year-end close and the reports cut on, and one numbering `*_prefix` per series; `Customer`/`Vendor` gained `tax_id`. The PDF renders all of it — the business block with the registration number, the counterparty's tax ID, the terms under the lines and the footer on every page — so a VAT invoice produced here carries what a VAT invoice has to carry. SPA: `views/settings/BrandingSettingsView.vue` and the trading-terms section of the customer and vendor forms. Covered by `tests/test_document_pdf.py` and `tests/test_settings_api.py`. |
+| **M-16** | **Payment terms & credit limits** | ✅ **Done.** `payment_terms_days` on the settings row, overridden per `Customer`/`Vendor`, defaults a document's `due_date` from its issue date when the caller omits one. `credit_limit` on either side is a control rather than a note: `services/credit_service.py` refuses the **posting** that would take the counterparty past it (a draft is not a receivable, so preparing one is never refused), the refusal carries `error: "credit_limit_exceeded"` and the figures, and an administrator may exceed it deliberately (`?override_credit_limit=true`, re-checked against the role in the service). SPA: the trading-terms fields on both forms, a warning on the invoice and bill forms before the posting is attempted (`components/CreditLimitNotice.vue`), and the "post anyway" step offered to an administrator when the API refuses. Covered by `tests/test_trading_terms.py`. |
+| **M-17** | **Password change, MFA, session management** | ✅ **Done.** Password change and the session rules landed under [S-06](#s-06); the **second factor** is now here: `POST /api/auth/mfa/enroll` issues a TOTP secret, `confirm` turns it on once a code proves the device has it, `disable` needs the password, and `recovery-codes` replaces a set of one-time codes stored only as hashes. Sign-in answers an account with a factor with `{ mfa_required, mfa_token }` and **no session**: the pending token is good for `POST /api/auth/mfa/verify` and nothing else, so a password alone never becomes a session. `backend/utils/totp.py` implements RFC 6238 (no dependency added to the hardened image). SPA: `components/MfaCard.vue` in Settings → Your Account, and the code screen the login form becomes. Covered by `tests/test_mfa.py`. |
+| **M-18** | **Inventory, payroll, fixed assets** | ✅ **Stated as out of scope.** The README's [Scope](README.md#scope) section says what this application is for and, in the same breath, that inventory, payroll and fixed assets are not part of it — an installation that needs them keeps those in another system. Stating it is the fix: expectations are set before somebody imports a year of payroll into a bookkeeping product. |
+
+
+<a id="c2-closed"></a>
+#### C.2 closed — the shape of the fix, and what holds it
+
+The growth-and-compliance gaps were mostly not missing screens but missing
+*policy*, and the policy had to land in one place each:
+
+- **Authorisation is data, not a decorator.** `utils/authz.py` holds the module
+  catalogue, the blueprint→module map and the administrator-only endpoints, and
+  the request gate in `app.py` applies them once — so a route added to a gated
+  blueprint inherits the rule instead of escaping it. The account's approval limit
+  is checked in the *services* that commit money, not in the routes, which is why
+  the REST API, the MCP tools and a script all obey the same ceiling.
+- **The audit trail gained a read side, not a second write side.** `audit_log` was
+  already append-only; `/api/audit-log` answers "who changed this, when, and from
+  what to what" and takes its filter values from the table itself, so the screen
+  cannot go stale when a blueprint is added.
+- **The sales and purchasing cycle is documents, not fields.** A quote and a
+  purchase order are priced documents of their own, numbered from the
+  installation's prefixes, and they are *converted* into the invoice or bill they
+  become rather than retyped into it. A recurring template generates drafts and
+  never posts: the person who would have raised the document still reviews it, and
+  the generation is a dry run first. A dunning letter is a level with a
+  cooling-off period, so a customer cannot be chased twice in a day.
+- **Compliance metadata is the settings row, printed.** The seller's registration
+  number, the terms, the footer, the fiscal-year start and the numbering series
+  live in one row and are read by the PDF and by the numbering, so the document
+  and the configuration cannot disagree.
+- **A credit limit is enforced where a receivable exists.** Posting is the moment
+  the money is owed, so that is where `ensure_within_credit_limit` runs: a draft
+  can be prepared over a limit (it is not a receivable), a posting cannot, the
+  refusal carries the figures so the SPA can warn before the attempt and offer an
+  administrator the deliberate override, and the override is re-checked against
+  the role inside the service rather than trusted from the query string.
+- **Opening balances are a journal entry, not an import format.** The guided
+  screen asks for the balance-sheet accounts only, refuses a set that does not
+  balance, posts one dated entry, and corrects it by reversal — the same rules a
+  CSV import has to satisfy, asked in the words of the person opening the books.
+- **A second factor is a step in signing in, not a flag.** A pending token can do
+  exactly one thing — `POST /api/auth/mfa/verify` — so a password alone never
+  becomes a session, and the TOTP implementation is in `utils/totp.py` rather than
+  a new dependency in the hardened image.
+
+The controls from Parts A and B are unchanged and still apply to every new path:
+nothing posts outside an open period, a posted document is never edited, a
+correction is a reversal, reads are never restricted but every write is
+authorised and audited, and an API key is never wider than the person who minted
+it. `tests/test_trading_terms.py` states both contracts end to end —
+including that the override flag is one permission and not a master key, because a
+closed period still refuses it. The suite is now 870 backend and 568 frontend
+tests, all green, and `flask db heads` == `flask db current` == `8100024c825b`
+(the migration that added the permissions, the trading terms, the compliance
+metadata and the second factor).
 
 ### C.3 Operability and developer experience
 
@@ -1612,11 +1672,16 @@ every path) ✅ · [S-04](#s-04)/[S-05](#s-05)/[S-06](#s-06) auth hardening ✅ 
 **M-01** bank reconciliation ✅ · **M-02** trial balance + GL detail ✅ ·
 **M-03** credit notes ✅ · **M-04** payments register ✅ · **M-05** unapplied cash ✅ ·
 **M-06**/**M-07** attachments and PDF delivery ✅ · **M-08** statements ✅ ·
-**M-09** tax return ✅ · **M-13** year-end close ✅ (opening balances
-remain) · **M-10** multi-tenancy — **decided, out of scope**: one organisation
-per installation, several companies means several installations
+**M-09** tax return ✅ · **M-11** module rights and approval limits ✅ ·
+**M-12** the audit-trail screen ✅ · **M-13** year-end close and opening
+balances ✅ · **M-14** quotes, purchase orders, recurring documents and dunning ✅ ·
+**M-15** compliance metadata ✅ · **M-16** payment terms and credit limits ✅ ·
+**M-17** the second factor ✅ · **M-18** stated as out of scope ✅ ·
+**M-10** multi-tenancy — **decided, out of scope**: one organisation per
+installation, several companies means several installations
 ([C.4](#c4-scope-limits--decided)). [Part C.1](#c1-blocks-day-to-day-bookkeeping)
-is closed in full — see [C.1 closed](#c1-closed).
+and [Part C.2](#c2-blocks-growth-and-compliance) are closed in full — see
+[C.1 closed](#c1-closed) and [C.2 closed](#c2-closed).
 
 **Done since this review.** [A.1 Payments](#a1-payments) in full —
 [F-01](#f-01), [F-10](#f-10), [F-11](#f-11), [F-12](#f-12) and
@@ -1646,15 +1711,32 @@ is closed in full — see [C.1 closed](#c1-closed).
 — with the regression tests in `tests/test_bank_reconciliation.py`,
 `tests/test_credit_notes.py`, `tests/test_unapplied_payments.py`,
 `tests/test_attachments.py`, `tests/test_document_pdf.py`,
-`tests/test_invoice_email.py` and `tests/test_c1_workflow.py`. The suite is now
-673 backend and 421 frontend tests, all green, `flask db heads` == `flask db
-current` == `d9b3f7a1c2e4`, and `tests/test_migrations.py` covers the schema every
+`tests/test_invoice_email.py` and `tests/test_c1_workflow.py`; and
+**[Part C.2](#c2-blocks-growth-and-compliance) in full** —
+[M-11](#c2-blocks-growth-and-compliance) (module rights and approval limits),
+[M-12](#c2-blocks-growth-and-compliance) (the audit-trail screen),
+[M-13](#c2-blocks-growth-and-compliance) (opening balances, on top of the
+year-end close), [M-14](#c2-blocks-growth-and-compliance) (quotes, purchase
+orders, recurring documents and dunning),
+[M-15](#c2-blocks-growth-and-compliance) (compliance metadata),
+[M-16](#c2-blocks-growth-and-compliance) (payment terms and credit limits),
+[M-17](#c2-blocks-growth-and-compliance) (the second factor) and
+[M-18](#c2-blocks-growth-and-compliance) (stated as out of scope) — with the
+regression tests in `tests/test_permissions.py`, `tests/test_audit_log_api.py`,
+`tests/test_opening_balances.py`, `tests/test_quotes.py`,
+`tests/test_purchase_orders.py`, `tests/test_recurring_documents.py`,
+`tests/test_dunning.py`, `tests/test_trading_terms.py` and `tests/test_mfa.py`.
+The suite is now
+870 backend and 568 frontend tests, all green, `flask db heads` == `flask db
+current` == `8100024c825b`, and `tests/test_migrations.py` covers the schema every
 fix added — the void dates and the number counter, the cash-flow category, the
 exact tax rate, the audited period close, the foreign-currency invoice columns,
 the widened monetary precision, the session generation, the hashed reset token,
-the API-key scopes, the token denylist, the audit trail, and now the cleared flag
-and statement lines of a reconciliation, the credit note with its line taxes, and
-the attachment that belongs to exactly one document.
+the API-key scopes, the token denylist, the audit trail, the cleared flag
+and statement lines of a reconciliation, the credit note with its line taxes, the
+attachment that belongs to exactly one document, and now the permission list, the
+approval limit, the trading terms, the compliance metadata and the second
+factor.
 
 The shape of the A.2 fix, in one paragraph: a document's `status` is now the
 ledger's view of it rather than a field a client may write, so only a `draft` can

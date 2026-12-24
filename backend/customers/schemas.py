@@ -16,6 +16,11 @@ class CustomerSchema(ma.SQLAlchemyAutoSchema):
     balance = fields.Decimal(dump_only=True)
     # The currency this customer is invoiced in; invoices default to it.
     currency = fields.String(allow_none=True, validate=validate.Length(equal=3))
+    # Their own tax registration number, printed on the invoices we send them
+    # (M-15), and the terms and ceiling this customer trades on (M-16).
+    tax_id = OptionalString(validate=validate.Length(max=60))
+    payment_terms_days = fields.Integer(allow_none=True, validate=validate.Range(min=0, max=365))
+    credit_limit = fields.Decimal(allow_none=True, places=4, validate=validate.Range(min=0))
 
     class Meta:
         model = Customer

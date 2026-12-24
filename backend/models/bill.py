@@ -44,6 +44,9 @@ class Bill(AuthoredMixin, DocumentMixin, db.Model, BaseModel):
     tax = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     total = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
     balance = db.Column(db.Numeric(precision=20, scale=4), default=0.0)
+    # Free-form notes printed on the bill's PDF: what the purchase was for, a
+    # delivery reference, or what the order it came from said (M-14).
+    notes = db.Column(db.Text, nullable=True)
     # When the bill was voided; the reversing entry is posted on this date, so a
     # void lands in the period that is still open (see `Invoice.cancelled_date`).
     cancelled_date = db.Column(db.Date, nullable=True)

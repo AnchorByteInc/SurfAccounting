@@ -1,4 +1,5 @@
 import { mount, flushPromises } from "@vue/test-utils";
+import { createTestingPinia } from "@pinia/testing";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import BillFormView from "../BillFormView.vue";
 import billService from "../../../services/billService";
@@ -120,6 +121,7 @@ describe("BillFormView.vue", () => {
     const wrapper = mount(BillFormView, {
       global: {
         stubs: ["RouterLink", "VendorPaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -138,6 +140,7 @@ describe("BillFormView.vue", () => {
     mount(BillFormView, {
       global: {
         stubs: ["RouterLink", "VendorPaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();
@@ -182,6 +185,7 @@ describe("BillFormView.vue", () => {
     const wrapper = mount(BillFormView, {
       global: {
         stubs: ["RouterLink", "VendorPaymentModal"],
+        plugins: [createTestingPinia()],
       },
     });
     await flushPromises();

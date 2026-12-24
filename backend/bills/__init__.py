@@ -12,9 +12,10 @@ from ..services.bill_service import (
     validate_bill_update,
     void_bill,
 )
+from ..services.credit_service import CreditLimitExceeded
 from ..services.document_pdf_service import bill_pdf, pdf_response
-from ..utils.errors import describe_integrity_error
-from ..utils.query import document_number_order, parse_status_filter
+from ..utils.errors import credit_limit_refusal, describe_integrity_error
+from ..utils.query import document_number_order, parse_flag, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import bill_line_schema, bill_lines_schema, bill_schema, bills_schema
 
@@ -151,12 +152,20 @@ def void_bill_endpoint(id):
 @bills_bp.route('/bills/<int:id>/post', methods=['POST'])
 def post_bill_endpoint(id):
     try:
-        bill = post_bill(id)
+        # See the invoice equivalent: the flag asks, the role decides (M-16).
+        bill = post_bill(
+            id,
+            override_credit_limit=parse_flag(request.args.get('override_credit_limit')),
+        )
         db.session.commit()
         return bill_schema.jsonify(bill), 200
     except ValidationError as err:
         return jsonify(err.messages), 400
+    except CreditLimitExceeded as e:
+        db.session.rollback()
+        return credit_limit_refusal(e)
     except ValueError as e:
+        db.session.rollback()
         return jsonify({"message": str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
