@@ -3,6 +3,38 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 
+def payload_from(model):
+    """The dict a backend schema loads, from a pydantic request model.
+
+    A tool does not build the model itself: it hands this dict to the service,
+    which loads it through the same marshmallow schema the REST endpoint loads,
+    so the two doors cannot validate different things (Q-03).
+
+    Fields left at `None` are dropped rather than sent as null. The schemas read
+    an absent field as "not given" — which is what lets the model apply the
+    customer's currency, the payment terms or the item's price — and a null one
+    as an invalid value for the fields that are not nullable.
+    """
+    return model.model_dump(exclude_none=True)
+
+
+class _DocumentCreateSchema(BaseModel):
+    """A create payload for an invoice or a bill.
+
+    The document schemas need one thing `payload_from` cannot know: an empty
+    `tax_ids` means "nothing was chosen", not "no taxes". Leaving the key out lets
+    the line inherit its item's taxes, exactly as the same request through the API
+    does, instead of recording an explicit empty tax list.
+    """
+
+    def payload(self):
+        data = payload_from(self)
+        for line in data.get('lines', ()):
+            if not line.get('tax_ids'):
+                line.pop('tax_ids', None)
+        return data
+
+
 class InvoiceLineSchema(BaseModel):
     item_id: int | None = None
     description: str | None = None
@@ -11,15 +43,35 @@ class InvoiceLineSchema(BaseModel):
     account_id: int
     tax_ids: list[int] = Field(default_factory=list)
 
-class InvoiceCreateSchema(BaseModel):
+class InvoiceCreateSchema(_DocumentCreateSchema):
     customer_id: int
     issue_date: date
-    due_date: date
+    #: Optional: an invoice left without one falls due on the customer's payment
+    #: terms, counted from its issue date.
+    due_date: date | None = None
     lines: list[InvoiceLineSchema]
     invoice_number: str | None = None
     notes: str | None = None
+    #: The currency the customer is billed in. Defaults to the customer's own
+    #: currency, then to the ledger's.
+    currency: str | None = None
+    #: Rate from `currency` to the ledger's currency, for a foreign invoice.
+    exchange_rate: float | None = None
+    #: How the rate was obtained: "statement", "manual" or "estimated".
+    rate_source: str | None = None
 
 class BillLineSchema(BaseModel):
+    """One line of a bill.
+
+    The price per unit is called `unit_price` here and `unit_cost` in the API: a
+    purchase line records what was paid for the unit, which is what the model and
+    the REST schema have always called it, and an assistant writing "unit price"
+    should not have to know that. `BillCreateSchema.payload` translates the one
+    name into the other, because a silently dropped key is a silently zero-priced
+    line — the schema excludes unknown fields, so the translation has to be
+    explicit (Q-03).
+    """
+
     item_id: int | None = None
     description: str | None = None
     quantity: float = Field(default=1.0, gt=0)
@@ -27,12 +79,14 @@ class BillLineSchema(BaseModel):
     account_id: int
     tax_ids: list[int] = Field(default_factory=list)
 
-class BillCreateSchema(BaseModel):
+class BillCreateSchema(_DocumentCreateSchema):
     vendor_id: int
     bill_number: str
     issue_date: date
-    due_date: date
+    #: Optional: a bill left without one falls due on the vendor's payment terms.
+    due_date: date | None = None
     lines: list[BillLineSchema]
+    notes: str | None = None
     #: The currency the vendor billed in. Defaults to the vendor's own currency.
     currency: str | None = None
     #: Rate from `currency` to the ledger's currency. Required to approve a
@@ -40,6 +94,14 @@ class BillCreateSchema(BaseModel):
     exchange_rate: float | None = None
     #: How the rate was obtained: "statement", "manual" or "estimated".
     rate_source: str | None = None
+
+    def payload(self):
+        """The create payload, with each line's `unit_price` named as the API names it."""
+        data = super().payload()
+        for line in data.get('lines', ()):
+            if 'unit_price' in line:
+                line['unit_cost'] = line.pop('unit_price')
+        return data
 
 class PaymentDetailsSchema(BaseModel):
     date: date

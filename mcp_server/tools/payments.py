@@ -72,7 +72,10 @@ def mark_invoice_as_paid(invoice_id: int, payment_details: PaymentDetailsSchema)
             if not invoice:
                 return f"Error: Invoice with ID {invoice_id} not found."
             
-            amount = float(invoice.balance)
+            # The balance is a Decimal in the ledger's currency: it goes to the
+            # service as it is, because a float round trip is how an amount the
+            # ledger holds becomes a slightly different amount (Q-08).
+            amount = invoice.balance
             if amount <= 0:
                 return f"Invoice {invoice.invoice_number} already has a zero or negative balance ({amount})."
             
@@ -99,7 +102,8 @@ def mark_bill_as_paid(bill_id: int, payment_details: PaymentDetailsSchema) -> st
             if not bill:
                 return f"Error: Bill with ID {bill_id} not found."
             
-            amount = float(bill.balance)
+            # See `mark_invoice_as_paid`: the balance is already a Decimal (Q-08).
+            amount = bill.balance
             if amount <= 0:
                 return f"Bill {bill.bill_number} already has a zero or negative balance ({amount})."
             

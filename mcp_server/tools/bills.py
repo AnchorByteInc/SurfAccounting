@@ -1,9 +1,12 @@
+from marshmallow import ValidationError
+
 from backend.extensions import db
-from backend.models import Bill, BillLine, Tax, Vendor
+from backend.models import Bill
 from backend.services import bill_service
 from mcp_server.instance import mcp
 from mcp_server.schemas import BillCreateSchema
 from mcp_server.utils.db import get_db_session
+from mcp_server.utils.refusals import flatten_messages
 
 # --- Section 5.1: Purchase Workflow: Bills ---
 
@@ -66,54 +69,30 @@ def create_bill(bill_data: BillCreateSchema) -> str:
     """
     Create a new draft bill.
 
-    `currency` defaults to the vendor's own currency. A bill in a currency other
-    than the ledger's needs an `exchange_rate` to be approved; save it as a draft
-    first when the rate is still unknown.
+    The payload goes through the same service the REST API calls, so the vendor
+    and the accounts are checked and the taxes are resolved. `currency` defaults
+    to the vendor's own currency. A bill in a currency other than the ledger's
+    needs an `exchange_rate` to be approved; save it as a draft first when the
+    rate is still unknown.
     """
     try:
         with get_db_session():
-            vendor = db.session.get(Vendor, bill_data.vendor_id)
-            if not vendor:
-                return f"Error: Vendor with ID {bill_data.vendor_id} not found."
-
-            new_bill = Bill(
-                vendor_id=bill_data.vendor_id,
-                bill_number=bill_data.bill_number,
-                issue_date=bill_data.issue_date,
-                due_date=bill_data.due_date,
-                status='draft',
-                currency=bill_data.currency,
-                exchange_rate=bill_data.exchange_rate,
-                rate_source=bill_data.rate_source,
-            )
-            
-            db.session.add(new_bill)
-            db.session.flush()
-            
-            for line_data in bill_data.lines:
-                line = BillLine(
-                    item_id=line_data.item_id,
-                    description=line_data.description,
-                    quantity=line_data.quantity,
-                    unit_cost=line_data.unit_price, # Bill uses unit_cost
-                    account_id=line_data.account_id
-                )
-                if line_data.tax_ids:
-                    line.taxes = db.session.query(Tax).filter(Tax.id.in_(line_data.tax_ids)).all()
-                new_bill.lines.append(line)
-            
-            db.session.flush()
+            bill = bill_service.create_bill(bill_data.payload())
             result = (
-                f"Successfully created draft bill '{new_bill.bill_number}' "
-                f"(ID: {new_bill.id}) with {len(new_bill.lines)} lines. "
-                f"Total: {new_bill.total}"
+                f"Successfully created draft bill '{bill.bill_number}' "
+                f"(ID: {bill.id}) with {len(bill.lines)} lines. "
+                f"Total: {bill.total}"
             )
-            if new_bill.currency != new_bill.base_currency:
+            if bill.currency != bill.base_currency:
                 result += (
-                    f" ({new_bill.currency_total} {new_bill.currency} at "
-                    f"{new_bill.exchange_rate or 'no rate yet'})"
+                    f" ({bill.currency_total} {bill.currency} at "
+                    f"{bill.exchange_rate or 'no rate yet'})"
                 )
             return result
+    except ValidationError as e:
+        return f"Error: {flatten_messages(e)}"
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error creating bill: {e!s}"
 
@@ -126,41 +105,31 @@ def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None =
     a bill moves, and each of them validates the change and keeps the ledger in
     step.
     """
-    from datetime import datetime
+    payload = {
+        field: value for field, value in (
+            ('vendor_id', vendor_id),
+            ('bill_number', bill_number),
+            ('issue_date', issue_date),
+            ('due_date', due_date),
+        ) if value is not None
+    }
+    if not payload:
+        return "No valid fields provided for update."
+
     try:
         with get_db_session():
             bill = db.session.get(Bill, id)
             if not bill:
                 return f"Bill with ID {id} not found."
-            
-            if bill.status != 'draft':
-                return f"Cannot update bill {bill.bill_number} because it is in '{bill.status}' status (only 'draft' bills can be updated)."
-            
-            updated_count = 0
-            if vendor_id is not None:
-                bill.vendor_id = vendor_id
-                updated_count += 1
-            if bill_number is not None:
-                bill.bill_number = bill_number
-                updated_count += 1
-            if issue_date is not None:
-                try:
-                    bill.issue_date = datetime.strptime(issue_date, '%Y-%m-%d').date()
-                    updated_count += 1
-                except ValueError:
-                    return "Error: Invalid issue_date format. Use YYYY-MM-DD."
-            if due_date is not None:
-                try:
-                    bill.due_date = datetime.strptime(due_date, '%Y-%m-%d').date()
-                    updated_count += 1
-                except ValueError:
-                    return "Error: Invalid due_date format. Use YYYY-MM-DD."
-                
-            if updated_count == 0:
-                return "No valid fields provided for update."
-                
-            db.session.flush()
+
+            # The service refuses a posted bill and protects the status, exactly as
+            # PUT /api/bills/<id> does (F-02, F-08).
+            bill_service.update_bill(bill, payload)
             return f"Successfully updated draft bill {bill.bill_number} (ID: {id})."
+    except ValidationError as e:
+        return f"Error: {flatten_messages(e)}"
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error updating bill: {e!s}"
 

@@ -1,8 +1,12 @@
+from marshmallow import ValidationError
+
+from backend.customers.schemas import customer_schema
 from backend.extensions import db
 from backend.models import Customer
 from mcp_server.instance import mcp
-from mcp_server.schemas import CustomerCreateSchema
+from mcp_server.schemas import CustomerCreateSchema, payload_from
 from mcp_server.utils.db import get_db_session
+from mcp_server.utils.refusals import flatten_messages
 
 # --- Section 2.1: Customer Management Tools ---
 
@@ -50,21 +54,19 @@ def get_customer(id: int) -> str:
 def create_customer(customer: CustomerCreateSchema) -> str:
     """
     Create a new customer record.
+
+    The payload is loaded through the same schema `POST /api/customers` uses, so a
+    customer an e-mail address or a length rule refuses here is refused there too
+    (Q-03).
     """
     try:
         with get_db_session():
-            new_customer = Customer(
-                name=customer.name,
-                email=customer.email,
-                phone=customer.phone,
-                primary_contact_name=customer.primary_contact_name,
-                website=customer.website,
-                billing_address=customer.billing_address,
-                shipping_address=customer.shipping_address
-            )
+            new_customer = customer_schema.load(payload_from(customer))
             db.session.add(new_customer)
             db.session.flush() # To get the ID
             return f"Successfully created customer '{new_customer.name}' with ID {new_customer.id}."
+    except ValidationError as e:
+        return f"Error: {flatten_messages(e)}"
     except Exception as e:
         return f"Error creating customer: {e!s}"
 
@@ -97,11 +99,13 @@ def update_customer(id: int, name: str | None = None, email: str | None = None, 
             customer = db.session.get(Customer, id)
             if not customer:
                 return f"Customer with ID {id} not found."
-            
-            for key, value in updates.items():
-                setattr(customer, key, value)
-                
+
+            # The schema the REST route loads, so an update means the same thing
+            # through either door (Q-03).
+            customer_schema.load(updates, instance=customer, partial=True)
             return f"Successfully updated customer '{customer.name}' (ID: {id})."
+    except ValidationError as e:
+        return f"Error: {flatten_messages(e)}"
     except Exception as e:
         return f"Error updating customer: {e!s}"
 

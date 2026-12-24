@@ -1,10 +1,13 @@
+from marshmallow import ValidationError
+
 from backend.extensions import db
-from backend.models import Customer, Invoice, InvoiceLine, Tax
+from backend.models import Invoice
 from backend.services import invoice_service
 from backend.utils.money import to_decimal, zero
 from mcp_server.instance import mcp
 from mcp_server.schemas import InvoiceCreateSchema
 from mcp_server.utils.db import get_db_session
+from mcp_server.utils.refusals import flatten_messages
 
 # --- Section 4.1: Sales Workflow: Invoices ---
 
@@ -63,89 +66,63 @@ def get_invoice(id: int) -> str:
 def create_invoice(invoice_data: InvoiceCreateSchema) -> str:
     """
     Create a new draft invoice.
+
+    The payload goes through the same service the REST API calls, so the customer
+    and the accounts are checked, the taxes are resolved and the currency and
+    payment terms come from the customer — a refusal here is the refusal the API
+    would have given.
     """
     try:
         with get_db_session():
-            customer = db.session.get(Customer, invoice_data.customer_id)
-            if not customer:
-                return f"Error: Customer with ID {invoice_data.customer_id} not found."
-
-            new_invoice = Invoice(
-                customer_id=invoice_data.customer_id,
-                issue_date=invoice_data.issue_date,
-                due_date=invoice_data.due_date,
-                invoice_number=invoice_data.invoice_number,
-                notes=invoice_data.notes,
-                status='draft'
+            invoice = invoice_service.create_invoice(invoice_data.payload())
+            return (
+                f"Successfully created draft invoice '{invoice.invoice_number}' "
+                f"(ID: {invoice.id}) with {len(invoice.lines)} lines. "
+                f"Total: {invoice.total}"
             )
-            
-            db.session.add(new_invoice)
-            db.session.flush()
-            
-            for line_data in invoice_data.lines:
-                line = InvoiceLine(
-                    item_id=line_data.item_id,
-                    description=line_data.description,
-                    quantity=line_data.quantity,
-                    unit_price=line_data.unit_price,
-                    account_id=line_data.account_id
-                )
-                if line_data.tax_ids:
-                    line.taxes = db.session.query(Tax).filter(Tax.id.in_(line_data.tax_ids)).all()
-                new_invoice.lines.append(line)
-            
-            db.session.flush()
-            return f"Successfully created draft invoice '{new_invoice.invoice_number}' (ID: {new_invoice.id}) with {len(new_invoice.lines)} lines. Total: {new_invoice.total}"
+    except ValidationError as e:
+        return f"Error: {flatten_messages(e)}"
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error creating invoice: {e!s}"
 
 @mcp.tool()
 def update_invoice(id: int, customer_id: int | None = None, issue_date: str | None = None, due_date: str | None = None, invoice_number: str | None = None, notes: str | None = None) -> str:
     """
-    Update a draft invoice. Only draft invoices can be updated.
+    Update a draft invoice. Only draft invoices can be updated, and the number the
+    invoice was given cannot be rewritten.
 
     The status is not settable here: approve_invoice, send_invoice,
     mark_invoice_paid and void_invoice are the only ways an invoice moves, and
     each of them validates the change and keeps the ledger in step.
     """
-    from datetime import datetime
+    payload = {
+        field: value for field, value in (
+            ('customer_id', customer_id),
+            ('issue_date', issue_date),
+            ('due_date', due_date),
+            ('invoice_number', invoice_number),
+            ('notes', notes),
+        ) if value is not None
+    }
+    if not payload:
+        return "No valid fields provided for update."
+
     try:
         with get_db_session():
             invoice = db.session.get(Invoice, id)
             if not invoice:
                 return f"Invoice with ID {id} not found."
-            
-            if invoice.status != 'draft':
-                return f"Cannot update invoice {invoice.invoice_number} because it is in '{invoice.status}' status (only 'draft' invoices can be updated)."
-            
-            updated_count = 0
-            if customer_id is not None:
-                invoice.customer_id = customer_id
-                updated_count += 1
-            if issue_date is not None:
-                try:
-                    invoice.issue_date = datetime.strptime(issue_date, '%Y-%m-%d').date()
-                    updated_count += 1
-                except ValueError:
-                    return "Error: Invalid issue_date format. Use YYYY-MM-DD."
-            if due_date is not None:
-                try:
-                    invoice.due_date = datetime.strptime(due_date, '%Y-%m-%d').date()
-                    updated_count += 1
-                except ValueError:
-                    return "Error: Invalid due_date format. Use YYYY-MM-DD."
-            if invoice_number is not None:
-                invoice.invoice_number = invoice_number
-                updated_count += 1
-            if notes is not None:
-                invoice.notes = notes
-                updated_count += 1
-                
-            if updated_count == 0:
-                return "No valid fields provided for update."
-                
-            db.session.flush()
+
+            # The service refuses a posted invoice and protects the number and the
+            # status, exactly as PUT /api/invoices/<id> does (F-02, F-08).
+            invoice_service.update_invoice(invoice, payload)
             return f"Successfully updated draft invoice {invoice.invoice_number} (ID: {id})."
+    except ValidationError as e:
+        return f"Error: {flatten_messages(e)}"
+    except ValueError as e:
+        return f"Validation Error: {e!s}"
     except Exception as e:
         return f"Error updating invoice: {e!s}"
 
