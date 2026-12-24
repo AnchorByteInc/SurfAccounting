@@ -6,26 +6,16 @@
     <header
       class="pt-3 mb-3 flex items-center z-[1000] h-[56px] w-full no-print"
     >
-      <!-- Desktop Logo -->
+      <!--
+        The desktop logo is not drawn here: it is pinned to the corner of the
+        window (below), so it stays reachable however far the page is scrolled.
+        This column keeps the header content clear of it, exactly as the logo
+        used to.
+      -->
       <div
-        class="logo hidden lg:block w-[var(--width-sidenav)] px-6 flex-shrink-0 my-auto"
-      >
-        <template v-if="settings?.app_logo_url">
-          <img
-            :src="getFullImageUrl(settings.app_logo_url)"
-            alt="Surf Accounting"
-            class="max-h-8 max-w-full object-contain"
-          />
-        </template>
-        <div v-else class="flex items-center gap-3">
-          <img
-            :src="defaultLogo"
-            alt="Surf Accounting"
-            class="max-h-8 max-w-full object-contain"
-          />
-          <span class="font-bold text-xl">Surf Accounting</span>
-        </div>
-      </div>
+        class="hidden lg:block w-[var(--width-sidenav)] flex-shrink-0"
+        aria-hidden="true"
+      ></div>
 
       <!-- Header Content Area -->
       <div
@@ -83,6 +73,28 @@
       </div>
     </header>
 
+    <!--
+      Pinned desktop logo, in the corner the header logo occupies before the page
+      scrolls. Sitting at the same offset as the header's own row means the logo
+      does not move as the header slides away; it simply stays put.
+    -->
+    <div
+      class="logo hidden lg:flex fixed top-3 left-0 h-[44px] w-[var(--width-sidenav)] px-6 items-center z-[1000] no-print transition duration-200 ease-out"
+      :class="
+        logoRetracted
+          ? '-translate-x-full opacity-0 pointer-events-none'
+          : 'translate-x-0 opacity-100'
+      "
+      :aria-hidden="logoRetracted || null"
+    >
+      <BrandLogo :logo-url="settings?.app_logo_url" />
+    </div>
+
+    <!--
+      Floating back button, in the corner the pinned logo leaves behind. It only
+      appears once the header — which carries its own back link next to the page
+      title — has scrolled away, so the two are never on screen at once.
+    -->
     <div class="fixed flex left-0 mt-3 appear-on-scroll" style="z-index: 1000">
       <div v-if="backPath" class="pill-nav hidden lg:flex items-center">
         <RouterLink
@@ -111,20 +123,10 @@
       class="fixed top-0 left-0 h-dvh w-[85%] max-w-[300px] bg-white z-[1060] flex flex-col transition-transform duration-300 transform"
       :class="isMobileNavOpen ? 'translate-x-0' : '-translate-x-full'"
     >
-      <div class="p-4 flex justify-between items-center flex-shrink-0">
-        <template v-if="settings?.app_logo_url">
-          <img
-            :src="getFullImageUrl(settings.app_logo_url)"
-            alt="Surf Accounting"
-            class="max-h-8 max-w-[80%] object-contain"
-          />
-        </template>
-        <img
-          v-else
-          :src="defaultLogo"
-          alt="Surf Accounting"
-          class="max-h-8 max-w-[80%] object-contain"
-        />
+      <div class="p-4 flex justify-between items-center gap-2 flex-shrink-0">
+        <div class="min-w-0 flex-1">
+          <BrandLogo :logo-url="settings?.app_logo_url" />
+        </div>
         <button
           @click="closeMobileNav"
           class="w-[40px] h-[40px] flex items-center justify-center rounded-full hover:bg-primary/8"
@@ -199,9 +201,8 @@ import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { RouterLink, RouterView, useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import settingsService from "../services/settingsService";
-import { getFullImageUrl } from "../utils/imageUtils";
+import BrandLogo from "./BrandLogo.vue";
 import SidenavProfile from "./SidenavProfile.vue";
-import defaultLogo from "../assets/logo.svg";
 
 const router = useRouter();
 const route = useRoute();
@@ -234,6 +235,14 @@ const handleScroll = () => {
 const scrollPastHeader = computed(() => (scrollY.value >= 80 ? 1 : 0));
 const scrollOpacity = computed(() =>
   Math.min(scrollY.value / 80, 1).toFixed(2),
+);
+
+// The pinned logo and the floating back button want the same corner, and the
+// back button only wins it once the header (with its own back link) is gone. A
+// page with nowhere to go back to keeps the logo there instead of showing an
+// empty corner.
+const logoRetracted = computed(
+  () => Boolean(backPath.value) && scrollPastHeader.value === 1,
 );
 
 onMounted(() => {
