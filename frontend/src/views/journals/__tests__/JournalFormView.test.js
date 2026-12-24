@@ -84,6 +84,26 @@ describe("JournalFormView.vue", () => {
     expect(wrapper.text()).toContain("read-only");
   });
 
+  it("leaves the action bar empty for an entry the ledger posted", async () => {
+    await mountEntry({ ...entry, source_module: "INV", source_id: 3 });
+
+    // The way back is the header's own back link — this route carries
+    // `meta.backPath` — so the bar does not repeat it, and an empty bar is a
+    // legitimate answer rather than a gap to fill with something.
+    expect(
+      document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
+    ).toHaveLength(0);
+  });
+
+  it("offers Save and Cancel for an entry typed by hand", async () => {
+    await mountEntry(entry);
+
+    const titles = [...document.querySelectorAll("#navbar-actions button")].map(
+      (button) => button.getAttribute("title"),
+    );
+    expect(titles).toEqual(["Save", "Cancel"]);
+  });
+
   it("shows no read-only warning for an entry typed by hand", async () => {
     const wrapper = await mountEntry(entry);
 

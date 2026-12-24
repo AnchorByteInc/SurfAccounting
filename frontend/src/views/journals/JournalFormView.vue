@@ -345,19 +345,10 @@ const saveEntry = async () => {
 
 // Save leads the bar and Cancel leaves, both with their word — the same pair every
 // other form offers. An entry the ledger posted itself cannot be rewritten here, so
-// the bar offers only the way back.
+// there is nothing to offer: the way back is the header's own back link, which this
+// route already carries (`meta.backPath`), and an action bar is allowed to be empty.
 const navActions = computed(() => {
-  if (isLedgerOwned.value) {
-    return [
-      {
-        key: "back",
-        label: "Back",
-        icon: "arrow_back",
-        primary: true,
-        onClick: () => router.push("/journals"),
-      },
-    ];
-  }
+  if (isLedgerOwned.value) return [];
 
   return saveCancelActions({
     onSave: saveEntry,
