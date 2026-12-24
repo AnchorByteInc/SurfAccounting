@@ -138,6 +138,7 @@ const navActions = [
     key: "bulk-import",
     label: "Bulk Import",
     icon: "upload_file",
+    menuOnly: true,
     onClick: () => {
       showImportModal.value = true;
     },

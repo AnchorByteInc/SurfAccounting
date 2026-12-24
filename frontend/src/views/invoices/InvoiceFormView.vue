@@ -11,6 +11,14 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
+    <!--
+      Why the last save or lifecycle step was refused. The banner sits at the top
+      rather than under the form — the Save button is in the action bar, so a
+      message appended after the last field is one nobody sees — and it scrolls
+      itself into view when it appears.
+    -->
+    <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
     <!-- A posted invoice is frozen: its amounts are already in the ledger, so the
          API refuses a rewrite. Saying so up front is kinder than letting the
          user fill the form in and be refused on save. -->
@@ -327,6 +335,7 @@ import CreditLimitNotice from "../../components/CreditLimitNotice.vue";
 import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { useInvoiceNextAction } from "../../composables/useInvoiceNextAction";
 import { invoiceStatusClasses } from "../../utils/statusStyles";
@@ -352,6 +361,9 @@ const revenueAccounts = ref([]);
 const availableTaxes = ref([]);
 const availableItems = ref([]);
 const isPaymentModalOpen = ref(false);
+//: Why the last save or lifecycle step was refused, shown in the banner at the
+//: top of the form.
+const saveError = ref("");
 //: The currency the ledger is kept in; an invoice in any other needs a rate.
 const baseCurrency = ref(DEFAULT_CURRENCY);
 
@@ -488,6 +500,9 @@ const isDeletable = computed(() => canDelete(invoice));
 const invoiceAction = useInvoiceNextAction(() => invoice, {
   onPay: () => (isPaymentModalOpen.value = true),
   onUpdated: () => fetchInvoice(),
+  // A refusal the form can show in its banner is not thrown at the user as a
+  // browser dialog.
+  onError: (message) => (saveError.value = message),
 });
 
 const fetchCustomers = async () => {
@@ -630,12 +645,13 @@ const voidInvoiceAction = async () => {
   if (!confirm(voidConfirmation("invoice", invoice.invoice_number))) return;
 
   isSubmitting.value = true;
+  saveError.value = "";
   try {
     await invoiceService.voidInvoice(route.params.id);
     await fetchInvoice();
   } catch (error) {
     console.error("Failed to void invoice:", error);
-    alert(apiErrorMessage(error, "Failed to void invoice."));
+    saveError.value = apiErrorMessage(error, "Failed to void invoice.");
   } finally {
     isSubmitting.value = false;
   }
@@ -651,12 +667,13 @@ const confirmDelete = async () => {
     return;
 
   isSubmitting.value = true;
+  saveError.value = "";
   try {
     await invoiceService.deleteInvoice(route.params.id);
     router.push("/invoices");
   } catch (error) {
     console.error("Failed to delete invoice:", error);
-    alert(apiErrorMessage(error, "Failed to delete invoice."));
+    saveError.value = apiErrorMessage(error, "Failed to delete invoice.");
   } finally {
     isSubmitting.value = false;
   }
@@ -684,19 +701,23 @@ const saveInvoice = async () => {
   // it (the form is read-only, this only guards a stray submit).
   if (!isInvoiceEditable.value) return;
 
+  saveError.value = "";
+
   // 10.1.4 Frontend form validation
   if (invoice.due_date < invoice.issue_date) {
-    alert("Due date cannot be before issue date.");
+    saveError.value = "The due date cannot be before the issue date.";
     return;
   }
 
   if (invoice.lines.some((line) => line.quantity <= 0)) {
-    alert("All line items must have a quantity greater than zero.");
+    saveError.value =
+      "Every line needs a quantity greater than zero. Correct it or remove the line.";
     return;
   }
 
   if (invoice.lines.some((line) => line.unit_price < 0)) {
-    alert("Unit price cannot be negative.");
+    saveError.value =
+      "A unit price cannot be negative. Correct it or remove the line.";
     return;
   }
 
@@ -710,11 +731,9 @@ const saveInvoice = async () => {
     router.push("/invoices");
   } catch (error) {
     console.error("Failed to save invoice:", error);
-    alert(
-      apiErrorMessage(
-        error,
-        "Failed to save invoice. Please check all fields.",
-      ),
+    saveError.value = apiErrorMessage(
+      error,
+      "Failed to save invoice. Please check all fields.",
     );
   } finally {
     isSubmitting.value = false;

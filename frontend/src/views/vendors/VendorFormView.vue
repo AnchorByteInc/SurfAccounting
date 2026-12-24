@@ -1,6 +1,8 @@
 <template>
   <div class="max-w-2xl mx-auto space-y-6">
     <form @submit.prevent="handleSubmit" class="card space-y-4">
+      <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
       <div class="form-group">
         <label class="form-label">Name *</label>
         <input
@@ -162,6 +164,7 @@ import vendorService from "../../services/vendorService";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { optionalNumber } from "../../utils/forms";
 import CurrencySelect from "../../components/CurrencySelect.vue";
+import FormAlert from "../../components/FormAlert.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -169,6 +172,8 @@ const router = useRouter();
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
 const errors = ref({});
+//: A refusal that names no field, shown in the banner at the top of the form.
+const saveError = ref("");
 
 const form = ref({
   name: "",
@@ -225,6 +230,7 @@ const fetchVendor = async () => {
 const handleSubmit = async () => {
   submitting.value = true;
   errors.value = {};
+  saveError.value = "";
   // A cleared number input holds `""`, and the API stores "not set" as `null`
   // (M-16): the installation's default terms, and no credit limit.
   const payload = {
@@ -245,7 +251,10 @@ const handleSubmit = async () => {
     // (a duplicate email, say) has to be told instead of silently dropped.
     errors.value = fieldErrors(error);
     if (Object.keys(errors.value).length === 0) {
-      alert(apiErrorMessage(error, "An error occurred while saving."));
+      saveError.value = apiErrorMessage(
+        error,
+        "An error occurred while saving.",
+      );
     }
   } finally {
     submitting.value = false;

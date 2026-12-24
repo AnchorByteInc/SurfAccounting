@@ -4,6 +4,13 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
+    <!--
+      Why the last save was refused. The banner sits at the top rather than under
+      the form — the Save button is in the action bar, so a message appended after
+      the last field is one nobody sees — and it scrolls itself into view.
+    -->
+    <FormAlert :message="error" @dismiss="error = null" />
+
     <form @submit.prevent="saveEntry" class="space-y-6">
       <div class="card grid grid-cols-1 md:grid-cols-4 gap-6">
         <div class="form-group">
@@ -173,14 +180,6 @@
         been reported. Change the document or payment it belongs to instead — or
         reverse this entry from the journal list.
       </div>
-
-      <div
-        v-if="error"
-        class="mx-4 p-4 rounded-lg bg-error/10 text-error font-bold text-sm"
-        role="alert"
-      >
-        {{ error }}
-      </div>
     </form>
   </div>
 </template>
@@ -192,6 +191,7 @@ import journalService from "../../services/journalService";
 import accountService from "../../services/accountService";
 import settingsService from "../../services/settingsService";
 import DateInput from "../../components/DateInput.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { apiErrorMessage } from "../../utils/apiErrors";

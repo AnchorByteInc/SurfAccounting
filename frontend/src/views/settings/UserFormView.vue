@@ -16,6 +16,12 @@
         {{ loadError }}
       </p>
 
+      <!--
+        Why the last save was refused, at the top of the form rather than beside
+        the buttons at its foot, where a long form hides it.
+      -->
+      <FormAlert class="mb-4" :message="error" @dismiss="error = ''" />
+
       <form @submit.prevent="handleSubmit" class="space-y-4" novalidate>
         <div class="form-group">
           <label class="form-label" for="username">Username</label>
@@ -136,8 +142,6 @@
           </div>
         </template>
 
-        <p v-if="error" class="text-error text-sm" role="alert">{{ error }}</p>
-
         <div class="flex justify-end gap-3 pt-4">
           <button
             type="button"
@@ -176,6 +180,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import userService from "../../services/userService";
 import FormFieldError from "../../components/FormFieldError.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import ModulePermissions from "../../components/ModulePermissions.vue";
 import { useAuthStore } from "../../stores/auth";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";

@@ -127,6 +127,26 @@ describe("NavbarActions.vue", () => {
     expect(wrapper.find('[aria-label="Export PDF"]').exists()).toBe(true);
   });
 
+  it("keeps a menu-only action out of the bar even when there is room", () => {
+    setViewport(true);
+    const wrapper = mountActions([
+      { key: "add", label: "Add Customer", icon: "add", primary: true },
+      {
+        key: "bulk-import",
+        label: "Bulk Import",
+        icon: "upload_file",
+        menuOnly: true,
+      },
+    ]);
+
+    // A technical step such as an import does not earn a permanent place beside
+    // the action the screen is for, so it is only ever in the triple-dot menu.
+    const items = wrapper.findAll("button, a");
+    expect(items).toHaveLength(2); // Add Customer plus the menu trigger
+    expect(items[0].text()).toContain("Add Customer");
+    expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(true);
+  });
+
   it("does not run an action that is disabled", async () => {
     setViewport(true);
     const onClick = vi.fn();

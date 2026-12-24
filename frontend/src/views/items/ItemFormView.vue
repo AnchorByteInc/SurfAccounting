@@ -1,6 +1,8 @@
 <template>
   <div class="max-w-3xl mx-auto space-y-6">
     <form @submit.prevent="handleSubmit" class="card space-y-6">
+      <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div class="form-group md:col-span-2">
           <label class="form-label">Name *</label>
@@ -154,6 +156,7 @@ import { useRoute, useRouter } from "vue-router";
 import itemService from "../../services/itemService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
+import FormAlert from "../../components/FormAlert.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 
 const route = useRoute();
@@ -162,6 +165,8 @@ const router = useRouter();
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
 const errors = ref({});
+//: A refusal that names no field, shown in the banner at the top of the form.
+const saveError = ref("");
 
 const accounts = ref([]);
 const taxes = ref([]);
@@ -224,6 +229,7 @@ const fetchData = async () => {
 const handleSubmit = async () => {
   submitting.value = true;
   errors.value = {};
+  saveError.value = "";
 
   // Clean up data based on checkboxes
   const payload = { ...form.value };
@@ -248,7 +254,10 @@ const handleSubmit = async () => {
     // has to be told instead of silently dropped.
     errors.value = fieldErrors(error);
     if (Object.keys(errors.value).length === 0) {
-      alert(apiErrorMessage(error, "An error occurred while saving."));
+      saveError.value = apiErrorMessage(
+        error,
+        "An error occurred while saving.",
+      );
     }
   } finally {
     submitting.value = false;

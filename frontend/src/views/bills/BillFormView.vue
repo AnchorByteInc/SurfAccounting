@@ -8,6 +8,14 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
+    <!--
+      Why the last save or lifecycle step was refused. The banner sits at the top
+      rather than under the form — the Save button is in the action bar, so a
+      message appended after the last field is one nobody sees — and it scrolls
+      itself into view when it appears.
+    -->
+    <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
     <!-- A posted bill is frozen: its amounts are already in the ledger, so the
          API refuses a rewrite. Saying so up front is kinder than letting the
          user fill the form in and be refused on save. -->
@@ -304,6 +312,7 @@ import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import StatusPill from "../../components/StatusPill.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import itemService from "../../services/itemService";
 import vendorService from "../../services/vendorService";
 import accountService from "../../services/accountService";
@@ -328,6 +337,9 @@ const authStore = useAuthStore();
 const isEdit = computed(() => !!route.params.id);
 const isPaymentModalOpen = ref(false);
 const isSubmitting = ref(false);
+//: Why the last save or lifecycle step was refused, shown in the banner at the
+//: top of the form.
+const saveError = ref("");
 const vendors = ref([]);
 const expenseAccounts = ref([]);
 const availableTaxes = ref([]);
@@ -547,11 +559,10 @@ const approveBill = async () => {
   // tap landing before the first request settles.
   if (!bill.id || isSubmitting.value) return;
   if (!canApprove.value) {
-    alert(
-      `Enter the exchange rate from ${bill.currency} to ${baseCurrency.value} before approving this bill.`,
-    );
+    saveError.value = `Enter the exchange rate from ${bill.currency} to ${baseCurrency.value} before approving this bill.`;
     return;
   }
+  saveError.value = "";
   try {
     isSubmitting.value = true;
     await billService.updateBill(bill.id, billPayload());
@@ -563,7 +574,7 @@ const approveBill = async () => {
     // exceed (M-16), so it is offered as a second, explicit step rather than
     // reported as a failure.
     if (!(await approvePastCreditLimit(error))) {
-      alert(apiErrorMessage(error, "Failed to approve bill."));
+      saveError.value = apiErrorMessage(error, "Failed to approve bill.");
     }
   } finally {
     isSubmitting.value = false;
@@ -585,7 +596,7 @@ const approvePastCreditLimit = async (error) => {
     `${refusal.message}\n\nApprove it anyway? This exceeds the credit limit the business set for this vendor.`,
   );
   // Declining is still an answer: the refusal has been read in the dialog, so it
-  // is not repeated as an alert on top.
+  // is not repeated as a banner on top.
   if (!proceed) return true;
 
   try {
@@ -593,7 +604,7 @@ const approvePastCreditLimit = async (error) => {
     await fetchBill();
   } catch (retryError) {
     console.error("Failed to override the credit limit:", retryError);
-    alert(apiErrorMessage(retryError, "Failed to approve bill."));
+    saveError.value = apiErrorMessage(retryError, "Failed to approve bill.");
   }
   return true;
 };
@@ -604,13 +615,14 @@ const voidBillAction = async () => {
 
   try {
     isSubmitting.value = true;
+    saveError.value = "";
     await billService.voidBill(bill.id);
     await fetchBill();
   } catch (error) {
     // The API refuses a bill that still has payments recorded against it, and
     // its message says so — repeat that instead of a generic failure.
     console.error("Failed to void bill:", error);
-    alert(apiErrorMessage(error, "Failed to void bill."));
+    saveError.value = apiErrorMessage(error, "Failed to void bill.");
   } finally {
     isSubmitting.value = false;
   }
@@ -667,19 +679,23 @@ const saveBill = async () => {
   // (the form is read-only, this only guards a stray submit).
   if (!isBillEditable.value) return;
 
+  saveError.value = "";
+
   // 10.1.4 Frontend form validation
   if (bill.due_date < bill.issue_date) {
-    alert("Due date cannot be before issue date.");
+    saveError.value = "The due date cannot be before the issue date.";
     return;
   }
 
   if (bill.lines.some((line) => line.quantity <= 0)) {
-    alert("All line items must have a quantity greater than zero.");
+    saveError.value =
+      "Every line needs a quantity greater than zero. Correct it or remove the line.";
     return;
   }
 
   if (bill.lines.some((line) => line.unit_cost < 0)) {
-    alert("Unit cost cannot be negative.");
+    saveError.value =
+      "A unit cost cannot be negative. Correct it or remove the line.";
     return;
   }
 
@@ -693,8 +709,9 @@ const saveBill = async () => {
     router.push("/bills");
   } catch (error) {
     console.error("Failed to save bill:", error);
-    alert(
-      apiErrorMessage(error, "Failed to save bill. Please check all fields."),
+    saveError.value = apiErrorMessage(
+      error,
+      "Failed to save bill. Please check all fields.",
     );
   } finally {
     isSubmitting.value = false;

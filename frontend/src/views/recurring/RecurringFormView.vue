@@ -12,6 +12,19 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
+    <!--
+      What the last save or lifecycle step said, and why one was refused. The
+      banner sits at the top rather than under the form — the Save button is in
+      the action bar, so a message appended after the last field is one nobody
+      sees — and it scrolls itself into view when it appears.
+    -->
+    <FormAlert
+      tone="success"
+      :message="statusMessage"
+      @dismiss="statusMessage = ''"
+    />
+    <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
     <p v-if="loading" class="card text-sm text-muted">
       Loading the recurring document…
     </p>
@@ -32,15 +45,6 @@
           the next one is due on {{ template.next_date }}.
         </p>
       </div>
-
-      <!-- What the last lifecycle step said: paused, resumed, generated, deleted. -->
-      <p
-        v-if="statusMessage"
-        class="card text-sm font-bold text-primary"
-        role="status"
-      >
-        {{ statusMessage }}
-      </p>
 
       <form @submit.prevent="saveTemplate">
         <div class="space-y-6">
@@ -237,17 +241,6 @@
           </div>
         </div>
       </form>
-
-      <!-- The API refuses a template it cannot run (no lines, a counterparty that
-         does not exist, an end date before the start) and the reason is what the
-         user needs in order to correct it. -->
-      <p
-        v-if="saveError"
-        class="card text-sm font-bold text-error"
-        role="alert"
-      >
-        {{ saveError }}
-      </p>
     </template>
   </div>
 </template>
@@ -266,6 +259,7 @@ import DateInput from "../../components/DateInput.vue";
 import CurrencySelect from "../../components/CurrencySelect.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import DocumentLinesEditor from "../../components/DocumentLinesEditor.vue";
 import DocumentTotals from "../../components/DocumentTotals.vue";
@@ -537,6 +531,7 @@ const saveTemplate = async () => {
 
   errors.value = {};
   saveError.value = "";
+  statusMessage.value = "";
 
   if (!template.name.trim()) {
     saveError.value =

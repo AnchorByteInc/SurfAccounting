@@ -663,11 +663,14 @@ describe("InvoiceFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
-    await mountEdit(invoiceWith({ status: "approved" }));
+    const wrapper = await mountEdit(invoiceWith({ status: "approved" }));
     await openMoreMenu();
     await clickMenuItem("Void Invoice");
 
-    expect(alertSpy).toHaveBeenCalledWith(message);
+    // The refusal is shown in the banner at the top of the form, not thrown at the
+    // reader as a browser dialog.
+    expect(wrapper.find('[role="alert"]').text()).toContain(message);
+    expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
   });
@@ -683,11 +686,12 @@ describe("InvoiceFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
-    await mountEdit(invoiceWith());
+    const wrapper = await mountEdit(invoiceWith());
     await openMoreMenu();
     await clickMenuItem("Delete Invoice");
 
-    expect(alertSpy).toHaveBeenCalledWith(message);
+    expect(wrapper.find('[role="alert"]').text()).toContain(message);
+    expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
   });

@@ -8,14 +8,18 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
-    <!-- What the last lifecycle step said, or why one was refused. -->
-    <p
-      v-if="statusMessage"
-      class="card text-sm font-bold text-primary"
-      role="status"
-    >
-      {{ statusMessage }}
-    </p>
+    <!--
+      What the last save or lifecycle step said, and why one was refused. The
+      banner sits at the top rather than under the form — the Save button is in
+      the action bar, so a message appended after the last field is one nobody
+      sees — and it scrolls itself into view when it appears.
+    -->
+    <FormAlert
+      tone="success"
+      :message="statusMessage"
+      @dismiss="statusMessage = ''"
+    />
+    <FormAlert :message="saveError" @dismiss="saveError = ''" />
 
     <p v-if="loading" class="card text-sm text-muted">Loading the quote…</p>
 
@@ -144,17 +148,6 @@
           </div>
         </fieldset>
       </form>
-
-      <!-- The API refuses a quote it cannot accept (a line it will not price, an
-           expiry date before the issue date, a currency with no rate) and the
-           reason is what the user needs in order to correct it. -->
-      <p
-        v-if="saveError"
-        class="card text-sm font-bold text-error"
-        role="alert"
-      >
-        {{ saveError }}
-      </p>
     </template>
   </div>
 </template>
@@ -172,6 +165,7 @@ import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import DocumentLinesEditor from "../../components/DocumentLinesEditor.vue";
 import DocumentTotals from "../../components/DocumentTotals.vue";
@@ -420,6 +414,7 @@ const saveQuote = async () => {
 
   errors.value = {};
   saveError.value = "";
+  statusMessage.value = "";
 
   if (!quote.customer_id) {
     saveError.value = "Choose the customer this quote is for.";

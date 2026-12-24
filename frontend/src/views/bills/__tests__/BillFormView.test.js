@@ -282,11 +282,14 @@ describe("BillFormView.vue", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
 
-    await mountEdit(billWith({ status: "approved" }));
+    const wrapper = await mountEdit(billWith({ status: "approved" }));
     await openMoreMenu();
     await clickMenuItem("Void Bill");
 
-    expect(alertSpy).toHaveBeenCalledWith(message);
+    // The refusal is shown in the banner at the top of the form, not thrown at the
+    // reader as a browser dialog.
+    expect(wrapper.find('[role="alert"]').text()).toContain(message);
+    expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
   });

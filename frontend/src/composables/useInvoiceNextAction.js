@@ -18,7 +18,10 @@ import { INVOICE_ACTIONS, invoiceNextAction } from "../utils/invoiceWorkflow";
  * `getInvoice` is a function rather than the object so the caller can pass a
  * reactive record, a prop or a `ref` and still be read at call time.
  */
-export function useInvoiceNextAction(getInvoice, { onPay, onUpdated } = {}) {
+export function useInvoiceNextAction(
+  getInvoice,
+  { onPay, onUpdated, onError } = {},
+) {
   // Who may post past a customer's credit limit is a question about the session,
   // not about this action, so it is read from the store rather than passed in.
   const authStore = useAuthStore();
@@ -45,6 +48,14 @@ export function useInvoiceNextAction(getInvoice, { onPay, onUpdated } = {}) {
   };
 
   const isSubmitting = ref(false);
+
+  // Where a refusal is shown. A screen that has somewhere better to put it — the
+  // banner at the top of the invoice form — passes `onError`; the invoices table,
+  // which has no such place, keeps the browser's dialog.
+  const report = (message) => {
+    if (onError) onError(message);
+    else alert(message);
+  };
 
   const action = computed(() => invoiceNextAction(getInvoice()));
   const config = computed(() => INVOICE_ACTIONS[action.value] || {});
@@ -76,7 +87,7 @@ export function useInvoiceNextAction(getInvoice, { onPay, onUpdated } = {}) {
       await transition.requestPastCreditLimit(getInvoice().id);
     } catch (retryError) {
       console.error("Failed to override the credit limit:", retryError);
-      alert(apiErrorMessage(retryError, transition.failure));
+      report(apiErrorMessage(retryError, transition.failure));
       return true;
     }
 
@@ -96,13 +107,14 @@ export function useInvoiceNextAction(getInvoice, { onPay, onUpdated } = {}) {
 
     const transition = transitions[action.value];
     isSubmitting.value = true;
+    onError?.("");
     try {
       await transition.request(getInvoice().id);
       onUpdated?.();
     } catch (error) {
       if (await retryPastCreditLimit(error)) return;
       console.error(`Failed to ${action.value} invoice:`, error);
-      alert(apiErrorMessage(error, transition.failure));
+      report(apiErrorMessage(error, transition.failure));
     } finally {
       isSubmitting.value = false;
     }

@@ -11,6 +11,13 @@
       <NavbarActions :actions="navActions" />
     </Teleport>
 
+    <!--
+      Why the last save was refused. The banner sits at the top rather than under
+      the form — the Save button is in the action bar, so a message appended after
+      the last field is one nobody sees — and it scrolls itself into view.
+    -->
+    <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
     <!-- A posted note is frozen: its amounts are already in the ledger, so the API
          refuses a rewrite. Saying so up front is kinder than letting the user fill
          the form in and be refused on save. -->
@@ -336,13 +343,6 @@
         </div>
       </fieldset>
     </form>
-
-    <!-- The API refuses a note it cannot accept (a foreign note with no rate, a
-         date in a closed period, a line it will not price), and the reason is
-         what the user needs in order to correct it. -->
-    <p v-if="saveError" class="card text-sm font-bold text-error" role="alert">
-      {{ saveError }}
-    </p>
   </div>
 </template>
 
@@ -358,6 +358,7 @@ import DateInput from "../../components/DateInput.vue";
 import CurrencyFields from "../../components/CurrencyFields.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { creditNoteStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
@@ -702,7 +703,7 @@ const persistLine = async (line) => {
     }
   } catch (error) {
     console.error("Failed to save the credit note line:", error);
-    alert(apiErrorMessage(error, "Failed to save the line."));
+    saveError.value = apiErrorMessage(error, "Failed to save the line.");
   }
 };
 
@@ -728,7 +729,7 @@ const removeLine = async (index) => {
       await creditNoteService.deleteCreditNoteLine(line.id);
     } catch (error) {
       console.error("Failed to remove the credit note line:", error);
-      alert(apiErrorMessage(error, "Failed to remove the line."));
+      saveError.value = apiErrorMessage(error, "Failed to remove the line.");
       return;
     }
   }
