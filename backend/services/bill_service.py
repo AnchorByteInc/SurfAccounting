@@ -1,9 +1,10 @@
-"""The bill lifecycle: approval, voiding and deletion.
+"""The bill lifecycle: creating, updating, approving, voiding and deleting.
 
 A bill is the mirror image of an invoice — the vendor is owed rather than the
-customer owing — so the same rules apply and live in the same places: approval
-posts to the ledger and validates the dates and lines, a posted bill is frozen,
-and voiding keeps the document and reverses its entry instead of erasing it.
+customer owing — so the same rules apply and live in the same places: a create
+and an update validate the payload through the bill schema, approval posts to the
+ledger and validates the dates and lines, a posted bill is frozen, and voiding
+keeps the document and reverses its entry instead of erasing it.
 """
 
 from datetime import date
@@ -12,7 +13,7 @@ from ..extensions import db
 from ..models.account import Account
 from ..models.bill import Bill
 from ..models.document import LEDGER_STATUSES
-from ..models.journal import JournalEntry, JournalEntryLine
+from ..models.journal import JournalEntry
 from ..models.vendor import Vendor
 from ..utils.authz import check_approval_limit
 from ..utils.currency import get_base_currency, to_base_money
@@ -20,6 +21,8 @@ from ..utils.ledger import (
     BILL_MODULE,
     BILL_REVERSAL_MODULE,
     delete_source_journal,
+    entry_is_current,
+    entry_lines,
     find_source_journal,
     reverse_source_journal,
 )
@@ -33,6 +36,48 @@ from ..utils.validation import (
     validate_positive_amount,
 )
 from .credit_service import ensure_within_credit_limit
+
+
+def create_bill(payload):
+    """Create a draft bill from the payload a request or a tool carried.
+
+    The payload is loaded through the bill schema, which is what makes the REST
+    endpoint and the MCP tool the same operation: the vendor and the accounts are
+    checked, `tax_ids` are resolved into `Tax` rows, and the model applies the
+    vendor's currency and payment terms (Q-03).
+
+    The document is a draft. The schema cannot set the status (`dump_only`) and
+    the column default only lands at INSERT, so it is stated here rather than
+    left to whichever path created the row.
+    """
+    # Imported here because `backend/bills/__init__.py` imports this module: a
+    # module-level import of its schema closes the cycle and fails whenever the
+    # service is the entry point (the MCP tools import it first). The models defer
+    # their service imports for the same reason.
+    from ..bills.schemas import bill_schema
+
+    bill = bill_schema.load(payload)
+    bill.status = 'draft'
+    db.session.add(bill)
+    # The flush is what assigns the id, and the caller answers with it, so the
+    # document exists before it is described.
+    db.session.flush()
+    return bill
+
+
+def update_bill(bill, payload):
+    """Apply a partial update to a draft bill (F-02, F-08).
+
+    `validate_bill_update` runs first, so the status cannot be written through an
+    update and a posted bill is refused; the schema then loads the rest onto the
+    instance, validating it exactly as a create does. Both transports come through
+    here, so neither can offer an update the other would have refused.
+    """
+    # See `create_bill` for why the schema is imported here.
+    from ..bills.schemas import bill_schema
+
+    validate_bill_update(bill, payload)
+    return bill_schema.load(payload, instance=bill, partial=True)
 
 
 def post_bill(bill_id, override_credit_limit=False):
@@ -141,89 +186,108 @@ def sync_bill_gl(bill_id, delete=False):
             )
             db.session.add(journal_entry)
 
+        # Ensure totals are up to date before the entry is derived from them
+        bill.calculate_totals()
+
+        # What the entry should say, derived from the bill as it stands now.
+        rows = _bill_entry_rows(bill)
+        header = {
+            'date': bill.issue_date,
+            'memo': f"Bill {bill.bill_number}",
+            # `BILL-` in front of the bill's own number, exactly as an invoice's
+            # entry is `INV-` in front of its number: the reference names the
+            # document it came from, whether that number is the vendor's or one
+            # this application assigned.
+            'reference': f"BILL-{bill.bill_number}",
+            'vendor_id': bill.vendor_id,
+        }
+
+        # An entry that already says this is left alone: a status change on a
+        # posted bill (`overdue`) touches nothing the entry is built from, and
+        # rewriting it would replace lines that say the same thing with new ones —
+        # new ids for the same rows, every night the sweep runs.
+        if entry_is_current(journal_entry, rows, **header):
+            return
+
         # Second line of defence (10.1.6): approval validates the date itself, but
         # nothing forces a caller to go through it. An entry that is only being
         # re-derived on its own date restates nothing, so it is allowed through.
         if journal_entry.id is None or journal_entry.date != bill.issue_date:
             validate_date_is_open(bill.issue_date)
 
-        # Ensure totals are up to date
-        bill.calculate_totals()
+        for field, value in header.items():
+            setattr(journal_entry, field, value)
 
-        # Update header
-        journal_entry.date = bill.issue_date
-        journal_entry.memo = f"Bill {bill.bill_number}"
-        # `BILL-` in front of the bill's own number, exactly as an invoice's entry
-        # is `INV-` in front of its number: the reference names the document it
-        # came from, whether that number is the vendor's or one this application
-        # assigned.
-        journal_entry.reference = f"BILL-{bill.bill_number}"
-        journal_entry.vendor_id = bill.vendor_id
+        # The lines the entry carries are exactly the rows derived above.
+        journal_entry.lines = entry_lines(rows)
 
-        # Clear existing lines to rebuild them
-        journal_entry.lines = []
 
-        # Get Accounts Payable account
-        ap_account = Account.query.filter_by(subtype='Accounts Payable').first()
-        if not ap_account:
-            ap_account = Account.query.filter_by(code='2000').first()
-        
-        if not ap_account:
-            raise ValueError("Accounts Payable account not found")
+def _bill_entry_rows(bill):
+    """The ledger lines this bill's entry should carry.
 
-        # Credit A/P for the full bill total
-        ap_line = JournalEntryLine(
-            account_id=ap_account.id,
-            debit=zero(),
-            credit=to_base_money(bill.total),
-            description=f"Accounts Payable - Bill {bill.bill_number}"
-        )
-        journal_entry.lines.append(ap_line)
-        
-        # Debit Expense (or asset) for each line. `all_lines` is the same view the
-        # totals are calculated from, so lines added or removed in this flush are
-        # debited (or no longer debited) and the entry stays balanced. Amounts are
-        # converted line by line at the bill's rate, which is also how `base_totals`
-        # builds the A/P credit below, so the two always agree.
-        for line in bill.all_lines():
-            expense_line = JournalEntryLine(
-                account_id=line.account_id,
-                debit=bill.to_base(line.line_total),
-                credit=zero(),
-                description=line.description
-            )
-            journal_entry.lines.append(expense_line)
-            
-            # Handle taxes that revert to line account (no asset_account_id)
-            for tax, line_tax_amount in line.tax_amounts(bill.document_currency()):
-                if tax.asset_account_id:
-                    continue
-                tax_amount = bill.to_base(line_tax_amount)
-                if tax_amount > 0:
-                    tax_line = JournalEntryLine(
-                        account_id=line.account_id,
-                        debit=tax_amount,
-                        credit=zero(),
-                        description=f"Tax ({tax.name}) - {line.description}"
-                    )
-                    journal_entry.lines.append(tax_line)
+    `(account_id, debit, credit, description)` per line, in the order the entry is
+    written: the payable for the whole total, the expense (or asset) each line is
+    for, the tax that is not recoverable and so stays on the line's own account,
+    and then the recoverable tax that is claimed back through its own account.
+    """
+    # Get Accounts Payable account
+    ap_account = Account.query.filter_by(subtype='Accounts Payable').first()
+    if not ap_account:
+        ap_account = Account.query.filter_by(code='2000').first()
 
-        # Handle Tax breakdown for taxes with asset_account_id
-        tax_breakdown = bill.tax_breakdown
-        for tax_item in tax_breakdown:
-            amount = to_decimal(tax_item['amount'])
-            if amount <= 0:
+    if not ap_account:
+        raise ValueError("Accounts Payable account not found")
+
+    # Credit A/P for the full bill total
+    rows = [(
+        ap_account.id,
+        zero(),
+        to_base_money(bill.total),
+        f"Accounts Payable - Bill {bill.bill_number}",
+    )]
+
+    # Debit Expense (or asset) for each line. `all_lines` is the same view the
+    # totals are calculated from, so lines added or removed in this flush are
+    # debited (or no longer debited) and the entry stays balanced. Amounts are
+    # converted line by line at the bill's rate, which is also how `base_totals`
+    # builds the A/P credit above, so the two always agree.
+    for line in bill.all_lines():
+        rows.append((
+            line.account_id,
+            bill.to_base(line.line_total),
+            zero(),
+            line.description,
+        ))
+
+        # Handle taxes that revert to line account (no asset_account_id)
+        for tax, line_tax_amount in line.tax_amounts(bill.document_currency()):
+            if tax.asset_account_id:
                 continue
-            
-            tax_account_id = tax_item.get('asset_account_id')
-            if tax_account_id:
-                tax_line = JournalEntryLine(
-                    account_id=tax_account_id,
-                    debit=amount,
-                    credit=zero(),
-                    description=f"Tax ({tax_item['name']}) - Bill {bill.bill_number}"
-                )
-                journal_entry.lines.append(tax_line)
+            tax_amount = bill.to_base(line_tax_amount)
+            if tax_amount > 0:
+                rows.append((
+                    line.account_id,
+                    tax_amount,
+                    zero(),
+                    f"Tax ({tax.name}) - {line.description}",
+                ))
+
+    # Handle Tax breakdown for taxes with asset_account_id
+    for tax_item in bill.tax_breakdown:
+        amount = to_decimal(tax_item['amount'])
+        if amount <= 0:
+            continue
+
+        tax_account_id = tax_item.get('asset_account_id')
+        if tax_account_id:
+            rows.append((
+                tax_account_id,
+                amount,
+                zero(),
+                f"Tax ({tax_item['name']}) - Bill {bill.bill_number}",
+            ))
+
+    return rows
 
 def update_vendor_balance(vendor_id):
     """

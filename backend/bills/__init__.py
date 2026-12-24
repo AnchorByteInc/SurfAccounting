@@ -5,17 +5,22 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import db
 from ..models.bill import Bill, BillLine
 from ..services.bill_service import (
+    create_bill as create_bill_service,
+)
+from ..services.bill_service import (
     delete_bill as delete_bill_service,
 )
 from ..services.bill_service import (
     post_bill,
-    validate_bill_update,
     void_bill,
+)
+from ..services.bill_service import (
+    update_bill as update_bill_service,
 )
 from ..services.credit_service import CreditLimitExceeded
 from ..services.document_pdf_service import bill_pdf, pdf_response
 from ..utils.errors import credit_limit_refusal, describe_integrity_error
-from ..utils.query import document_number_order, parse_flag, parse_status_filter
+from ..utils.query import document_number_order, paginated, parse_flag, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import bill_line_schema, bill_lines_schema, bill_schema, bills_schema
 
@@ -26,10 +31,11 @@ def create_bill():
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     try:
-        new_bill = bill_schema.load(json_data)
-        db.session.add(new_bill)
+        # The service owns the create, so the MCP tool and this endpoint cannot
+        # validate different things (Q-03).
+        new_bill = create_bill_service(json_data)
         db.session.commit()
         return bill_schema.jsonify(new_bill), 201
     except ValidationError as err:
@@ -64,30 +70,7 @@ def get_bills():
     # free to return rows in any order, so the list reshuffled on every update.
     query = query.order_by(*document_number_order(Bill.bill_number))
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    if per_page <= 0:
-        bills = query.all()
-        return jsonify({
-            "bills": bills_schema.dump(bills),
-            "total": len(bills),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(bills)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    bills = pagination.items
-    
-    return jsonify({
-        "bills": bills_schema.dump(bills),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, bills_schema, 'bills')
 
 @bills_bp.route('/bills/<int:id>', methods=['GET'])
 def get_bill(id):
@@ -100,13 +83,11 @@ def update_bill(id):
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     try:
-        # The status belongs to the lifecycle endpoints, and a posted bill is
-        # frozen because its lines are already in the ledger (F-02, F-08).
-        validate_bill_update(bill, json_data)
-        # load(instance=bill) will update the existing object
-        updated_bill = bill_schema.load(json_data, instance=bill, partial=True)
+        # The service refuses a change to the status, and a posted bill, before it
+        # loads anything (F-02, F-08).
+        updated_bill = update_bill_service(bill, json_data)
         db.session.commit()
         return bill_schema.jsonify(updated_bill), 200
     except ValidationError as err:
@@ -222,31 +203,8 @@ def get_bill_lines():
         query = query.filter(BillLine.account_id == account_id)
     if description:
         query = query.filter(BillLine.description.ilike(f'%{description}%'))
-        
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    if per_page <= 0:
-        lines = query.all()
-        return jsonify({
-            "bill_lines": bill_lines_schema.dump(lines),
-            "total": len(lines),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(lines)
-        }), 200
 
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    lines = pagination.items
-    
-    return jsonify({
-        "bill_lines": bill_lines_schema.dump(lines),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, bill_lines_schema, 'bill_lines')
 
 @bills_bp.route('/bill_lines/<int:id>', methods=['GET'])
 def get_bill_line(id):

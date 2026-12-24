@@ -720,7 +720,8 @@ def test_the_list_reports_the_figures_without_the_lines(client, auth_headers, ap
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["total"] == 1
-    assert payload["per_page"] == 1
+    # A page size of zero is the default page, not "everything" (Q-01).
+    assert payload["per_page"] == 10
     row = payload["reconciliations"][0]
     assert row["difference"] == "0.00"
     assert row["unmatched_statement_lines"] == 0

@@ -487,7 +487,7 @@ def test_the_payment_lists_can_be_narrowed_to_the_unapplied_ones(client, auth_he
     assert settled_invoice['is_unapplied'] is False
     assert deposit['is_unapplied'] is True
 
-    response = client.get('/api/payments?unapplied=true&per_page=-1', headers=auth_headers)
+    response = client.get('/api/payments?unapplied=true&per_page=200', headers=auth_headers)
     assert response.status_code == 200
     payments = response.get_json()['payments']
     assert [payment['id'] for payment in payments] == [deposit['id']]
@@ -495,16 +495,16 @@ def test_the_payment_lists_can_be_narrowed_to_the_unapplied_ones(client, auth_he
     assert payments[0]['invoice_id'] is None
 
     # Any other value leaves the filter off rather than emptying the list.
-    unfiltered = client.get('/api/payments?unapplied=no&per_page=-1', headers=auth_headers)
+    unfiltered = client.get('/api/payments?unapplied=no&per_page=200', headers=auth_headers)
     listed = {payment['id'] for payment in unfiltered.get_json()['payments']}
     assert {settled_invoice['id'], deposit['id']} <= listed
 
     # And it composes with the filters that were already there.
-    narrowed = client.get('/api/payments?unapplied=true&method=Bank&per_page=-1',
+    narrowed = client.get('/api/payments?unapplied=true&method=Bank&per_page=200',
                           headers=auth_headers)
     assert [payment['id'] for payment in narrowed.get_json()['payments']] == [deposit['id']]
 
-    response = client.get('/api/vendor_payments?unapplied=true&per_page=-1',
+    response = client.get('/api/vendor_payments?unapplied=true&per_page=200',
                           headers=auth_headers)
     assert response.status_code == 200
     vendor_payments = response.get_json()['vendor_payments']

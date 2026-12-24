@@ -12,9 +12,9 @@ Three things are pinned down here beyond "the endpoint returns rows":
   against a trail that contains rows it must exclude;
 * `end_date` is inclusive of the whole day. `created_at` is a datetime, so the
   naive comparison would stop at midnight and drop the day a person asked about;
-* `per_page` cannot be made unbounded (Q-01). The other list routes read
-  `per_page=0` as "no pagination" and hand back the whole table, which on this
-  table is the entire history of the installation.
+* `per_page` cannot be made unbounded (Q-01). A page size that is not a positive
+  integer is not a request for everything — it is a request for the default page
+  — and a page size above the ceiling is the ceiling.
 """
 
 from datetime import date, timedelta
@@ -193,13 +193,15 @@ class TestPagination:
         assert body['pages'] == 1
         assert len(body['entries']) <= 200
 
-    def test_a_page_size_of_zero_still_pages(self, client, admin):
+    def test_a_page_size_of_zero_is_the_default_page(self, client, admin):
         create_customer(client, admin, 'Zero Co')
 
         body = list_entries(client, admin, '?per_page=0')
 
-        assert body['per_page'] == 1
-        assert len(body['entries']) == 1
+        # Zero is not a request for everything: it is a request for the page size
+        # this endpoint uses when nobody asks, which is 25.
+        assert body['per_page'] == 25
+        assert len(body['entries']) <= 25
 
     def test_page_two_does_not_repeat_page_one(self, client, admin):
         for index in range(4):

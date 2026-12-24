@@ -1,12 +1,11 @@
-import csv
-import io
-
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.vendor import Vendor
+from ..utils.csv_import import IMPORT_FAILED_MESSAGE, CsvUploadRefused, import_uploaded_csv
+from ..utils.query import paginated
 from .schemas import vendor_schema, vendors_schema
 
 vendors_bp = Blueprint('vendors', __name__)
@@ -39,31 +38,8 @@ def get_vendors():
         query = query.filter(Vendor.name.ilike(f'%{name_filter}%'))
     if email_filter:
         query = query.filter(Vendor.email.ilike(f'%{email_filter}%'))
-        
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    if per_page <= 0:
-        vendors = query.all()
-        return jsonify({
-            "vendors": vendors_schema.dump(vendors),
-            "total": len(vendors),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(vendors)
-        }), 200
 
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    vendors = pagination.items
-    
-    return jsonify({
-        "vendors": vendors_schema.dump(vendors),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, vendors_schema, 'vendors')
 
 @vendors_bp.route('/vendors/<int:id>', methods=['GET'])
 def get_vendor(id):
@@ -100,52 +76,36 @@ def status():
 
 @vendors_bp.route('/vendors/bulk-import', methods=['POST'])
 def bulk_import_vendors():
-    if 'file' not in request.files:
-        return jsonify({"message": "No file part"}), 400
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({"message": "No selected file"}), 400
-    
-    if not file.filename.endswith('.csv'):
-        return jsonify({"message": "File must be a CSV"}), 400
+    """Import vendors from a CSV, one row at a time (Q-02).
 
+    The shape of the loop — the upload checks, the savepoint per row, the log for
+    anything unexpected — is `utils.csv_import`; what a vendor's columns mean is
+    `_vendor_from_row`.
+    """
     try:
-        content = file.stream.read().decode("utf-8-sig")
-        stream = io.StringIO(content, newline=None)
-        reader = csv.DictReader(stream)
-        
-        # Normalize headers: lowercase, strip, and replace spaces with underscores
-        if reader.fieldnames:
-            reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
-        
-        count = 0
-        errors = []
-        
-        for i, row in enumerate(reader):
-            try:
-                name = row.get('name')
-                if not name:
-                    errors.append(f"Row {i+1}: Missing required field (name)")
-                    continue
-                
-                new_vendor = Vendor(
-                    name=name,
-                    primary_contact_name=row.get('primary_contact_name') or None,
-                    email=row.get('email') or None,
-                    phone=row.get('phone') or None,
-                    address=row.get('address') or None
-                )
-                db.session.add(new_vendor)
-                count += 1
-            except Exception as e:
-                errors.append(f"Row {i+1}: {e!s}")
-        
-        db.session.commit()
-        return jsonify({
-            "message": f"Successfully imported {count} vendors",
-            "count": count,
-            "errors": errors
-        }), 201
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500
+        count, errors = import_uploaded_csv(_vendor_from_row, 'vendor CSV import')
+    except CsvUploadRefused as refusal:
+        return jsonify({"message": str(refusal)}), refusal.status
+    except Exception:
+        return jsonify({"message": IMPORT_FAILED_MESSAGE}), 500
+
+    return jsonify({
+        "message": f"Successfully imported {count} vendors",
+        "count": count,
+        "errors": errors
+    }), 201
+
+
+def _vendor_from_row(row):
+    """The vendor one CSV row describes, or a `ValueError` saying why not."""
+    name = (row.get('name') or '').strip()
+    if not name:
+        raise ValueError("Missing required field (name)")
+
+    return Vendor(
+        name=name,
+        primary_contact_name=row.get('primary_contact_name') or None,
+        email=row.get('email') or None,
+        phone=row.get('phone') or None,
+        address=row.get('address') or None
+    )

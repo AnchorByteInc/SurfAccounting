@@ -28,12 +28,12 @@ Two decisions are worth stating because they look like details:
   Free-text search is what ``q`` is for, and it covers ``changes`` as well as
   ``path``, so a value can be found by something that appears nowhere else: not
   in the actor, not in the entity, only inside the before/after JSON.
-* **``per_page`` is clamped rather than trusted (Q-01).** The other list routes
-  treat ``per_page=0`` as "no pagination" and hand back the whole table, which
-  on the audit trail is the entire history of the installation in one response.
-  Here the page size is bounded at both ends, so the endpoint cannot be made to
-  serialise a database, and ``pages`` reports the page size that was used rather
-  than the one that was asked for.
+* **``per_page`` is clamped rather than trusted (Q-01).** The rule is the one
+  every other list route now uses — `utils.query.pagination_args` — so
+  ``per_page=0`` is a request for the default page rather than for the whole
+  table, and a page size above the ceiling is the ceiling. On this table the
+  difference matters most: the whole table is every change the installation has
+  ever recorded.
 """
 
 from datetime import datetime, time, timedelta
@@ -42,14 +42,15 @@ from flask import Blueprint, jsonify, request
 
 from ..extensions import db
 from ..models.audit import AuditLog
+from ..utils.query import paginated, pagination_args
 from ..utils.validation import parse_date
 
 audit_bp = Blueprint('audit', __name__)
 
-#: How many entries a page holds when the caller does not say.
+#: How many entries a page holds when the caller does not say. Deliberately larger
+#: than the ten the rest of the API uses: the trail is read by scrolling, and a
+#: reader looking for one change wants more than ten rows in front of them.
 DEFAULT_PER_PAGE = 25
-#: The largest page this endpoint will serve, whatever was asked for (Q-01).
-MAX_PER_PAGE = 200
 #: How many distinct values a facet lists. A dropdown that offered more would not
 #: be a dropdown; 200 is far beyond the number of tables or actors an installation
 #: of this size has, so the cap only bites on a pathologically large trail.
@@ -102,19 +103,12 @@ def _date_bounds():
 def _page_arguments():
     """The page and the page size, both bounded so neither can be absurd.
 
-    `per_page=0` is clamped *up* to one rather than read as "no pagination", which
-    is what the other list routes do with it: there, zero means "give me the whole
-    table", and on this table that is every change ever recorded.
+    Kept as a named pair for the docstring the list route reads, but the rule
+    itself is `utils.query.pagination_args`: `per_page=0` is *not* a request for
+    the whole table, it is a request for the default page, and a page size above
+    the ceiling is the ceiling.
     """
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', DEFAULT_PER_PAGE, type=int)
-
-    if page is None:
-        page = 1
-    if per_page is None:
-        per_page = DEFAULT_PER_PAGE
-
-    return max(page, 1), min(max(per_page, 1), MAX_PER_PAGE)
+    return pagination_args(DEFAULT_PER_PAGE)
 
 
 @audit_bp.route('/audit-log', methods=['GET'])
@@ -151,16 +145,7 @@ def list_audit_log():
 
     query = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
 
-    page, per_page = _page_arguments()
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-
-    return jsonify({
-        "entries": [entry.to_dict() for entry in pagination.items],
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page,
-    }), 200
+    return paginated(query, lambda entry: entry.to_dict(), 'entries', DEFAULT_PER_PAGE)
 
 
 @audit_bp.route('/audit-log/facets', methods=['GET'])

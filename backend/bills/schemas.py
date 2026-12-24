@@ -5,6 +5,7 @@ from ..models.account import Account
 from ..models.bill import Bill, BillLine
 from ..models.document import RATE_SOURCES
 from ..models.tax import Tax
+from ..models.vendor import Vendor
 from ..taxes.schemas import TaxSchema
 from ..vendors.schemas import VendorSchema
 
@@ -95,6 +96,19 @@ class BillSchema(ma.SQLAlchemyAutoSchema):
         # a foreign bill without one (see `bill_service.post_bill`).
         if value is not None and value <= 0:
             raise ValidationError("Exchange rate must be greater than 0")
+
+    @validates("vendor_id")
+    def validate_vendor_id(self, value, **kwargs):
+        """Refuse a bill from a vendor that does not exist.
+
+        The same rule the line's `account_id` gets: the foreign key would refuse
+        the row at INSERT, which surfaces as a database error rather than as a
+        sentence the caller can act on (see `InvoiceSchema.validate_customer_id`).
+        """
+        if value is None:
+            return
+        if not db.session.get(Vendor, value):
+            raise ValidationError("Vendor does not exist")
 
 bill_schema = BillSchema()
 bills_schema = BillSchema(many=True)

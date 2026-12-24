@@ -1,9 +1,11 @@
 """Reminder letters for invoices nobody has paid (M-14).
 
-`status = 'overdue'` was a value nothing ever set, so "who owes us money and how
-late are they" was answered by an aging report read by eye and a reminder written
-by hand. A dunning letter is the record of one reminder: which invoice, which
-level, when, to whom, how much was outstanding and how far past due it was.
+Being overdue used to be a judgement somebody made by reading an aging report, and
+a reminder was written by hand. A dunning letter is the record of one reminder:
+which invoice, which level, when, to whom, how much was outstanding and how far
+past due it was. Which invoices are late is answered from the due date
+(`services.dunning_service`), and the `overdue` status a document carries is kept
+in step by `services.ageing_service`.
 
 The letters are deliberately *not* ledger entries. A reminder is a request, not a
 transaction: nothing about the receivable changes, so nothing is posted. What the

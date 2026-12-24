@@ -6,6 +6,7 @@ from ..extensions import db
 from ..models.payment import Payment, VendorPayment
 from ..services import payment_service
 from ..utils.errors import describe_integrity_error
+from ..utils.query import paginated
 from .schemas import (
     payment_schema,
     payments_schema,
@@ -102,30 +103,7 @@ def get_payments():
     if end_date:
         query = query.filter(Payment.date <= end_date)
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        items = query.all()
-        return jsonify({
-            "payments": payments_schema.dump(items),
-            "total": len(items),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(items)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    items = pagination.items
-
-    return jsonify({
-        "payments": payments_schema.dump(items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, payments_schema, 'payments')
 
 @payments_bp.route('/payments/<int:id>', methods=['GET'])
 def get_payment(id):
@@ -255,30 +233,7 @@ def get_vendor_payments():
     if end_date:
         query = query.filter(VendorPayment.date <= end_date)
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        items = query.all()
-        return jsonify({
-            "vendor_payments": vendor_payments_schema.dump(items),
-            "total": len(items),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(items)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    items = pagination.items
-
-    return jsonify({
-        "vendor_payments": vendor_payments_schema.dump(items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, vendor_payments_schema, 'vendor_payments')
 
 @payments_bp.route('/vendor_payments/<int:id>', methods=['GET'])
 def get_vendor_payment(id):

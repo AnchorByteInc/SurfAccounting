@@ -546,6 +546,8 @@ def test_the_list_filters_and_paginates(client, auth_headers):
                           headers=auth_headers)
     assert response.get_json()['total'] == 0
 
-    # `per_page <= 0` means everything, which is how the UI asks for a full list.
+    # A page size that is not a positive integer is not a request for everything:
+    # it is the default page (Q-01).
     response = client.get('/api/credit_notes?per_page=0', headers=auth_headers)
-    assert response.get_json()['per_page'] == 2
+    assert response.get_json()['per_page'] == 10
+    assert response.get_json()['total'] == 2

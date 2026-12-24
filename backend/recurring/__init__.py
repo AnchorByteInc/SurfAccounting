@@ -32,16 +32,11 @@ from ..services.recurring_service import (
     validate_template_update,
 )
 from ..utils.errors import describe_integrity_error
-from ..utils.query import parse_flag, parse_status_filter
+from ..utils.query import paginated, parse_flag, parse_status_filter
 from ..utils.validation import parse_date
 from .schemas import recurring_document_schema, recurring_documents_schema
 
 recurring_bp = Blueprint('recurring', __name__)
-
-#: The page a list takes when the caller does not say, and the most it may ask
-#: for: an unbounded `per_page` is a way to make one request read the whole table.
-DEFAULT_PER_PAGE = 10
-MAX_PER_PAGE = 200
 
 
 @recurring_bp.route('/recurring', methods=['GET'])
@@ -84,16 +79,7 @@ def get_recurring_documents():
         RecurringDocument.next_date, RecurringDocument.name, RecurringDocument.id
     )
 
-    page, per_page = _page_window()
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-
-    return jsonify({
-        "recurring_documents": recurring_documents_schema.dump(pagination.items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page,
-    }), 200
+    return paginated(query, recurring_documents_schema, 'recurring_documents')
 
 
 @recurring_bp.route('/recurring', methods=['POST'])
@@ -258,13 +244,6 @@ def run_recurring_document(id):
         "generated": summary,
         "skipped": None,
     }), 200
-
-
-def _page_window():
-    """The `(page, per_page)` a list request asked for, clamped to something sane."""
-    page = max(request.args.get('page', 1, type=int), 1)
-    per_page = request.args.get('per_page', DEFAULT_PER_PAGE, type=int)
-    return page, min(max(per_page, 1), MAX_PER_PAGE)
 
 
 def _run_options():

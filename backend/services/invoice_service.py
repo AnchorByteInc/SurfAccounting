@@ -1,10 +1,12 @@
-"""The invoice lifecycle: posting, sending, completing, voiding and deleting.
+"""The invoice lifecycle: creating, updating, posting, sending, completing,
+voiding and deleting.
 
-Every status change an invoice can go through lives here, because each one has a
-ledger consequence and they all have to validate the same things: the document's
-dates, the accounting period it lands in, and the lines it posts. The API and the
-MCP tools only ever call these functions, so a caller cannot reach a status that
-this module would not have allowed.
+Every change an invoice can go through lives here, because each one has a rule
+attached and they all have to validate the same things: the document's dates, the
+accounting period it lands in, and the lines it posts. The API and the MCP tools
+only ever call these functions, so a caller cannot reach a status that this module
+would not have allowed — and the two doors cannot come to mean different things by
+the same operation (Q-03).
 
 A posted invoice is never erased. Voiding it keeps the document, its number and
 the entry it posted, and posts a reversal on the date the void was recorded, so
@@ -19,13 +21,15 @@ from ..models.credit_note import credit_note_balance
 from ..models.customer import Customer
 from ..models.document import LEDGER_STATUSES
 from ..models.invoice import Invoice
-from ..models.journal import JournalEntry, JournalEntryLine
+from ..models.journal import JournalEntry
 from ..utils.authz import check_approval_limit
 from ..utils.currency import to_base_money
 from ..utils.ledger import (
     INVOICE_MODULE,
     INVOICE_REVERSAL_MODULE,
     delete_source_journal,
+    entry_is_current,
+    entry_lines,
     find_source_journal,
     reverse_source_journal,
 )
@@ -39,6 +43,52 @@ from ..utils.validation import (
     validate_positive_amount,
 )
 from .credit_service import ensure_within_credit_limit
+
+
+def create_invoice(payload):
+    """Create a draft invoice from the payload a request or a tool carried.
+
+    The payload is loaded through the invoice schema, which is what makes the
+    REST endpoint and the MCP tool the same operation: the customer and the
+    accounts are checked, `tax_ids` are resolved into `Tax` rows, each line
+    records which fields the caller supplied so the item defaults only fill the
+    blanks, and the model numbers the invoice and applies the customer's currency
+    and payment terms. Building an `Invoice` by hand — which the MCP tool used to
+    do — skipped every one of those (Q-03).
+
+    The document is a draft. The schema cannot set the status (`dump_only`) and
+    the column default only lands at INSERT, so it is stated here rather than
+    left to whichever path created the row.
+    """
+    # Imported here because `backend/invoices/__init__.py` imports this module: a
+    # module-level import of its schema closes the cycle and fails whenever the
+    # service is the entry point (the MCP tools import it first). The models defer
+    # their service imports for the same reason.
+    from ..invoices.schemas import invoice_schema
+
+    invoice = invoice_schema.load(payload)
+    invoice.status = 'draft'
+    db.session.add(invoice)
+    # The flush is what assigns the id and the number, and the caller answers
+    # with both, so the document exists before it is described.
+    db.session.flush()
+    return invoice
+
+
+def update_invoice(invoice, payload):
+    """Apply a partial update to a draft invoice (F-02, F-08).
+
+    `validate_invoice_update` runs first, so the status and the number cannot be
+    written through an update and a posted invoice is refused; the schema then
+    loads the rest onto the instance, validating it exactly as a create does.
+    Both transports come through here, so neither can offer an update the other
+    would have refused.
+    """
+    # See `create_invoice` for why the schema is imported here.
+    from ..invoices.schemas import invoice_schema
+
+    validate_invoice_update(invoice, payload)
+    return invoice_schema.load(payload, instance=invoice, partial=True)
 
 
 def sync_invoice_journal(invoice, delete=False):
@@ -90,6 +140,24 @@ def sync_invoice_journal(invoice, delete=False):
             )
             db.session.add(journal_entry)
 
+        # What the entry should say, derived from the invoice as it stands now.
+        rows = _invoice_entry_rows(invoice)
+        header = {
+            'date': invoice.issue_date,
+            'memo': f"Invoice {invoice.invoice_number}",
+            'reference': f"INV-{invoice.invoice_number}",
+            'customer_id': invoice.customer_id,
+        }
+        if invoice.id:
+            header['source_id'] = invoice.id
+
+        # An entry that already says this is left alone: a status change on a
+        # posted invoice (`sent`, `overdue`) touches nothing the entry is built
+        # from, and rewriting it would replace lines that say the same thing with
+        # new ones — new ids for the same rows, every night the sweep runs.
+        if entry_is_current(journal_entry, rows, **header):
+            return
+
         # Second line of defence (10.1.6): the posting services validate the date
         # themselves, but nothing forces a caller to go through them. An entry
         # that is only being re-derived on its own date restates nothing, so it
@@ -97,72 +165,74 @@ def sync_invoice_journal(invoice, delete=False):
         if journal_entry.id is None or journal_entry.date != invoice.issue_date:
             validate_date_is_open(invoice.issue_date)
 
-        # Update journal entry fields
-        journal_entry.date = invoice.issue_date
-        journal_entry.memo = f"Invoice {invoice.invoice_number}"
-        journal_entry.reference = f"INV-{invoice.invoice_number}"
-        journal_entry.customer_id = invoice.customer_id
-        if invoice.id:
-            journal_entry.source_id = invoice.id
+        for field, value in header.items():
+            setattr(journal_entry, field, value)
 
-        # Clear existing lines and rebuild them
-        # (Cascade delete-orphan handles the actual deletion)
-        journal_entry.lines = []
+        # The lines the entry carries are exactly the rows derived above.
+        journal_entry.lines = entry_lines(rows)
 
-        # Get Accounts Receivable account
-        ar_account = Account.query.filter_by(subtype='Accounts Receivable').first()
-        if not ar_account:
-            ar_account = Account.query.filter_by(code='1200').first()
 
-        if not ar_account:
-            raise ValueError("Accounts Receivable account not found")
+def _invoice_entry_rows(invoice):
+    """The ledger lines this invoice's entry should carry.
 
-        # Debit A/R for the full invoice total
-        ar_line = JournalEntryLine(
-            account_id=ar_account.id,
-            debit=to_base_money(invoice.total or zero()),
-            credit=zero(),
-            description=f"Accounts Receivable - Invoice {invoice.invoice_number}"
-        )
-        journal_entry.lines.append(ar_line)
+    `(account_id, debit, credit, description)` per line, in the order the entry is
+    written: the receivable for the whole total, the revenue each line earns, then
+    the tax on it. Derived from `all_lines()` and `tax_breakdown` — the same views
+    the totals are calculated from — so the entry is exactly the debits and credits
+    the header total is the sum of.
+    """
+    # Get Accounts Receivable account
+    ar_account = Account.query.filter_by(subtype='Accounts Receivable').first()
+    if not ar_account:
+        ar_account = Account.query.filter_by(code='1200').first()
 
-        # Credit Revenue for each line. `all_lines` is the same view the totals
-        # are calculated from, so lines added or removed in this flush are
-        # credited (or no longer credited) and the entry stays balanced.
-        for line in invoice.all_lines():
-            revenue_line = JournalEntryLine(
-                account_id=line.account_id,
-                debit=zero(),
-                credit=invoice.to_base(line.line_total or zero()),
-                description=line.description
-            )
-            journal_entry.lines.append(revenue_line)
+    if not ar_account:
+        raise ValueError("Accounts Receivable account not found")
 
-        # Handle Tax if any
-        tax_breakdown = invoice.tax_breakdown
-        for tax_item in tax_breakdown:
-            amount = to_base_money(tax_item['amount'])
-            if amount <= 0:
-                continue
+    # Debit A/R for the full invoice total
+    rows = [(
+        ar_account.id,
+        to_base_money(invoice.total or zero()),
+        zero(),
+        f"Accounts Receivable - Invoice {invoice.invoice_number}",
+    )]
 
-            tax_account_id = tax_item.get('liability_account_id')
-            if not tax_account_id:
-                # fallback to default
-                tax_account = Account.query.filter_by(name='Sales Tax Payable').first()
-                if not tax_account:
-                     tax_account = Account.query.filter_by(code='2200').first()
+    # Credit Revenue for each line. `all_lines` is the same view the totals are
+    # calculated from, so lines added or removed in this flush are credited (or no
+    # longer credited) and the entry stays balanced.
+    for line in invoice.all_lines():
+        rows.append((
+            line.account_id,
+            zero(),
+            invoice.to_base(line.line_total or zero()),
+            line.description,
+        ))
 
-                if not tax_account:
-                    raise ValueError("Sales Tax Payable account not found")
-                tax_account_id = tax_account.id
+    # Handle Tax if any
+    for tax_item in invoice.tax_breakdown:
+        amount = to_base_money(tax_item['amount'])
+        if amount <= 0:
+            continue
 
-            tax_line = JournalEntryLine(
-                account_id=tax_account_id,
-                debit=zero(),
-                credit=amount,
-                description=f"Tax ({tax_item['name']}) - Invoice {invoice.invoice_number}"
-            )
-            journal_entry.lines.append(tax_line)
+        tax_account_id = tax_item.get('liability_account_id')
+        if not tax_account_id:
+            # fallback to default
+            tax_account = Account.query.filter_by(name='Sales Tax Payable').first()
+            if not tax_account:
+                tax_account = Account.query.filter_by(code='2200').first()
+
+            if not tax_account:
+                raise ValueError("Sales Tax Payable account not found")
+            tax_account_id = tax_account.id
+
+        rows.append((
+            tax_account_id,
+            zero(),
+            amount,
+            f"Tax ({tax_item['name']}) - Invoice {invoice.invoice_number}",
+        ))
+
+    return rows
 
 def post_invoice(invoice_id, override_credit_limit=False):
     """

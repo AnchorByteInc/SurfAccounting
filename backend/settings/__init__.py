@@ -9,6 +9,7 @@ from ..models.logo import LOGO_KINDS, Logo
 from ..models.settings import Settings
 from ..models.user import User
 from ..utils.passwords import validate_password
+from ..utils.query import paginated
 from .schemas import settings_list_schema, settings_schema, user_list_schema, user_schema
 
 settings_bp = Blueprint('settings', __name__)
@@ -44,6 +45,14 @@ MAX_LOGO_BYTES = 2 * 1024 * 1024
 
 @settings_bp.route('/users', methods=['GET'])
 def get_users():
+    """Every account on this installation, as a bare array.
+
+    Deliberately not paginated: the screen that reads it is a member picker, and
+    the SPA expects the array itself rather than a page of one. Nothing here can
+    be made to serialise more than it already does either — the route takes no
+    query parameters at all, and the number of people who sign in to one
+    installation's books is bounded by the business, not by the data (Q-01).
+    """
     users = User.query.all()
     return jsonify(user_list_schema.dump(users)), 200
 
@@ -204,30 +213,7 @@ def get_all_settings():
     if currency_filter:
         query = query.filter(Settings.default_currency.ilike(f'%{currency_filter}%'))
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        settings_items = query.all()
-        return jsonify({
-            "settings": settings_list_schema.dump(settings_items),
-            "total": len(settings_items),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(settings_items)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    settings_items = pagination.items
-
-    return jsonify({
-        "settings": settings_list_schema.dump(settings_items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, settings_list_schema, 'settings')
 
 @settings_bp.route('/settings/<int:id>', methods=['GET'])
 def get_settings(id):

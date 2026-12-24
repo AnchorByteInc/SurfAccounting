@@ -1,13 +1,12 @@
-import csv
-import io
-
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
 from ..models.account import Account
+from ..utils.csv_import import IMPORT_FAILED_MESSAGE, CsvUploadRefused, import_uploaded_csv
 from ..utils.guards import ensure_account_is_unused
+from ..utils.query import paginated
 from .schemas import account_schema, accounts_schema
 
 accounts_bp = Blueprint('accounts', __name__)
@@ -72,31 +71,7 @@ def get_accounts():
     if parent_id is not None:
         query = query.filter(Account.parent_id == parent_id)
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    # If per_page is 0 or negative, return all
-    if per_page <= 0:
-        accounts = query.all()
-        return jsonify({
-            "accounts": accounts_schema.dump(accounts),
-            "total": len(accounts),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(accounts)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    accounts = pagination.items
-
-    return jsonify({
-        "accounts": accounts_schema.dump(accounts),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, accounts_schema, 'accounts')
 
 @accounts_bp.route('/accounts/<int:id>', methods=['GET'])
 def get_account(id):
@@ -147,94 +122,17 @@ def bulk_import_accounts():
     Every row goes through `account_schema`, the same validator the API uses, so
     a row cannot introduce a type the reports do not know about — the importer
     used to build `Account(...)` by hand and accept any string, which silently
-    dropped the account out of every report filter. Each row is its own
-    savepoint, so one duplicate code costs that row rather than the whole file.
+    dropped the account out of every report filter. The upload handling, the
+    savepoint per row and the log for an unexpected failure are
+    `utils.csv_import`; what an account's columns mean is `_account_from_row`.
     """
-    if 'file' not in request.files:
-        return jsonify({"message": "No file part"}), 400
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({"message": "No selected file"}), 400
-
-    if not file.filename.endswith('.csv'):
-        return jsonify({"message": "File must be a CSV"}), 400
-
     try:
-        content = file.stream.read().decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return jsonify({"message": "The file is not valid UTF-8 text."}), 400
+        count, errors = import_uploaded_csv(_account_from_row, 'account CSV import')
+    except CsvUploadRefused as refusal:
+        return jsonify({"message": str(refusal)}), refusal.status
+    except Exception:
+        return jsonify({"message": IMPORT_FAILED_MESSAGE}), 500
 
-    stream = io.StringIO(content, newline=None)
-    reader = csv.DictReader(stream)
-
-    # Normalize headers: lowercase, strip, and replace spaces with underscores
-    if reader.fieldnames:
-        reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
-
-    type_mapping = {
-        'Bank': 'Asset',
-        'Accounts Receivable': 'Asset',
-        'Current Assets': 'Asset',
-        'Property, Plant & Equipment': 'Asset',
-        'Accounts Payable': 'Liability',
-        'Credit Card': 'Liability',
-        'Other Current Liabilities': 'Liability',
-        'Long-term Liabilities': 'Liability',
-        'Equity': 'Equity',
-        'Income': 'Revenue',
-        'Cost of Goods Sold': 'Expense',
-        'Expenses': 'Expense'
-    }
-
-    count = 0
-    errors = []
-
-    for i, row in enumerate(reader, start=2):  # row 1 is the header
-        try:
-            name = (row.get('name') or '').strip()
-            code = (row.get('code') or '').strip()
-            account_type = (row.get('type') or '').strip()
-
-            if not name or not code or not account_type:
-                raise ValueError("missing required fields (name, code, type)")
-
-            # Normalize account type
-            subtype = (row.get('subtype') or '').strip() or None
-            if account_type in type_mapping:
-                subtype = subtype or account_type
-                account_type = type_mapping[account_type]
-
-            payload = {
-                'name': name,
-                'code': code,
-                'type': account_type,
-                'subtype': subtype,
-                'is_active': (row.get('is_active') or 'true').strip().lower() == 'true',
-            }
-
-            parent_code = (row.get('parent_code') or '').strip()
-            if parent_code:
-                parent = Account.query.filter_by(code=parent_code).first()
-                if parent is None:
-                    raise ValueError(f"parent code {parent_code} not found")
-                payload['parent_id'] = parent.id
-
-            account = account_schema.load(payload)
-        except (ValueError, ValidationError) as error:
-            errors.append(f"Row {i}: {_describe(error)}")
-            continue
-
-        savepoint = db.session.begin_nested()
-        try:
-            db.session.add(account)
-            db.session.flush()
-            savepoint.commit()
-            count += 1
-        except IntegrityError as error:
-            savepoint.rollback()
-            errors.append(f"Row {i}: {_describe(error)}")
-
-    db.session.commit()
     return jsonify({
         "message": f"Successfully imported {count} accounts",
         "count": count,
@@ -243,11 +141,51 @@ def bulk_import_accounts():
     }), 201
 
 
-def _describe(error):
-    """A one-line description of a per-row failure."""
-    if isinstance(error, ValidationError):
-        return "; ".join(
-            f"{field}: {' '.join(messages) if isinstance(messages, list) else messages}"
-            for field, messages in error.messages.items()
-        )
-    return str(error)
+#: The account types a spreadsheet's own wording maps onto the model's.
+ACCOUNT_TYPE_MAPPING = {
+    'Bank': 'Asset',
+    'Accounts Receivable': 'Asset',
+    'Current Assets': 'Asset',
+    'Property, Plant & Equipment': 'Asset',
+    'Accounts Payable': 'Liability',
+    'Credit Card': 'Liability',
+    'Other Current Liabilities': 'Liability',
+    'Long-term Liabilities': 'Liability',
+    'Equity': 'Equity',
+    'Income': 'Revenue',
+    'Cost of Goods Sold': 'Expense',
+    'Expenses': 'Expense'
+}
+
+
+def _account_from_row(row):
+    """The account one CSV row describes, or a refusal saying why not."""
+    name = (row.get('name') or '').strip()
+    code = (row.get('code') or '').strip()
+    account_type = (row.get('type') or '').strip()
+
+    if not name or not code or not account_type:
+        raise ValueError("missing required fields (name, code, type)")
+
+    # Normalize account type
+    subtype = (row.get('subtype') or '').strip() or None
+    if account_type in ACCOUNT_TYPE_MAPPING:
+        subtype = subtype or account_type
+        account_type = ACCOUNT_TYPE_MAPPING[account_type]
+
+    payload = {
+        'name': name,
+        'code': code,
+        'type': account_type,
+        'subtype': subtype,
+        'is_active': (row.get('is_active') or 'true').strip().lower() == 'true',
+    }
+
+    parent_code = (row.get('parent_code') or '').strip()
+    if parent_code:
+        parent = Account.query.filter_by(code=parent_code).first()
+        if parent is None:
+            raise ValueError(f"parent code {parent_code} not found")
+        payload['parent_id'] = parent.id
+
+    return account_schema.load(payload)

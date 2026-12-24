@@ -24,7 +24,7 @@ from ..extensions import db
 from ..models.bank import BankReconciliation
 from ..services import reconciliation_service
 from ..utils.errors import describe_integrity_error
-from ..utils.query import parse_status_filter
+from ..utils.query import paginated, parse_status_filter
 from .schemas import (
     cleared_lines_schema,
     complete_schema,
@@ -65,33 +65,11 @@ def get_reconciliations():
         BankReconciliation.end_date.desc(), BankReconciliation.id.desc()
     )
 
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        items = query.all()
-        return jsonify({
-            "reconciliations": [
-                reconciliation_service.summary(item, include_lines=False) for item in items
-            ],
-            "total": len(items),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(items),
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-
-    return jsonify({
-        "reconciliations": [
-            reconciliation_service.summary(item, include_lines=False)
-            for item in pagination.items
-        ],
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page,
-    }), 200
+    return paginated(
+        query,
+        lambda item: reconciliation_service.summary(item, include_lines=False),
+        'reconciliations',
+    )
 
 
 @reconciliations_bp.route('/reconciliations', methods=['POST'])

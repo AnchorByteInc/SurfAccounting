@@ -28,6 +28,13 @@ api_keys_bp = Blueprint('api_keys', __name__)
 
 @api_keys_bp.route('/api-keys', methods=['GET'])
 def list_api_keys():
+    """Every key on the installation, newest first, as a bare array.
+
+    Deliberately not paginated (Q-01): the screen is an administrator's list of
+    the credentials that exist, which is a handful by nature, and the SPA reads
+    the array itself. There is no query parameter here that could be turned into
+    a request for more rows than this already answers with.
+    """
     keys = ApiKey.query.order_by(ApiKey.created_at.desc()).all()
     return jsonify([k.to_dict() for k in keys]), 200
 

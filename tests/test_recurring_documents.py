@@ -505,9 +505,11 @@ class TestEditingAndListing:
         listing = client.get('/api/recurring?per_page=5000', headers=auth_headers).get_json()
         assert listing['per_page'] == 200
 
+        # `per_page=0` is not "give me everything", it is the default page; a page
+        # below 1 is page 1 (Q-01).
         listing = client.get('/api/recurring?page=0&per_page=0', headers=auth_headers).get_json()
         assert listing['current_page'] == 1
-        assert listing['per_page'] == 1
+        assert listing['per_page'] == 10
 
     def test_a_bad_as_of_is_refused(self, client, auth_headers):
         template = _created(client, auth_headers, start_date='2026-01-01')

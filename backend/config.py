@@ -1,5 +1,6 @@
 import logging
 import os
+import tomllib
 from typing import ClassVar
 
 from dotenv import load_dotenv
@@ -15,6 +16,30 @@ logger = logging.getLogger(__name__)
 def _flag(name, default=''):
     """Read an environment variable as a boolean."""
     return os.environ.get(name, default).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _app_version():
+    """The version in `pyproject.toml` — one place to bump it, and no dependency.
+
+    `tomllib` is stdlib, so reading the file costs nothing. The runtime image
+    installs the package from `pyproject.toml` but does not copy the file into
+    `/app`, so the fallback is the installed distribution's metadata — the same
+    answer `transfer.database.app_version()` gives a data snapshot.
+    """
+    try:
+        with open(os.path.join(basedir, 'pyproject.toml'), 'rb') as handle:
+            return tomllib.load(handle)['project']['version']
+    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        return _installed_version()
+
+
+def _installed_version():
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version('surfaccounting')
+    except PackageNotFoundError:
+        return 'unknown'
 
 
 # The default is `production`, not `development` (S-18). Falling back to
@@ -125,3 +150,29 @@ class Config:
     MAILGUN_SEND_FROM_ADDRESS = os.environ.get('MAILGUN_SEND_FROM_ADDRESS')
     MAILGUN_TIMEOUT = int(os.environ.get('MAILGUN_TIMEOUT', 10))
     FRONTEND_URL = os.environ.get('FRONTEND_URL', DEV_SERVER_ORIGIN)
+
+    # Observability (M-20). See backend/utils/observability.py for what each of
+    # these changes.
+    #
+    # `text` is the format a person reading `docker logs` wants; `json` is the
+    # one a shipper wants. The level defaults to INFO, which is where an access
+    # log line per request lives — DEBUG would add SQL and would be a decision
+    # someone has to make on purpose.
+    LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO').strip().upper()
+    LOG_FORMAT = os.environ.get('LOG_FORMAT', 'text').strip().lower()
+
+    # `/metrics` answers a loopback caller with no token, so switching it off is
+    # how a deployment says "not even that". A token is what makes the numbers
+    # readable from outside the container.
+    METRICS_ENABLED = _flag('METRICS_ENABLED', 'true')
+    METRICS_TOKEN = os.environ.get('METRICS_TOKEN') or None
+
+    # Where an unhandled exception is reported, and how long the report may take.
+    # Unset means the traceback goes to the log and nowhere else: an installation
+    # that has not chosen a sink should not be posting its exceptions to a guess.
+    ERROR_REPORT_URL = os.environ.get('ERROR_REPORT_URL') or None
+    ERROR_REPORT_TIMEOUT = float(os.environ.get('ERROR_REPORT_TIMEOUT', 5))
+
+    # Reported by `/health`, `/health/live`, `app_info` and every error report, so
+    # an operator can tell which release a container is actually running.
+    APP_VERSION = _app_version()

@@ -36,6 +36,7 @@ from ..utils.authz import check_approval_limit
 from ..utils.errors import describe_integrity_error
 from ..utils.ledger import SOURCE_MODELS
 from ..utils.money import to_decimal
+from ..utils.query import paginated
 from ..utils.validation import parse_date
 from .schemas import (
     journal_entries_schema,
@@ -117,30 +118,7 @@ def get_journal_entries():
     if end_date:
         query = query.filter(JournalEntry.date <= end_date)
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        entries = query.all()
-        return jsonify({
-            "journal_entries": journal_entries_schema.dump(entries),
-            "total": len(entries),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(entries)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    entries = pagination.items
-
-    return jsonify({
-        "journal_entries": journal_entries_schema.dump(entries),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, journal_entries_schema, 'journal_entries')
 
 
 @journals_bp.route('/journal_entries/<int:id>', methods=['GET'])
@@ -533,30 +511,7 @@ def get_journal_entry_lines():
     if amount_type == 'credit':
         query = query.filter(JournalEntryLine.credit > 0)
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        lines = query.all()
-        return jsonify({
-            "journal_entry_lines": journal_entry_lines_schema.dump(lines),
-            "total": len(lines),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(lines)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    lines = pagination.items
-
-    return jsonify({
-        "journal_entry_lines": journal_entry_lines_schema.dump(lines),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, journal_entry_lines_schema, 'journal_entry_lines')
 
 
 @journals_bp.route('/journal_entry_lines/<int:id>', methods=['GET'])

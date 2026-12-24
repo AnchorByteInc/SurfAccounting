@@ -191,7 +191,12 @@ def delete_attachment(id):
 
 
 def _listing(**parent):
-    """`{"attachments": [...], "total": n}` for one document's files."""
+    """`{"attachments": [...], "total": n}` for one document's files.
+
+    Not paginated (Q-01): the list is the files filed against *one* invoice or
+    bill, so its length is what somebody attached to that document, and the
+    parent is a path parameter rather than a filter that could be widened.
+    """
     attachments = DocumentAttachment.query.filter_by(**parent).order_by(
         DocumentAttachment.id
     ).all()

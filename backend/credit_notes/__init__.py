@@ -25,7 +25,7 @@ from ..services.credit_note_service import (
 )
 from ..services.document_pdf_service import credit_note_pdf, pdf_response
 from ..utils.errors import describe_integrity_error
-from ..utils.query import document_number_order, parse_status_filter
+from ..utils.query import document_number_order, paginated, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import (
     credit_note_line_schema,
@@ -90,30 +90,7 @@ def get_credit_notes():
     # free to return rows in any order, so the list reshuffled on every update.
     query = query.order_by(*document_number_order(CreditNote.credit_note_number))
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        notes = query.all()
-        return jsonify({
-            "credit_notes": credit_notes_schema.dump(notes),
-            "total": len(notes),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(notes)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    notes = pagination.items
-
-    return jsonify({
-        "credit_notes": credit_notes_schema.dump(notes),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, credit_notes_schema, 'credit_notes')
 
 
 @credit_notes_bp.route('/credit_notes/<int:id>/pdf', methods=['GET'])
@@ -272,30 +249,7 @@ def get_credit_note_lines():
     if description:
         query = query.filter(CreditNoteLine.description.ilike(f'%{description}%'))
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        lines = query.all()
-        return jsonify({
-            "credit_note_lines": credit_note_lines_schema.dump(lines),
-            "total": len(lines),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(lines)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    lines = pagination.items
-
-    return jsonify({
-        "credit_note_lines": credit_note_lines_schema.dump(lines),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, credit_note_lines_schema, 'credit_note_lines')
 
 
 @credit_notes_bp.route('/credit_note_lines/<int:id>', methods=['GET'])

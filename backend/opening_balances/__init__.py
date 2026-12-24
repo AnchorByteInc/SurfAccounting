@@ -42,6 +42,11 @@ def get_opening_balances():
     One request is the whole screen — the entry the books were opened with (or
     `null`), each Asset/Liability/Equity account with the amount that entry puts on
     it and the balance it carries today, and whether the set balances.
+
+    Deliberately not paginated (Q-01): the rows are the balance-sheet accounts,
+    so the response is bounded by the chart of accounts rather than by the
+    ledger, and a page of it would be a form that could not be filled in. The
+    route takes no query parameters, so there is nothing to make it return more.
     """
     return jsonify(opening_balance_service.get_opening_balances()), 200
 

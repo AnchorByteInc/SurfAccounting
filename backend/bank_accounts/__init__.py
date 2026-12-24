@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import db
 from ..models.bank import BankAccount, BankReconciliation
 from ..utils.errors import describe_integrity_error
+from ..utils.query import paginated
 from .schemas import bank_account_schema, bank_accounts_schema
 
 bank_accounts_bp = Blueprint('bank_accounts', __name__)
@@ -41,30 +42,7 @@ def get_bank_accounts():
     if account_number:
         query = query.filter(BankAccount.account_number.ilike(f'%{account_number}%'))
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-
-    if per_page <= 0:
-        items = query.all()
-        return jsonify({
-            "bank_accounts": bank_accounts_schema.dump(items),
-            "total": len(items),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(items)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    items = pagination.items
-
-    return jsonify({
-        "bank_accounts": bank_accounts_schema.dump(items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, bank_accounts_schema, 'bank_accounts')
 
 @bank_accounts_bp.route('/bank_accounts/<int:id>', methods=['GET'])
 def get_bank_account(id):

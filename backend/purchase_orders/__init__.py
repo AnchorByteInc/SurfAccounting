@@ -33,27 +33,10 @@ from ..services.purchase_order_service import (
     delete_purchase_order as delete_purchase_order_service,
 )
 from ..utils.errors import describe_integrity_error
-from ..utils.query import document_number_order, parse_status_filter
+from ..utils.query import document_number_order, paginated, parse_status_filter
 from .schemas import purchase_order_schema, purchase_orders_schema
 
 purchase_orders_bp = Blueprint('purchase_orders', __name__)
-
-#: The page size a list falls back to, and the largest it will serve.
-DEFAULT_PER_PAGE = 10
-MAX_PER_PAGE = 200
-
-
-def _per_page():
-    """The page size asked for, clamped to a range a response can carry.
-
-    Every list in this API defaults to ten rows. An order list is read on a screen
-    that can ask for more, and the clamp is what stops `?per_page=1000000` from
-    turning one request into a dump of the table.
-    """
-    requested = request.args.get('per_page', DEFAULT_PER_PAGE, type=int)
-    if not requested or requested < 1:
-        return DEFAULT_PER_PAGE
-    return min(requested, MAX_PER_PAGE)
 
 
 def _lifecycle(order_id, step):
@@ -131,17 +114,7 @@ def get_purchase_orders():
           for expression in document_number_order(PurchaseOrder.order_number)]
     )
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    pagination = query.paginate(page=max(page or 1, 1), per_page=_per_page(), error_out=False)
-
-    return jsonify({
-        "purchase_orders": purchase_orders_schema.dump(pagination.items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, purchase_orders_schema, 'purchase_orders')
 
 
 @purchase_orders_bp.route('/purchase_orders/<int:id>', methods=['GET'])

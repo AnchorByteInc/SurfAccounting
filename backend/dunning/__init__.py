@@ -10,8 +10,11 @@ Two things worth knowing before reading further:
 * **nothing here posts to the ledger.** A reminder is a request, not a
   transaction: the receivable is unchanged by sending one, so no entry is written.
 * the list is computed rather than stored. "Overdue" is a question about today's
-  date, not a status somebody has to remember to set, which is why
-  `status = 'overdue'` is never assigned by anything.
+  date, not a status somebody has to remember to set, so `overdue_invoices` asks
+  it from the due date and never from the status. The status is kept fresh
+  alongside it: `/run` sweeps first (`services.ageing_service.mark_overdue`), so a
+  document that has passed its due date is labelled `overdue` by the same request
+  that chases it, and `scripts/run_scheduled.py` does the same before it sends.
 """
 
 from datetime import date
@@ -20,6 +23,7 @@ from flask import Blueprint, jsonify, request
 
 from ..extensions import db
 from ..models.invoice import Invoice
+from ..services.ageing_service import mark_overdue
 from ..services.dunning_service import (
     overdue_invoices,
     run_reminders,
@@ -28,16 +32,32 @@ from ..services.dunning_service import (
 from ..services.dunning_service import (
     state as dunning_state,
 )
-from ..utils.query import parse_flag
+from ..utils.export import csv_response, enforce_row_cap, export_requested
+from ..utils.query import pagination_args, pagination_body, parse_flag
 from ..utils.validation import parse_date
 from .schemas import dunning_letter_schema, dunning_letters_schema
 
 dunning_bp = Blueprint('dunning', __name__)
 
-#: The page a list takes when the caller does not say, and the most it may ask
-#: for: an unbounded `per_page` is a way to make one request read the whole table.
-DEFAULT_PER_PAGE = 10
-MAX_PER_PAGE = 200
+#: The columns an export of the list carries. `letters` is left out: it is a
+#: nested array, and a CSV has one value per cell — the counts in `level` and
+#: `next_level` are what a spreadsheet can work with (M-22).
+DUNNING_COLUMNS = (
+    ('invoice_id', 'invoice_id'),
+    ('invoice_number', 'invoice_number'),
+    ('customer_id', 'customer_id'),
+    ('customer_name', 'customer_name'),
+    ('issue_date', 'issue_date'),
+    ('due_date', 'due_date'),
+    ('days_overdue', 'days_overdue'),
+    ('balance', 'balance'),
+    ('currency', 'currency'),
+    ('level', 'level'),
+    ('next_level', 'next_level'),
+    ('can_send', 'can_send'),
+    ('last_sent_date', 'last_sent_date'),
+    ('reason', 'reason'),
+)
 
 
 @dunning_bp.route('/dunning', methods=['GET'])
@@ -53,21 +73,30 @@ def get_dunning():
         return jsonify({"message": str(err)}), 400
 
     overdue = overdue_invoices(as_of)
-    page, per_page = _page_window()
+
+    # `?format=csv` is the whole list, not the page — the rule every list
+    # follows (M-22) — and it is bounded rather than truncated.
+    if export_requested():
+        rows = [_serialize(invoice, as_of) for invoice in overdue]
+        try:
+            enforce_row_cap(len(rows))
+        except ValueError as error:
+            return jsonify({"message": str(error)}), 400
+        return csv_response('dunning.csv', DUNNING_COLUMNS, rows)
+
+    # Overdue is computed, not stored, so this list is sliced in memory rather
+    # than paginated by the database. The window itself is still the API's one
+    # rule — `pagination_args` — so `?per_page=0` is the default page here too.
+    page, per_page = pagination_args()
     start = (page - 1) * per_page
     rows = [
         _serialize(invoice, as_of)
         for invoice in overdue[start:start + per_page]
     ]
-    total = len(overdue)
 
     return jsonify({
         "as_of": as_of.isoformat(),
-        "invoices": rows,
-        "total": total,
-        "pages": (total + per_page - 1) // per_page,
-        "current_page": page,
-        "per_page": per_page,
+        **pagination_body('invoices', rows, len(overdue), page, per_page),
     }), 200
 
 
@@ -130,7 +159,16 @@ def remind_invoice(invoice_id):
 
 @dunning_bp.route('/dunning/run', methods=['POST'])
 def run_dunning():
-    """Remind every invoice that can be reminded, one savepoint per invoice.
+    """Mark what is overdue, then remind every invoice that can be reminded.
+
+    The sweep runs first (`services.ageing_service`), so the button that chases
+    customers also keeps the statuses the screens show in step with the dates —
+    one request, one answer, no second job to remember to press. It posts nothing:
+    `approved`, `sent` and `overdue` are all posted states, and moving between them
+    changes no amount.
+
+    Reminders are sent one savepoint per invoice, so a customer record with
+    something wrong with it costs that invoice and not the rest of the run.
 
     `?dry_run=1` writes nothing and sends nothing: it reports what a run would do,
     which is what an operator wants before an unattended run writes to customers.
@@ -143,6 +181,7 @@ def run_dunning():
         return jsonify({"message": str(err)}), 400
     dry_run = parse_flag(request.args.get('dry_run')) or parse_flag(payload.get('dry_run'))
 
+    mark_overdue(as_of)
     result = run_reminders(as_of, dry_run)
 
     if dry_run:
@@ -165,8 +204,3 @@ def _as_of(payload=None):
     return parse_date(request.args.get('as_of') or payload.get('as_of'), "as_of") or date.today()
 
 
-def _page_window():
-    """The `(page, per_page)` a list request asked for, clamped to something sane."""
-    page = max(request.args.get('page', 1, type=int), 1)
-    per_page = request.args.get('per_page', DEFAULT_PER_PAGE, type=int)
-    return page, min(max(per_page, 1), MAX_PER_PAGE)

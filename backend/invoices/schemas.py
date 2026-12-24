@@ -3,6 +3,7 @@ from marshmallow import EXCLUDE, ValidationError, fields, post_load, validate, v
 from ..customers.schemas import CustomerSchema
 from ..extensions import db, ma
 from ..models.account import Account
+from ..models.customer import Customer
 from ..models.document import RATE_SOURCES
 from ..models.invoice import Invoice, InvoiceLine
 from ..models.tax import Tax
@@ -93,6 +94,21 @@ class InvoiceSchema(ma.SQLAlchemyAutoSchema):
         sqla_session = db.session
         include_fk = True
         unknown = EXCLUDE
+
+    @validates("customer_id")
+    def validate_customer_id(self, value, **kwargs):
+        """Refuse an invoice for a customer that does not exist.
+
+        The same rule the line's `account_id` gets, and for the same reason: the
+        foreign key would refuse the row at INSERT, which surfaces as a database
+        error rather than as a sentence the caller can act on — and it is the one
+        check the MCP tool used to make by hand, so leaving it to the constraint
+        would have made the two doors disagree (Q-03).
+        """
+        if value is None:
+            return
+        if not db.session.get(Customer, value):
+            raise ValidationError("Customer does not exist")
 
 invoice_schema = InvoiceSchema()
 invoices_schema = InvoiceSchema(many=True)

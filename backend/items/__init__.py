@@ -1,13 +1,13 @@
-import csv
-import io
-
 from flask import Blueprint, jsonify, request
 from marshmallow import ValidationError
 
 from ..extensions import db
 from ..models.account import Account
 from ..models.item import Item
+from ..utils.csv_import import IMPORT_FAILED_MESSAGE, CsvUploadRefused, import_uploaded_csv
 from ..utils.guards import ensure_item_is_unused
+from ..utils.money import to_decimal
+from ..utils.query import paginated
 from .schemas import item_schema, items_schema
 
 items_bp = Blueprint('items', __name__)
@@ -39,30 +39,8 @@ def get_all_items():
         query = query.filter(Item.sellable == (sellable_filter.lower() == 'true'))
     if purchaseable_filter:
         query = query.filter(Item.purchaseable == (purchaseable_filter.lower() == 'true'))
-        
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    if per_page <= 0:
-        items = query.all()
-        return jsonify({
-            "items": items_schema.dump(items),
-            "total": len(items),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(items)
-        }), 200
 
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    item_list = pagination.items
-    
-    return jsonify({
-        "items": items_schema.dump(item_list),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, items_schema, 'items')
 
 @items_bp.route('/items/<int:id>', methods=['GET'])
 def get_item(id):
@@ -99,68 +77,66 @@ def delete_item(id):
 
 @items_bp.route('/items/bulk-import', methods=['POST'])
 def bulk_import_items():
-    if 'file' not in request.files:
-        return jsonify({"message": "No file part"}), 400
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({"message": "No selected file"}), 400
-    
-    if not file.filename.endswith('.csv'):
-        return jsonify({"message": "File must be a CSV"}), 400
+    """Import products & services from a CSV, one row at a time (Q-02).
+
+    The shape of the loop — the upload checks, the savepoint per row, the log for
+    anything unexpected — is `utils.csv_import`; what an item's columns mean is
+    `_item_from_row`.
+    """
+    try:
+        count, errors = import_uploaded_csv(_item_from_row, 'product CSV import')
+    except CsvUploadRefused as refusal:
+        return jsonify({"message": str(refusal)}), refusal.status
+    except Exception:
+        return jsonify({"message": IMPORT_FAILED_MESSAGE}), 500
+
+    return jsonify({
+        "message": f"Successfully imported {count} products & services",
+        "count": count,
+        "errors": errors
+    }), 201
+
+
+def _item_from_row(row):
+    """The item one CSV row describes, or a `ValueError` saying why not.
+
+    The price is parsed here rather than by `float()`, which used to answer a
+    mistyped amount with "could not convert string to float" — a message about
+    the parser, not about the row. An amount that is not a number is a sentence
+    about the row instead, and it is stored as a `Decimal` like every other
+    amount in the ledger.
+    """
+    name = (row.get('name') or '').strip()
+    if not name:
+        raise ValueError("Missing required field (name)")
 
     try:
-        content = file.stream.read().decode("utf-8-sig")
-        stream = io.StringIO(content, newline=None)
-        reader = csv.DictReader(stream)
-        
-        # Normalize headers: lowercase, strip, and replace spaces with underscores
-        if reader.fieldnames:
-            reader.fieldnames = [f.strip().lower().replace(' ', '_') for f in reader.fieldnames]
-        
-        count = 0
-        errors = []
-        
-        for i, row in enumerate(reader):
-            try:
-                name = row.get('name')
-                if not name:
-                    errors.append(f"Row {i+1}: Missing required field (name)")
-                    continue
-                
-                income_account_id = None
-                income_account_code = row.get('income_account_code')
-                if income_account_code:
-                    acc = Account.query.filter_by(code=income_account_code).first()
-                    if acc:
-                        income_account_id = acc.id
-                
-                expense_account_id = None
-                expense_account_code = row.get('expense_account_code')
-                if expense_account_code:
-                    acc = Account.query.filter_by(code=expense_account_code).first()
-                    if acc:
-                        expense_account_id = acc.id
+        price = to_decimal(row.get('price') or 0)
+    except (ArithmeticError, ValueError) as error:
+        raise ValueError("price must be a number, e.g. 12.50") from error
 
-                new_item = Item(
-                    name=name,
-                    description=row.get('description') or None,
-                    price=float(row.get('price', 0.0) or 0.0),
-                    sellable=row.get('sellable', 'true').lower() == 'true',
-                    income_account_id=income_account_id,
-                    purchaseable=row.get('purchaseable', 'false').lower() == 'true',
-                    expense_account_id=expense_account_id
-                )
-                db.session.add(new_item)
-                count += 1
-            except Exception as e:
-                errors.append(f"Row {i+1}: {e!s}")
-        
-        db.session.commit()
-        return jsonify({
-            "message": f"Successfully imported {count} products & services",
-            "count": count,
-            "errors": errors
-        }), 201
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({"message": f"Error processing CSV: {e!s}"}), 500
+    return Item(
+        name=name,
+        description=row.get('description') or None,
+        price=price,
+        sellable=_flag(row.get('sellable'), default=True),
+        income_account_id=_account_id(row.get('income_account_code')),
+        purchaseable=_flag(row.get('purchaseable'), default=False),
+        expense_account_id=_account_id(row.get('expense_account_code'))
+    )
+
+
+def _flag(raw_value, default):
+    """A `true`/`false` column, with `default` when the cell is empty."""
+    if raw_value is None or not raw_value.strip():
+        return default
+    return raw_value.strip().lower() == 'true'
+
+
+def _account_id(code):
+    """The id of the account with `code`, or `None` when the cell is empty."""
+    code = (code or '').strip()
+    if not code:
+        return None
+    account = Account.query.filter_by(code=code).first()
+    return account.id if account else None

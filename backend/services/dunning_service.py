@@ -1,9 +1,11 @@
 """Dunning: the reminders for invoices nobody has paid (M-14).
 
-`status = 'overdue'` was a value nothing ever set, so "who owes us money and how
-late are they" was answered by an aging report read by eye and a reminder typed by
-hand. This module answers it: which invoices are overdue, how many times each has
-been chased, and whether it can be chased again today.
+Being overdue used to be a judgement somebody made by reading an aging report and
+a reminder typed by hand. This module answers it: which invoices are overdue, how
+many times each has been chased, and whether it can be chased again today. The
+question is asked from the due date rather than from the status, because "overdue"
+is what today's date makes of a document — `services.ageing_service` keeps the
+status itself fresh, and `/run` sweeps before it sends.
 
 **A letter is not a ledger entry.** A reminder is a request, not a transaction:
 nothing about the receivable changes when one goes out, so nothing is posted. What
@@ -20,7 +22,9 @@ The rules are the model's own, applied here:
   is not chased twice in an afternoon because somebody pressed the button twice.
 
 There is no scheduler in this application (M-21), so a run is explicit:
-`POST /api/dunning/run` from the SPA, or the same endpoint from a cron job.
+`POST /api/dunning/run` from the SPA, or `scripts/run_scheduled.py` from cron —
+which sweeps the statuses, raises the recurring drafts and sends these letters in
+one run.
 
 A letter is recorded even when it cannot be delivered — no e-mail address on the
 customer, or a deployment with no mail provider. The level it used is then still
@@ -68,8 +72,18 @@ def overdue_invoices(as_of=None):
 
 
 def letters_for(invoice):
-    """The reminders recorded for `invoice`, oldest first."""
-    return sorted(invoice.dunning_letters, key=lambda letter: letter.level)
+    """The reminders recorded for `invoice`, oldest first.
+
+    Read through the session rather than through the loaded relationship, because
+    a letter recorded earlier in *this* transaction is already a row while the
+    relationship on the invoice still looks empty: a run that asked the invoice
+    would see no letters and send level 1 a second time, which is the one mistake
+    an unattended run must not make.
+    """
+    return sorted(
+        DunningLetter.query.filter_by(invoice_id=invoice.id).all(),
+        key=lambda letter: letter.level,
+    )
 
 
 def state(invoice, as_of=None):

@@ -13,19 +13,24 @@ from ..services.document_pdf_service import (
     pdf_response,
 )
 from ..services.invoice_service import (
+    create_invoice as create_invoice_service,
+)
+from ..services.invoice_service import (
     delete_invoice as delete_invoice_service,
 )
 from ..services.invoice_service import (
     mark_invoice_paid,
     post_invoice,
     send_invoice,
-    validate_invoice_update,
     void_invoice,
+)
+from ..services.invoice_service import (
+    update_invoice as update_invoice_service,
 )
 from ..utils.audit import record
 from ..utils.errors import credit_limit_refusal, describe_integrity_error
 from ..utils.mailer import is_configured, send_email
-from ..utils.query import document_number_order, parse_flag, parse_status_filter
+from ..utils.query import document_number_order, paginated, parse_flag, parse_status_filter
 from ..utils.validation import parse_date, validate_document_is_editable
 from .schemas import invoice_line_schema, invoice_lines_schema, invoice_schema, invoices_schema
 
@@ -40,10 +45,11 @@ def create_invoice():
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     try:
-        new_invoice = invoice_schema.load(json_data)
-        db.session.add(new_invoice)
+        # The service owns the create, so the MCP tool and this endpoint cannot
+        # validate different things (Q-03).
+        new_invoice = create_invoice_service(json_data)
         db.session.commit()
         return invoice_schema.jsonify(new_invoice), 201
     except ValidationError as err:
@@ -78,30 +84,7 @@ def get_invoices():
     # free to return rows in any order, so the list reshuffled on every update.
     query = query.order_by(*document_number_order(Invoice.invoice_number))
 
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    if per_page <= 0:
-        invoices = query.all()
-        return jsonify({
-            "invoices": invoices_schema.dump(invoices),
-            "total": len(invoices),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(invoices)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    invoices = pagination.items
-    
-    return jsonify({
-        "invoices": invoices_schema.dump(invoices),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, invoices_schema, 'invoices')
 
 @invoices_bp.route('/invoices/<int:id>', methods=['GET'])
 def get_invoice(id):
@@ -114,13 +97,11 @@ def update_invoice(id):
     json_data = request.get_json()
     if not json_data:
         return jsonify({"message": "No input data provided"}), 400
-    
+
     try:
-        # The status and the number belong to the lifecycle endpoints and to the
-        # numbering sequence, and a posted invoice is frozen (F-02, F-08).
-        validate_invoice_update(invoice, json_data)
-        # load(instance=invoice) will update the existing object
-        updated_invoice = invoice_schema.load(json_data, instance=invoice, partial=True)
+        # The service refuses a change to the status or the number, and a posted
+        # invoice, before it loads anything (F-02, F-08).
+        updated_invoice = update_invoice_service(invoice, json_data)
         db.session.commit()
         return invoice_schema.jsonify(updated_invoice), 200
     except ValidationError as err:
@@ -356,31 +337,8 @@ def get_invoice_lines():
         query = query.filter(InvoiceLine.account_id == account_id)
     if description:
         query = query.filter(InvoiceLine.description.ilike(f'%{description}%'))
-        
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    if per_page <= 0:
-        lines = query.all()
-        return jsonify({
-            "invoice_lines": invoice_lines_schema.dump(lines),
-            "total": len(lines),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(lines)
-        }), 200
 
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    lines = pagination.items
-    
-    return jsonify({
-        "invoice_lines": invoice_lines_schema.dump(lines),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, invoice_lines_schema, 'invoice_lines')
 
 @invoices_bp.route('/invoice_lines/<int:id>', methods=['GET'])
 def get_invoice_line(id):

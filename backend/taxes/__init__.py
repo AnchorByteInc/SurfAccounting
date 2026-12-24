@@ -4,6 +4,7 @@ from marshmallow import ValidationError
 from ..extensions import db
 from ..models.tax import Tax
 from ..utils.guards import ensure_tax_is_unused
+from ..utils.query import paginated
 from .schemas import tax_schema, taxes_schema
 
 taxes_bp = Blueprint('taxes', __name__)
@@ -35,31 +36,7 @@ def get_all_taxes():
         is_active = is_active_filter.lower() == 'true'
         query = query.filter(Tax.is_active == is_active)
         
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 10, type=int)
-    
-    # If per_page is 0 or negative, return all
-    if per_page <= 0:
-        taxes = query.all()
-        return jsonify({
-            "taxes": taxes_schema.dump(taxes),
-            "total": len(taxes),
-            "pages": 1,
-            "current_page": 1,
-            "per_page": len(taxes)
-        }), 200
-
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    tax_items = pagination.items
-    
-    return jsonify({
-        "taxes": taxes_schema.dump(tax_items),
-        "total": pagination.total,
-        "pages": pagination.pages,
-        "current_page": pagination.page,
-        "per_page": pagination.per_page
-    }), 200
+    return paginated(query, taxes_schema, 'taxes')
 
 @taxes_bp.route('/taxes/<int:id>', methods=['GET'])
 def get_tax(id):

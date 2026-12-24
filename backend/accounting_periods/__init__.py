@@ -11,6 +11,13 @@ accounting_periods_bp = Blueprint('accounting_periods', __name__)
 
 @accounting_periods_bp.route('/accounting_periods', methods=['GET'])
 def get_accounting_periods():
+    """Every period, newest first, as a bare array.
+
+    Deliberately not paginated (Q-01): the periods are the locks on date ranges,
+    a business opens one a month, and the SPA reads the whole array to decide
+    which dates are closed. The route takes no query parameters, so nothing here
+    can be asked for more of than it already returns.
+    """
     periods = AccountingPeriod.query.order_by(AccountingPeriod.start_date.desc()).all()
     return accounting_period_list_schema.jsonify(periods), 200
 

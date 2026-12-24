@@ -72,6 +72,65 @@ def find_source_journal(source_module: str, source_id: int | None):
     return entry
 
 
+def entry_lines(rows):
+    """`JournalEntryLine` objects for the rows a sync derived.
+
+    A row is `(account_id, debit, credit, description)` — the shape `entry_is_current`
+    compares, so an entry is built and compared through the same description of
+    what it should say.
+    """
+    return [
+        JournalEntryLine(
+            account_id=account_id, debit=debit, credit=credit, description=description
+        )
+        for account_id, debit, credit, description in rows
+    ]
+
+
+def entry_is_current(journal_entry, rows, **header):
+    """Whether `journal_entry` already says exactly what a sync is about to write.
+
+    An entry is *derived* from the document it belongs to, and
+    `models.document.prepare_documents` re-derives it on every flush that touches
+    the document — which is what keeps an edit to a posted document's lines in step
+    with the ledger. Most of those flushes change nothing the entry is built from:
+    a status moving from `sent` to `overdue`, a document re-read and written back,
+    the same invoice posted twice by two paths that agree.
+
+    Writing the entry again in that case is not a harmless no-op. The lines are
+    deleted and re-inserted, so their ids change, and anything that recorded one of
+    those ids is then pointing at a row that no longer exists. An unattended run
+    would rewrite every late document's entry every night to say exactly what it
+    already said. So the derivation is compared with what is there and, when they
+    agree, nothing is written.
+
+    `rows` is the sequence of `(account_id, debit, credit, description)` lines the
+    caller would write and `header` the entry's own columns (`date`, `memo`,
+    `reference`, the counterparty). Returns False for an entry that is not in the
+    database yet, so a real posting is always written.
+    """
+    if journal_entry is None or journal_entry.id is None:
+        return False
+
+    for field, value in header.items():
+        if getattr(journal_entry, field) != value:
+            return False
+
+    current = [
+        (line.account_id, _amount(line.debit), _amount(line.credit), line.description)
+        for line in journal_entry.lines
+    ]
+    return current == [
+        (account_id, _amount(debit), _amount(credit), description)
+        for account_id, debit, credit, description in rows
+    ]
+
+
+def _amount(value):
+    """An amount as a `Decimal`, so a stored 4dp value compares with a rounded one."""
+    return Decimal(str(value)) if value is not None else Decimal(0)
+
+
 def delete_source_journal(source_module: str, source_id: int) -> bool:
     """Remove the ledger entry a source record posted, so nothing is orphaned.
 

@@ -9,13 +9,28 @@ from werkzeug.exceptions import HTTPException
 
 from .config import Config
 from .extensions import cors, db, jwt, ma, migrate
+from .utils.observability import register_observability, report_error
+from .utils.openapi import register_api_docs
 
 #: Routes that answer without a credential.
 PUBLIC_ENDPOINTS = frozenset({
     'auth.login',
     'auth.forgot_password',
     'auth.reset_password',
+    # The API reference describes the API's shape and carries no record, no
+    # setting and no credential, so a client author can read which header to sign
+    # in with before signing in (M-19).
+    'openapi_document',
+    # The container's HEALTHCHECK, the entrypoint's readiness gate and an
+    # orchestrator all probe without a credential (M-20). `/health` is the
+    # readiness answer and touches the database; `/health/live` claims only that
+    # the process is answering.
     'health_check',
+    'health_live',
+    'health_ready',
+    # Prometheus scrapes without a session. The endpoint guards itself instead —
+    # a bearer token, or a loopback caller (M-20).
+    'metrics',
     'static',
     # First run: an installation with no users has to be claimable, and the SPA
     # asks whether it has been before it has a token (S-01).
@@ -70,14 +85,18 @@ def create_app(config_class=Config):
             allow_headers=['Content-Type', 'Authorization', 'X-API-Key'],
         )
 
+    # Observability first, so that every request gets an id and a start time
+    # before anything else can fail, and the access line covers the whole request
+    # including authentication (M-20).
+    register_observability(app)
     register_jwt_hooks(app)
     register_request_gate(app)
     register_error_handlers(app)
     register_blueprints(app)
-
-    @app.route('/health', methods=['GET'])
-    def health_check():
-        return jsonify({"status": "healthy", "service": "surf-backend"}), 200
+    # The reference is generated from the live `url_map` on every request, so it
+    # describes every route the application has, including ones registered after
+    # this line (M-19).
+    register_api_docs(app)
 
     return app
 
@@ -298,18 +317,21 @@ def register_error_handlers(app):
 
         The response says nothing about what went wrong — an internal message is
         not the caller's business — while `exc_info=True` puts the trace in the
-        log, which is where it used to be missing (S-10, S-14).
+        log, which is where it used to be missing (S-10, S-14). The configured
+        error sink gets the same trace, if there is one (M-20).
         """
+        request_id = getattr(g, 'request_id', None)
         app.logger.exception(
             "Unhandled error for %s %s (request %s)",
             request.method,
             request.path,
-            getattr(g, 'request_id', '-'),
+            request_id or '-',
         )
+        report_error((type(e), e, e.__traceback__), request_id, request.method, request.path)
         return jsonify({
             "msg": "An unexpected error occurred",
             "error": "server_error",
-            "request_id": getattr(g, 'request_id', None),
+            "request_id": request_id,
         }), 500
 
     @app.after_request
