@@ -1,10 +1,17 @@
 <template>
   <div class="max-w-2xl mx-auto space-y-6">
-    <p v-if="errorMessage" class="card text-error text-sm" role="alert">
-      {{ errorMessage }}
-    </p>
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
 
-    <form @submit.prevent="handleSubmit" class="card space-y-6">
+    <!--
+      Why the last save was refused. The banner sits at the top rather than under
+      the form — Save is in the action bar, so a message appended after the last
+      field is one nobody sees — and it scrolls itself into view.
+    -->
+    <FormAlert :message="errorMessage" @dismiss="errorMessage = ''" />
+
+    <form ref="formRef" @submit.prevent="handleSubmit" class="card space-y-6">
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <div class="form-group">
           <label class="form-label" for="account_code">Code *</label>
@@ -127,12 +134,6 @@
           This account is used by the ledger itself and cannot be deleted.
         </p>
       </div>
-
-      <div class="pt-6 border-t border-divider flex justify-end">
-        <button type="submit" :disabled="submitting" class="btn-primary">
-          {{ submitting ? "Saving..." : "Save Account" }}
-        </button>
-      </div>
     </form>
   </div>
 </template>
@@ -141,14 +142,21 @@
 import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import accountService from "../../services/accountService";
+import FormAlert from "../../components/FormAlert.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { submitForm } from "../../utils/forms";
+import { saveCancelActions } from "../../utils/navActions";
 
 const route = useRoute();
 const router = useRouter();
 
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
+//: The form element, so Save in the action bar submits it — and the browser's own
+//: `required` checks still run.
+const formRef = ref(null);
 const errors = ref({});
 const errorMessage = ref("");
 const accounts = ref([]);
@@ -266,4 +274,14 @@ onMounted(() => {
   fetchAccounts();
   fetchAccount();
 });
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers.
+const navActions = computed(() =>
+  saveCancelActions({
+    onSave: submitForm(formRef),
+    onCancel: () => router.push("/settings/accounts"),
+    busy: submitting.value,
+  }),
+);
 </script>

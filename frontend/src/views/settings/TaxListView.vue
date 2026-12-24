@@ -88,8 +88,8 @@ const router = useRouter();
 
 const navActions = [
   {
-    key: "add-tax",
-    label: "Add Tax",
+    key: "new-tax",
+    label: "New Tax",
     icon: "add",
     to: "/settings/taxes/new",
   },

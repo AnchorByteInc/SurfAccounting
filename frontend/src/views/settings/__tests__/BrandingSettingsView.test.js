@@ -1,7 +1,13 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import BrandingSettingsView from "../BrandingSettingsView.vue";
 import settingsService from "../../../services/settingsService";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 const { push, back } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -24,11 +30,21 @@ const existingSettings = {
   invoice_logo_url: null,
 };
 
+let mountedWrappers = [];
+
 const mountView = async (settings = []) => {
   settingsService.getSettingsList.mockResolvedValue({ data: { settings } });
   const wrapper = mount(BrandingSettingsView);
+  mountedWrappers.push(wrapper);
   await flushPromises();
   return wrapper;
+};
+
+// One view teleports into the bar at a time, so a test that mounts two of them
+// takes the first one down (and off the list `afterEach` clears) in between.
+const unmountView = (wrapper) => {
+  mountedWrappers = mountedWrappers.filter((mounted) => mounted !== wrapper);
+  wrapper.unmount();
 };
 
 const submit = async (wrapper) => {
@@ -38,15 +54,43 @@ const submit = async (wrapper) => {
 
 describe("BrandingSettingsView.vue", () => {
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
   });
 
-  it("labels the button 'Save Changes' whether or not settings exist", async () => {
-    const empty = await mountView([]);
-    expect(empty.find('button[type="submit"]').text()).toBe("Save Changes");
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
+  });
 
-    const existing = await mountView([existingSettings]);
-    expect(existing.find('button[type="submit"]').text()).toBe("Save Changes");
+  it("labels the save action 'Save' whether or not settings exist", async () => {
+    const empty = await mountView([]);
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+
+    unmountView(empty);
+
+    await mountView([existingSettings]);
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+  });
+
+  it("saves from the header, leaving no button at the foot of the form", async () => {
+    settingsService.updateSettings.mockResolvedValue({
+      data: existingSettings,
+    });
+    const wrapper = await mountView([existingSettings]);
+
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    await clickNavbarAction("Save");
+    expect(settingsService.updateSettings).toHaveBeenCalled();
+
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/settings");
   });
 
   it("creates the settings row when none exists yet", async () => {
@@ -100,7 +144,7 @@ describe("BrandingSettingsView.vue", () => {
     const wrapper = await mountView([]);
     await submit(wrapper);
 
-    expect(wrapper.find('[role="alert"]').text()).toBe(
+    expect(wrapper.find('[role="alert"]').text()).toContain(
       "An unexpected error occurred",
     );
     expect(push).not.toHaveBeenCalled();

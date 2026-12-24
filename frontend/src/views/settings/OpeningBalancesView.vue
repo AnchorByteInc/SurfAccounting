@@ -1,5 +1,9 @@
 <template>
   <div class="space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <p
       v-if="error"
       class="card p-4 bg-error/10 text-error font-bold"
@@ -116,17 +120,10 @@
           was posted stays in the journal and its net effect is nil. The table
           then comes back empty and the corrected set can be entered over it.
         </p>
-        <div class="flex justify-end">
-          <button
-            type="button"
-            class="btn-error"
-            :disabled="submitting"
-            @click="reverseBalances"
-          >
-            <span class="material-icons text-[18px]">undo</span>
-            {{ submitting ? "Reversing..." : "Reverse opening balances" }}
-          </button>
-        </div>
+        <p class="text-sm text-muted m-0">
+          The reversal itself is in the menu at the top right of this screen,
+          beside the other steps that undo posted work.
+        </p>
       </div>
     </template>
 
@@ -274,21 +271,6 @@
         <p v-else class="text-success text-sm font-bold m-0">
           Debits and credits agree at {{ money(totals.debits / 100) }}.
         </p>
-
-        <div class="flex justify-end pt-4">
-          <button
-            type="submit"
-            class="btn-primary"
-            :disabled="!balanced || submitting || !date"
-            :title="
-              balanced
-                ? 'Post these figures as the opening entry'
-                : 'The two sides have to agree before anything is posted'
-            "
-          >
-            {{ submitting ? "Posting..." : "Post opening balances" }}
-          </button>
-        </div>
       </div>
     </form>
   </div>
@@ -313,12 +295,17 @@
 //   opened once; a correction is a mirror-image entry, so what was posted stays in
 //   the journal rather than being rewritten.
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import openingBalanceService from "../../services/openingBalanceService";
 import settingsService from "../../services/settingsService";
 import DateInput from "../../components/DateInput.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { formatDate } from "../../utils/dates";
+import { saveCancelActions } from "../../utils/navActions";
+
+const router = useRouter();
 
 const data = ref(null);
 const rows = ref({});
@@ -543,5 +530,41 @@ const reverseBalances = async () => {
 
 onMounted(async () => {
   await Promise.all([fetchBalances(), fetchSettings()]);
+});
+
+// One place for what this screen can do. Before the books are open it is a form,
+// so it leads with the posting and offers the way out beside it; once they are
+// open the screen is read-only and the only step left — the reversal that corrects
+// a mistake — is destructive, so it waits behind the overflow menu.
+const navActions = computed(() => {
+  if (!entry.value) {
+    return saveCancelActions({
+      onSave: postBalances,
+      onCancel: () => router.push("/settings"),
+      // Nothing is posted while the two sides disagree, so the action says so by
+      // being unavailable rather than failing after the click.
+      busy: submitting.value || !balanced.value || !date.value,
+      saveLabel: "Post opening balances",
+    });
+  }
+
+  return [
+    {
+      key: "back",
+      label: "Back",
+      icon: "arrow_back",
+      primary: true,
+      onClick: () => router.push("/settings"),
+    },
+    {
+      key: "reverse",
+      label: "Reverse opening balances",
+      icon: "undo",
+      tone: "error",
+      menuOnly: true,
+      disabled: submitting.value,
+      onClick: reverseBalances,
+    },
+  ];
 });
 </script>

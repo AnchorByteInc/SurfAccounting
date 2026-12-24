@@ -134,6 +134,8 @@ The colors are derived from a custom implementation of Material Design 3 palette
 - **Switches**: Track color `#CFEBFD`, active track color `#1A5F7A`, active handle white.
 - **Chips**: Used for filtering and labels with a `20px` border radius.
 - **Scopes (API keys)**: `ScopeSelector.vue` renders the scopes of a key as a checkbox group inside the form, each option with its own one-line explanation. `read` is fixed on — the API grants it when nothing is asked for — and `write` is opt-in, because a credential that can pay an invoice should be a decision rather than a default.
+- **Saving**: A form's Save and Cancel live in the top nav's action bar (`NavbarActions` with `saveCancelActions`), never in a row of buttons at the foot of the card. A long form should not have to be scrolled to the end to be committed, and the banner that explains a refused save sits at the top, where the press happened. The words are the same everywhere — **Save** and **Cancel**, on a create page as much as an edit page — and the action submits the form element itself (`submitForm` in `utils/forms.js`), so the browser's own `required` checks still run. What the page can do beyond saving (print, a lifecycle step, a destructive reversal) is appended after the pair and folds into the bar's overflow menu.
+- **Create actions**: The button that opens an empty form is labelled **New \<thing\>** ("New Invoice", "New Customer"), matching the page title the router gives that form.
 
 ### 4.6 Feedback & Progress
 

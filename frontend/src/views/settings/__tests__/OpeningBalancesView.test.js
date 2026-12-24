@@ -1,11 +1,24 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import OpeningBalancesView from "../OpeningBalancesView.vue";
 import openingBalanceService from "../../../services/openingBalanceService";
 import settingsService from "../../../services/settingsService";
+import {
+  clickNavbarAction,
+  clickNavbarMenuItem,
+  installNavbarTargets,
+  navbarActionTitles,
+  navbarMenuLabels,
+  openNavbarMenu,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("../../../services/openingBalanceService");
 vi.mock("../../../services/settingsService");
+
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("vue-router", () => ({ useRouter: () => ({ push }) }));
 
 const ACCOUNTS = [
   {
@@ -54,6 +67,8 @@ const POSTED = {
   balanced: true,
 };
 
+let mountedWrappers = [];
+
 const mountView = async (payload = OPEN, settings = {}) => {
   openingBalanceService.getOpeningBalances.mockResolvedValue({ data: payload });
   settingsService.getSettingsList.mockResolvedValue({
@@ -70,6 +85,7 @@ const mountView = async (payload = OPEN, settings = {}) => {
   });
 
   const wrapper = mount(OpeningBalancesView);
+  mountedWrappers.push(wrapper);
   await flushPromises();
   return wrapper;
 };
@@ -89,11 +105,22 @@ const labelOf = (accountId) => {
 
 describe("OpeningBalancesView.vue", () => {
   beforeEach(() => {
+    // The view puts its actions in the header, which is a teleport target rather
+    // than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
     vi.stubGlobal(
       "confirm",
       vi.fn(() => true),
     );
+  });
+
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
   });
 
   it("lists the balance-sheet accounts with a debit and a credit each", async () => {
@@ -121,10 +148,15 @@ describe("OpeningBalancesView.vue", () => {
     expect(wrapper.find('[data-test="difference"]').text()).toContain("100.00");
     expect(wrapper.text()).toContain("does not balance");
 
-    const submit = wrapper.find('button[type="submit"]');
-    expect(submit.attributes("disabled")).toBeDefined();
+    // Posting is in the action bar, and it is unavailable while the two sides
+    // disagree rather than failing after the click.
+    expect(navbarActionTitles()).toEqual(["Post opening balances", "Cancel"]);
+    const post = document.querySelector(
+      '#navbar-actions [title="Post opening balances"]',
+    );
+    expect(post.disabled).toBe(true);
 
-    // Even if the disabled button were clicked, nothing is sent.
+    // Even if the form were submitted another way, nothing is sent.
     await wrapper.find("form").trigger("submit");
     await flushPromises();
 
@@ -171,6 +203,26 @@ describe("OpeningBalancesView.vue", () => {
     expect(debitInput(wrapper, 1).exists()).toBe(false);
   });
 
+  it("posts from the header action bar, and Cancel leaves without posting", async () => {
+    openingBalanceService.postOpeningBalances.mockResolvedValue({
+      data: { ...POSTED, message: "Opening balances posted." },
+    });
+
+    const wrapper = await mountView();
+    await debitInput(wrapper, 1).setValue("100");
+    await creditInput(wrapper, 2).setValue("100");
+    await flushPromises();
+
+    // Cancel leaves without posting anything; the posting is the bar's own action.
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/settings");
+    expect(openingBalanceService.postOpeningBalances).not.toHaveBeenCalled();
+
+    await clickNavbarAction("Post opening balances");
+    await flushPromises();
+    expect(openingBalanceService.postOpeningBalances).toHaveBeenCalledTimes(1);
+  });
+
   it("sends nothing when the confirmation is dismissed", async () => {
     vi.stubGlobal(
       "confirm",
@@ -205,10 +257,12 @@ describe("OpeningBalancesView.vue", () => {
     expect(wrapper.find("#opening-date").exists()).toBe(false);
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
 
-    const reverse = wrapper
-      .findAll("button")
-      .find((button) => button.text().includes("Reverse opening balances"));
-    await reverse.trigger("click");
+    // The screen is read-only, so the bar offers the way back and — behind the
+    // overflow menu, where a destructive step belongs — the reversal.
+    expect(navbarActionTitles()).toEqual(["Back"]);
+    expect(await openNavbarMenu()).toContain("Reverse opening balances");
+
+    await clickNavbarMenuItem("Reverse opening balances");
     await flushPromises();
 
     expect(confirm).toHaveBeenCalled();

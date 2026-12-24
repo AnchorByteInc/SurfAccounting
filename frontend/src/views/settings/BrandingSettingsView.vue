@@ -1,13 +1,24 @@
 <template>
   <div class="max-w-2xl mx-auto pb-12">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <div class="card">
       <h2 class="text-xl font-bold mb-6">Business & Branding Settings</h2>
 
-      <p v-if="errorMessage" class="text-error text-sm mb-4" role="alert">
-        {{ errorMessage }}
-      </p>
+      <!--
+        Why the last save was refused. The banner sits at the top rather than under
+        the form — Save is in the action bar, so a message appended after the last
+        field is one nobody sees — and it scrolls itself into view.
+      -->
+      <FormAlert
+        class="mb-4"
+        :message="errorMessage"
+        @dismiss="errorMessage = ''"
+      />
 
-      <form @submit.prevent="saveSettings" class="space-y-4">
+      <form ref="formRef" @submit.prevent="saveSettings" class="space-y-4">
         <div>
           <label class="form-label" for="business_name">Business Name</label>
           <input
@@ -313,30 +324,28 @@
             </div>
           </div>
         </div>
-
-        <div class="pt-6 flex justify-end gap-3">
-          <button type="button" @click="router.back()" class="btn-secondary">
-            Cancel
-          </button>
-          <button type="submit" :disabled="submitting" class="btn-primary">
-            {{ submitting ? "Saving..." : "Save Changes" }}
-          </button>
-        </div>
       </form>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import settingsService from "../../services/settingsService";
 import LogoUploadField from "../../components/LogoUploadField.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { submitForm } from "../../utils/forms";
+import { saveCancelActions } from "../../utils/navActions";
 
 const router = useRouter();
 const submitting = ref(false);
+//: The form element, so Save in the action bar submits it — and the browser's own
+//: `required` checks still run.
+const formRef = ref(null);
 const settingsId = ref(null);
 const errors = ref({});
 const errorMessage = ref("");
@@ -449,4 +458,14 @@ const saveSettings = async () => {
 };
 
 onMounted(fetchSettings);
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers.
+const navActions = computed(() =>
+  saveCancelActions({
+    onSave: submitForm(formRef),
+    onCancel: () => router.push("/settings"),
+    busy: submitting.value,
+  }),
+);
 </script>

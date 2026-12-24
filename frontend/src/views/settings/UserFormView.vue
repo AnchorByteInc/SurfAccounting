@@ -1,7 +1,11 @@
 <template>
-  <div class="max-w-2xl mx-auto">
+  <div class="max-w-2xl mx-auto space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <div class="card">
-      <h2 class="mb-2">{{ isEdit ? "Edit User" : "Add New User" }}</h2>
+      <h2 class="mb-2">{{ isEdit ? "Edit User" : "New User" }}</h2>
       <p class="text-sm text-muted mb-6">
         <template v-if="isEdit">
           Changing the password here ends every session that account has open.
@@ -22,7 +26,12 @@
       -->
       <FormAlert class="mb-4" :message="error" @dismiss="error = ''" />
 
-      <form @submit.prevent="handleSubmit" class="space-y-4" novalidate>
+      <form
+        ref="formRef"
+        @submit.prevent="handleSubmit"
+        class="space-y-4"
+        novalidate
+      >
         <div class="form-group">
           <label class="form-label" for="username">Username</label>
           <input
@@ -141,25 +150,6 @@
             </div>
           </div>
         </template>
-
-        <div class="flex justify-end gap-3 pt-4">
-          <button
-            type="button"
-            @click="router.back()"
-            class="px-6 py-2 rounded-full border border-divider hover:bg-surface-variant font-medium"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            class="px-6 py-2 rounded-full bg-primary text-white font-medium hover:opacity-90 disabled:opacity-50"
-            :disabled="submitting"
-          >
-            {{
-              submitting ? "Saving..." : isEdit ? "Save Changes" : "Create User"
-            }}
-          </button>
-        </div>
       </form>
     </div>
   </div>
@@ -182,8 +172,11 @@ import userService from "../../services/userService";
 import FormFieldError from "../../components/FormFieldError.vue";
 import FormAlert from "../../components/FormAlert.vue";
 import ModulePermissions from "../../components/ModulePermissions.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { useAuthStore } from "../../stores/auth";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { submitForm } from "../../utils/forms";
+import { saveCancelActions } from "../../utils/navActions";
 import { MIN_PASSWORD_LENGTH } from "../../utils/passwords";
 
 const route = useRoute();
@@ -191,6 +184,9 @@ const router = useRouter();
 const authStore = useAuthStore();
 
 const submitting = ref(false);
+//: The form element, so Save in the action bar submits it — and the browser's own
+//: `required` checks still run.
+const formRef = ref(null);
 const error = ref("");
 const loadError = ref("");
 const errors = ref({});
@@ -305,4 +301,14 @@ onMounted(() => {
   fetchModules();
   if (isEdit.value) fetchUser();
 });
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers.
+const navActions = computed(() =>
+  saveCancelActions({
+    onSave: submitForm(formRef),
+    onCancel: () => router.push("/settings/users"),
+    busy: submitting.value,
+  }),
+);
 </script>

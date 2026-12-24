@@ -1,7 +1,14 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import CustomerFormView from "../CustomerFormView.vue";
 import customerService from "../../../services/customerService";
+import { useRouter } from "vue-router";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
@@ -20,13 +27,27 @@ const submit = async (wrapper) => {
 };
 
 describe("CustomerFormView.vue trading terms", () => {
+  let mountedWrappers = [];
+
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.clearAllMocks();
     customerService.createCustomer.mockResolvedValue({ data: { id: 1 } });
   });
 
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
+  });
+
   it("asks for the tax ID, the payment terms and the credit limit", () => {
     const wrapper = mountForm();
+    mountedWrappers.push(wrapper);
 
     // M-15: a VAT invoice has to carry the customer's own registration number.
     expect(wrapper.find("#tax_id").exists()).toBe(true);
@@ -37,6 +58,7 @@ describe("CustomerFormView.vue trading terms", () => {
 
   it("sends the terms that were entered", async () => {
     const wrapper = mountForm();
+    mountedWrappers.push(wrapper);
 
     await wrapper.find("#name, input[type='text']").setValue("Limited Co");
     await wrapper.find("#tax_id").setValue("GB123456789");
@@ -55,6 +77,7 @@ describe("CustomerFormView.vue trading terms", () => {
     // An emptied number input holds `""`, and the API's nullable columns reject
     // that string: "not set" is `null`, not a zero limit.
     const wrapper = mountForm();
+    mountedWrappers.push(wrapper);
 
     await wrapper.find("#name, input[type='text']").setValue("Limited Co");
     await submit(wrapper);
@@ -63,5 +86,24 @@ describe("CustomerFormView.vue trading terms", () => {
     expect(payload.payment_terms_days).toBeNull();
     expect(payload.credit_limit).toBeNull();
     expect(payload.tax_id).toBe("");
+  });
+
+  it("offers Save and Cancel in the header, not at the foot of the form", async () => {
+    const push = vi.fn();
+    useRouter.mockReturnValue({ push });
+
+    const wrapper = mountForm();
+    mountedWrappers.push(wrapper);
+    await flushPromises();
+
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    await wrapper.find("#name, input[type='text']").setValue("Limited Co");
+    await clickNavbarAction("Save");
+    expect(customerService.createCustomer).toHaveBeenCalledTimes(1);
+
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/customers");
   });
 });

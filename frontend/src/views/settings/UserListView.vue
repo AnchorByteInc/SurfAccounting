@@ -117,8 +117,8 @@ import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 
 const navActions = [
   {
-    key: "add-user",
-    label: "Add User",
+    key: "new-user",
+    label: "New User",
     icon: "person_add",
     to: "/settings/users/new",
   },

@@ -135,8 +135,8 @@ const router = useRouter();
 
 const navActions = [
   {
-    key: "add-item",
-    label: "Add Item",
+    key: "new-item",
+    label: "New Item",
     icon: "add",
     to: "/items/new",
   },

@@ -1,9 +1,15 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import ApiKeyFormView from "../ApiKeyFormView.vue";
 import apiKeyService from "../../../services/apiKeyService";
 import { useNewApiKeyStore } from "../../../stores/newApiKey";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 const { push, back } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -13,10 +19,14 @@ const { push, back } = vi.hoisted(() => ({
 vi.mock("vue-router", () => ({ useRouter: () => ({ push, back }) }));
 vi.mock("../../../services/apiKeyService");
 
+let mountedWrappers = [];
+
 const mountView = () => {
   const pinia = createPinia();
   setActivePinia(pinia);
-  return mount(ApiKeyFormView, { global: { plugins: [pinia] } });
+  const wrapper = mount(ApiKeyFormView, { global: { plugins: [pinia] } });
+  mountedWrappers.push(wrapper);
+  return wrapper;
 };
 
 const checkboxes = (wrapper) => wrapper.findAll('input[type="checkbox"]');
@@ -28,8 +38,19 @@ const submit = async (wrapper) => {
 
 describe("ApiKeyFormView.vue", () => {
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
     setActivePinia(createPinia());
+  });
+
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
   });
 
   it("mints a read-only key unless write is asked for", async () => {
@@ -91,5 +112,22 @@ describe("ApiKeyFormView.vue", () => {
 
     expect(wrapper.text()).toContain("Only an administrator can do this.");
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("offers Save and Cancel in the header, not at the foot of the form", async () => {
+    apiKeyService.createApiKey.mockResolvedValue({
+      data: { id: 1, name: "MCP", key: "sk_0123456789" },
+    });
+    const wrapper = mountView();
+
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    await wrapper.find("input#name").setValue("MCP");
+    await clickNavbarAction("Save");
+    expect(apiKeyService.createApiKey).toHaveBeenCalled();
+
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/settings/api-keys");
   });
 });

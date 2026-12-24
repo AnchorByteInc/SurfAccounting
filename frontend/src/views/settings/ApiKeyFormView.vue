@@ -1,13 +1,24 @@
 <template>
-  <div class="max-w-2xl mx-auto">
+  <div class="max-w-2xl mx-auto space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
+
     <div class="card">
-      <h2 class="mb-6">Create API Key</h2>
+      <h2 class="mb-6">New API Key</h2>
 
-      <p v-if="errorMessage" class="text-error text-sm mb-4" role="alert">
-        {{ errorMessage }}
-      </p>
+      <!--
+        Why the last save was refused. The banner sits at the top rather than under
+        the form — Save is in the action bar, so a message appended after the last
+        field is one nobody sees — and it scrolls itself into view.
+      -->
+      <FormAlert
+        class="mb-4"
+        :message="errorMessage"
+        @dismiss="errorMessage = ''"
+      />
 
-      <form @submit.prevent="handleSubmit" class="space-y-4">
+      <form ref="formRef" @submit.prevent="handleSubmit" class="space-y-4">
         <div class="form-group">
           <label for="name">Name</label>
           <input
@@ -34,15 +45,6 @@
             date here it expires one year from today.
           </p>
         </div>
-
-        <div class="flex justify-end gap-3 pt-4">
-          <button type="button" @click="router.back()" class="btn-secondary">
-            Cancel
-          </button>
-          <button type="submit" class="btn-primary" :disabled="submitting">
-            {{ submitting ? "Creating..." : "Create API Key" }}
-          </button>
-        </div>
       </form>
     </div>
   </div>
@@ -53,14 +55,21 @@ import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
 import apiKeyService from "../../services/apiKeyService";
 import DateInput from "../../components/DateInput.vue";
+import FormAlert from "../../components/FormAlert.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import ScopeSelector from "../../components/ScopeSelector.vue";
 import { useNewApiKeyStore } from "../../stores/newApiKey";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { submitForm } from "../../utils/forms";
+import { saveCancelActions } from "../../utils/navActions";
 
 const router = useRouter();
 const newApiKeyStore = useNewApiKeyStore();
 const submitting = ref(false);
-const errorMessage = ref(null);
+//: The form element, so Save in the action bar submits it — and the browser's own
+//: `required` checks still run.
+const formRef = ref(null);
+const errorMessage = ref("");
 
 const apiKey = ref({
   name: "",
@@ -79,7 +88,7 @@ const minDate = computed(() => {
 
 const handleSubmit = async () => {
   submitting.value = true;
-  errorMessage.value = null;
+  errorMessage.value = "";
   try {
     const payload = { name: apiKey.value.name, scopes: [...scopes.value] };
     if (apiKey.value.expires_at) {
@@ -98,4 +107,14 @@ const handleSubmit = async () => {
     submitting.value = false;
   }
 };
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers.
+const navActions = computed(() =>
+  saveCancelActions({
+    onSave: submitForm(formRef),
+    onCancel: () => router.push("/settings/api-keys"),
+    busy: submitting.value,
+  }),
+);
 </script>

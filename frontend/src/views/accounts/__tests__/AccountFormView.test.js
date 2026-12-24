@@ -1,8 +1,14 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import AccountFormView from "../AccountFormView.vue";
 import accountService from "../../../services/accountService";
 import { useRouter, useRoute } from "vue-router";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn(), back: vi.fn() })),
@@ -12,17 +18,38 @@ vi.mock("vue-router", () => ({
 vi.mock("../../../services/accountService");
 
 describe("AccountFormView.vue", () => {
+  let mountedWrappers = [];
+
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
     useRoute.mockReturnValue({ params: {} });
     useRouter.mockReturnValue({ push: vi.fn(), back: vi.fn() });
     accountService.getAccounts.mockResolvedValue({ data: { accounts: [] } });
   });
 
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
+  });
+
   const mountEdit = async (account) => {
     useRoute.mockReturnValue({ params: { id: String(account.id) } });
     accountService.getAccount.mockResolvedValue({ data: account });
     const wrapper = mount(AccountFormView);
+    mountedWrappers.push(wrapper);
+    await flushPromises();
+    return wrapper;
+  };
+
+  const mountCreate = async () => {
+    const wrapper = mount(AccountFormView);
+    mountedWrappers.push(wrapper);
     await flushPromises();
     return wrapper;
   };
@@ -62,8 +89,7 @@ describe("AccountFormView.vue", () => {
     useRouter.mockReturnValue({ push: vi.fn(), back: vi.fn() });
     accountService.createAccount.mockResolvedValue({ data: { id: 2 } });
 
-    const wrapper = mount(AccountFormView);
-    await flushPromises();
+    const wrapper = await mountCreate();
 
     await wrapper.find("#account_code").setValue("1010");
     await wrapper.find("#account_name").setValue("Chequing");
@@ -81,8 +107,7 @@ describe("AccountFormView.vue", () => {
     useRouter.mockReturnValue({ push: vi.fn(), back: vi.fn() });
     accountService.createAccount.mockResolvedValue({ data: { id: 2 } });
 
-    const wrapper = mount(AccountFormView);
-    await flushPromises();
+    const wrapper = await mountCreate();
 
     await wrapper.find("#account_code").setValue("5000");
     await wrapper.find("#account_name").setValue("Rent");
@@ -194,5 +219,33 @@ describe("AccountFormView.vue", () => {
 
     expect(cashFlowSelect(wrapper).element.disabled).toBe(false);
     expect(wrapper.text()).toContain("type and subtype decide it");
+  });
+
+  it("offers Save and Cancel in the header, not at the foot of the form", async () => {
+    const push = vi.fn();
+    useRouter.mockReturnValue({ push, back: vi.fn() });
+
+    const wrapper = await mountEdit({
+      id: 1,
+      code: "1010",
+      name: "Chequing",
+      type: "Asset",
+      subtype: "Bank",
+      is_active: true,
+    });
+
+    // Save leads the bar and Cancel sits beside it; the card ends with the last
+    // field rather than a row of buttons.
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    // Save is the form's own submission, so the browser's `required` checks run
+    // before anything is sent.
+    await clickNavbarAction("Save");
+    await flushPromises();
+    expect(accountService.updateAccount).toHaveBeenCalled();
+
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/settings/accounts");
   });
 });

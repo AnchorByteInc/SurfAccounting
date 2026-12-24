@@ -1,8 +1,17 @@
 <template>
   <div class="max-w-2xl mx-auto space-y-6">
-    <form @submit.prevent="handleSubmit" class="card space-y-4">
-      <FormAlert :message="saveError" @dismiss="saveError = ''" />
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
 
+    <!--
+      Why the last save was refused. The banner sits at the top rather than under
+      the form — Save is in the action bar, so a message appended after the last
+      field is one nobody sees — and it scrolls itself into view.
+    -->
+    <FormAlert :message="saveError" @dismiss="saveError = ''" />
+
+    <form ref="formRef" @submit.prevent="handleSubmit" class="card space-y-4">
       <div class="form-group">
         <label class="form-label">Name *</label>
         <input
@@ -147,12 +156,6 @@
           </div>
         </div>
       </div>
-
-      <div class="pt-6 border-t border-divider flex justify-end">
-        <button type="submit" :disabled="submitting" class="btn-primary">
-          {{ submitting ? "Saving..." : "Save Vendor" }}
-        </button>
-      </div>
     </form>
   </div>
 </template>
@@ -162,15 +165,20 @@ import { ref, onMounted, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import vendorService from "../../services/vendorService";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
-import { optionalNumber } from "../../utils/forms";
+import { optionalNumber, submitForm } from "../../utils/forms";
 import CurrencySelect from "../../components/CurrencySelect.vue";
 import FormAlert from "../../components/FormAlert.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
+import { saveCancelActions } from "../../utils/navActions";
 
 const route = useRoute();
 const router = useRouter();
 
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
+//: The form element, so Save in the action bar submits it — and the browser's own
+//: `required` checks still run.
+const formRef = ref(null);
 const errors = ref({});
 //: A refusal that names no field, shown in the banner at the top of the form.
 const saveError = ref("");
@@ -266,4 +274,14 @@ onMounted(async () => {
     await fetchVendor();
   }
 });
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers.
+const navActions = computed(() =>
+  saveCancelActions({
+    onSave: submitForm(formRef),
+    onCancel: () => router.push("/vendors"),
+    busy: submitting.value,
+  }),
+);
 </script>

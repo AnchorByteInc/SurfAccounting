@@ -124,8 +124,8 @@ const newApiKeyStore = useNewApiKeyStore();
 
 const navActions = [
   {
-    key: "create-api-key",
-    label: "Create API Key",
+    key: "new-api-key",
+    label: "New API Key",
     icon: "add",
     to: "/settings/api-keys/new",
   },

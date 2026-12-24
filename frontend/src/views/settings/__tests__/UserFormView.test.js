@@ -1,9 +1,15 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import UserFormView from "../UserFormView.vue";
 import userService from "../../../services/userService";
 import { useAuthStore } from "../../../stores/auth";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 const { push, back, route } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -32,6 +38,8 @@ const EXISTING_USER = {
   approval_limit: "1000.0000",
 };
 
+let mountedWrappers = [];
+
 const mountForm = async ({ isAdmin = true } = {}) => {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -44,6 +52,7 @@ const mountForm = async ({ isAdmin = true } = {}) => {
   userService.updateUser.mockResolvedValue({ data: EXISTING_USER });
 
   const wrapper = mount(UserFormView, { global: { plugins: [pinia] } });
+  mountedWrappers.push(wrapper);
   await flushPromises();
   return wrapper;
 };
@@ -55,8 +64,19 @@ const submit = async (wrapper) => {
 
 describe("UserFormView.vue", () => {
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
     route.query = {};
+  });
+
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
   });
 
   it("offers a checkbox per module the API names", async () => {
@@ -174,5 +194,21 @@ describe("UserFormView.vue", () => {
     expect(wrapper.find('[role="alert"]').text()).toContain(
       "That account no longer exists",
     );
+  });
+
+  it("offers Save and Cancel in the header, not at the foot of the form", async () => {
+    const wrapper = await mountForm();
+
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    await wrapper.find("#username").setValue("ada");
+    await wrapper.find("#email").setValue("ada@example.com");
+    await wrapper.find("#password").setValue("secret123");
+    await clickNavbarAction("Save");
+    expect(userService.createUser).toHaveBeenCalled();
+
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/settings/users");
   });
 });

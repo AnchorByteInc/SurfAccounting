@@ -1,9 +1,15 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import TaxFormView from "../TaxFormView.vue";
 import taxService from "../../../services/taxService";
 import accountService from "../../../services/accountService";
 import { useRouter, useRoute } from "vue-router";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "../../__tests__/navbarTargets";
 
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: vi.fn(), back: vi.fn() })),
@@ -14,12 +20,17 @@ vi.mock("../../../services/taxService");
 vi.mock("../../../services/accountService");
 
 describe("TaxFormView.vue", () => {
+  let mountedWrappers = [];
+
   const mockAccounts = [
     { id: 1, code: "1200", name: "GST Receivable", type: "Asset" },
     { id: 2, code: "2200", name: "GST Payable", type: "Liability" },
   ];
 
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
     useRoute.mockReturnValue({ params: {} });
     useRouter.mockReturnValue({ push: vi.fn(), back: vi.fn() });
@@ -28,12 +39,25 @@ describe("TaxFormView.vue", () => {
     });
   });
 
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
+  });
+
+  const mountCreate = async () => {
+    const wrapper = mount(TaxFormView);
+    mountedWrappers.push(wrapper);
+    await flushPromises();
+    return wrapper;
+  };
+
   const mountEdit = async (tax) => {
     useRoute.mockReturnValue({ params: { id: "1" } });
     taxService.getTax.mockResolvedValue({ data: tax });
-    const wrapper = mount(TaxFormView);
-    await flushPromises();
-    return wrapper;
+    return mountCreate();
   };
 
   it("shows a six-decimal rate as the percentage that was entered", async () => {
@@ -54,8 +78,7 @@ describe("TaxFormView.vue", () => {
   it("sends the typed percentage back as the exact decimal rate", async () => {
     useRouter.mockReturnValue({ push: vi.fn() });
     taxService.createTax.mockResolvedValue({ data: { id: 2 } });
-    const wrapper = mount(TaxFormView);
-    await flushPromises();
+    const wrapper = await mountCreate();
 
     await wrapper.find("#tax_name").setValue("Ontario HST");
     await wrapper.find("#tax_rate").setValue("8.875");
@@ -95,8 +118,7 @@ describe("TaxFormView.vue", () => {
   it("records no effective date when the field is left empty", async () => {
     useRouter.mockReturnValue({ push: vi.fn() });
     taxService.createTax.mockResolvedValue({ data: { id: 2 } });
-    const wrapper = mount(TaxFormView);
-    await flushPromises();
+    const wrapper = await mountCreate();
 
     await wrapper.find("#tax_name").setValue("GST");
     await wrapper.find("#tax_rate").setValue("5");
@@ -111,8 +133,7 @@ describe("TaxFormView.vue", () => {
   });
 
   it("explains that a rate change is a new tax with a later effective date", async () => {
-    const wrapper = mount(TaxFormView);
-    await flushPromises();
+    const wrapper = await mountCreate();
 
     const text = wrapper.text();
     expect(text).toContain("Effective date");
@@ -149,8 +170,7 @@ describe("TaxFormView.vue", () => {
   });
 
   it("refuses to save a rate that is not a number", async () => {
-    const wrapper = mount(TaxFormView);
-    await flushPromises();
+    const wrapper = await mountCreate();
 
     await wrapper.find("#tax_name").setValue("GST");
     await wrapper.find("#tax_rate").setValue("");
@@ -161,5 +181,26 @@ describe("TaxFormView.vue", () => {
     expect(wrapper.text()).toContain(
       "Enter the rate as a percentage, e.g. 8.875.",
     );
+  });
+
+  it("offers Save and Cancel in the header, not at the foot of the form", async () => {
+    const push = vi.fn();
+    useRouter.mockReturnValue({ push });
+    taxService.createTax.mockResolvedValue({ data: { id: 2 } });
+
+    const wrapper = await mountCreate();
+
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    await wrapper.find("#tax_name").setValue("GST");
+    await wrapper.find("#tax_rate").setValue("5");
+    await clickNavbarAction("Save");
+    expect(taxService.createTax).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "GST", rate: "0.05" }),
+    );
+
+    await clickNavbarAction("Cancel");
+    expect(push).toHaveBeenCalledWith("/settings/taxes");
   });
 });

@@ -129,8 +129,8 @@ const showImportModal = ref(false);
 
 const navActions = [
   {
-    key: "add-customer",
-    label: "Add Customer",
+    key: "new-customer",
+    label: "New Customer",
     icon: "add",
     to: "/customers/new",
   },

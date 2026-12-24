@@ -1,11 +1,22 @@
 <template>
-  <div class="max-w-2xl mx-auto">
-    <div class="card">
-      <p v-if="errorMessage" class="text-error text-sm mb-4" role="alert">
-        {{ errorMessage }}
-      </p>
+  <div class="max-w-2xl mx-auto space-y-6">
+    <Teleport to="#navbar-actions">
+      <NavbarActions :actions="navActions" />
+    </Teleport>
 
-      <form @submit.prevent="saveTax" class="space-y-4">
+    <div class="card">
+      <!--
+        Why the last save was refused. The banner sits at the top rather than under
+        the form — Save is in the action bar, so a message appended after the last
+        field is one nobody sees — and it scrolls itself into view.
+      -->
+      <FormAlert
+        class="mb-4"
+        :message="errorMessage"
+        @dismiss="errorMessage = ''"
+      />
+
+      <form ref="formRef" @submit.prevent="saveTax" class="space-y-4">
         <div>
           <label class="form-label" for="tax_name">Tax Name</label>
           <input
@@ -116,15 +127,6 @@
             <FormFieldError :errors="errors.liability_account_id" />
           </div>
         </div>
-
-        <div class="pt-4 flex justify-end gap-3">
-          <button type="button" @click="router.back()" class="btn-secondary">
-            Cancel
-          </button>
-          <button type="submit" :disabled="submitting" class="btn-primary">
-            {{ submitting ? "Saving..." : "Save Tax" }}
-          </button>
-        </div>
       </form>
     </div>
   </div>
@@ -136,8 +138,12 @@ import { useRoute, useRouter } from "vue-router";
 import taxService from "../../services/taxService";
 import accountService from "../../services/accountService";
 import DateInput from "../../components/DateInput.vue";
+import FormAlert from "../../components/FormAlert.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
+import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { submitForm } from "../../utils/forms";
+import { saveCancelActions } from "../../utils/navActions";
 import { percentToRate, rateToPercent } from "../../utils/money";
 
 const route = useRoute();
@@ -145,6 +151,9 @@ const router = useRouter();
 
 const isEdit = computed(() => !!route.params.id);
 const submitting = ref(false);
+//: The form element, so Save in the action bar submits it — and the browser's own
+//: `required` checks still run.
+const formRef = ref(null);
 const accounts = ref([]);
 const errors = ref({});
 const errorMessage = ref("");
@@ -244,4 +253,14 @@ onMounted(() => {
   fetchTax();
   fetchAccounts();
 });
+
+// Save leads the bar and Cancel leaves, both with their word — the same pair every
+// other form offers.
+const navActions = computed(() =>
+  saveCancelActions({
+    onSave: submitForm(formRef),
+    onCancel: () => router.push("/settings/taxes"),
+    busy: submitting.value,
+  }),
+);
 </script>

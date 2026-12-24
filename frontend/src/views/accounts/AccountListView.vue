@@ -62,8 +62,8 @@ import TableCard from "../../components/TableCard.vue";
 
 const navActions = [
   {
-    key: "add-account",
-    label: "Add Account",
+    key: "new-account",
+    label: "New Account",
     icon: "add",
     to: "/settings/accounts/new",
   },

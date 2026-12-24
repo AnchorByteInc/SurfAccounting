@@ -1,9 +1,15 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import BankAccountFormView from "../bank_accounts/BankAccountFormView.vue";
 import bankAccountService from "../../services/bankAccountService";
 import accountService from "../../services/accountService";
 import { useRoute, useRouter } from "vue-router";
+import {
+  clickNavbarAction,
+  installNavbarTargets,
+  navbarActionTitles,
+  removeNavbarTargets,
+} from "./navbarTargets";
 
 vi.mock("vue-router", () => ({
   useRoute: vi.fn(() => ({ params: {} })),
@@ -26,8 +32,11 @@ const assetAccounts = [
 
 const push = vi.fn();
 
+let mountedWrappers = [];
+
 const mountForm = async () => {
   const wrapper = mount(BankAccountFormView);
+  mountedWrappers.push(wrapper);
   await flushPromises();
   return wrapper;
 };
@@ -40,12 +49,23 @@ const fillForm = async (wrapper) => {
 
 describe("BankAccountFormView.vue", () => {
   beforeEach(() => {
+    // The view puts its Save and Cancel in the header, which is a teleport target
+    // rather than part of the view's own markup.
+    installNavbarTargets();
     vi.resetAllMocks();
     useRoute.mockReturnValue({ params: {} });
     useRouter.mockReturnValue({ push });
     accountService.getAccounts.mockResolvedValue({
       data: { accounts: assetAccounts },
     });
+  });
+
+  afterEach(() => {
+    // Unmount before the targets go: a component still teleporting into a removed
+    // target patches a node that is no longer there.
+    mountedWrappers.forEach((wrapper) => wrapper.unmount());
+    mountedWrappers = [];
+    removeNavbarTargets();
   });
 
   it("offers only asset accounts, as code - name with the subtype", async () => {
@@ -80,6 +100,26 @@ describe("BankAccountFormView.vue", () => {
       account_number: "123-456",
       account_id: 1,
     });
+    expect(push).toHaveBeenCalledWith("/bank-accounts");
+  });
+
+  it("offers Save and Cancel in the header, not at the foot of the form", async () => {
+    const wrapper = await mountForm();
+
+    expect(navbarActionTitles()).toEqual(["Save", "Cancel"]);
+    expect(wrapper.find('form button[type="submit"]').exists()).toBe(false);
+
+    // Save is the form's own submission, so the browser's `required` checks run
+    // before anything is sent: an empty form is refused rather than posted.
+    await clickNavbarAction("Save");
+    expect(bankAccountService.createBankAccount).not.toHaveBeenCalled();
+
+    await fillForm(wrapper);
+    await clickNavbarAction("Save");
+    await flushPromises();
+    expect(bankAccountService.createBankAccount).toHaveBeenCalled();
+
+    await clickNavbarAction("Cancel");
     expect(push).toHaveBeenCalledWith("/bank-accounts");
   });
 

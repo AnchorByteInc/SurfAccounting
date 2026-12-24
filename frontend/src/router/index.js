@@ -429,7 +429,7 @@ const routes = [
             name: "UserCreate",
             component: () => import("../views/settings/UserFormView.vue"),
             meta: {
-              pageTitle: "Add New User",
+              pageTitle: "New User",
               backPath: "/settings/users",
               requiresAdmin: true,
             },
@@ -449,7 +449,7 @@ const routes = [
             name: "ApiKeyCreate",
             component: () => import("../views/settings/ApiKeyFormView.vue"),
             meta: {
-              pageTitle: "Create API Key",
+              pageTitle: "New API Key",
               backPath: "/settings/api-keys",
               requiresAdmin: true,
             },
