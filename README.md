@@ -148,6 +148,23 @@ payroll run will import a year of it into the wrong product first.
     `python3 -m flask db current` shows what the database is stamped at and
     `python3 -m flask db heads` what the code expects; the two must match.
 
+    Matching stamps are necessary but not sufficient, because the stamp is a row
+    in `alembic_version` while the columns live elsewhere: a database can be
+    stamped at head and still be missing a column that revision adds. That happens
+    when a table was carried over from an older schema — `db.create_all()` only
+    creates the tables that are missing and never alters one that exists — and
+    `flask db upgrade` will not repair it, because alembic believes the revision
+    is already applied. Check the schema itself against the models:
+
+    ```bash
+    python3 scripts/check_schema.py
+    ```
+
+    It reports the stamp, the revision the code expects, and any table or column
+    the models declare that the database does not have, exiting non-zero when
+    they disagree. `--database-url` points it at another database, and it is safe
+    to run against production.
+
 6.  **Run the backend server**:
     ```bash
     python3 -m backend.app

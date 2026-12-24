@@ -562,3 +562,45 @@ def test_the_documents_around_the_invoice_have_their_tables(migrated_sqlite):
         "recurring_document_line_taxes",
         "dunning_letters",
     } <= tables
+
+
+def test_a_migrated_database_satisfies_every_model_column(migrated_sqlite):
+    """`flask db current` == `flask db heads` is not proof the schema is there.
+
+    `create_all()` never adds a column to a table that already exists, and
+    `scripts/migrate_sqlite_to_pg.py` copies the SQLite stamp across wholesale, so
+    a database can be stamped at head while missing a column that revision adds.
+    `scripts/check_schema.py` is what catches that; it must accept a database that
+    the migration history built, or it would be crying wolf.
+    """
+    result = subprocess.run(
+        [sys.executable, "scripts/check_schema.py", "--database-url", f"sqlite:///{migrated_sqlite}"],
+        cwd=ROOT,
+        env=_migration_env(migrated_sqlite),
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "matches the models" in result.stdout
+
+
+def test_the_schema_check_rejects_a_database_missing_a_column(migrated_sqlite, tmp_path):
+    """The failure it exists for: stamped at head, and one column short."""
+    drifted = tmp_path / "drifted.sqlite"
+    drifted.write_bytes(migrated_sqlite.read_bytes())
+    with sqlite3.connect(drifted) as connection:
+        connection.execute("alter table bills drop column notes")
+
+    result = subprocess.run(
+        [sys.executable, "scripts/check_schema.py", "--database-url", f"sqlite:///{drifted}"],
+        cwd=ROOT,
+        env=_migration_env(drifted),
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1
+    assert "bills: missing column(s) notes" in result.stdout
+    # Alembic believes the revision is applied, so `upgrade` is not the remedy.
+    assert "flask db upgrade` will do nothing" in result.stdout

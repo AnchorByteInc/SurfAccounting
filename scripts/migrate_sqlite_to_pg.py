@@ -12,6 +12,7 @@ if root_dir not in sys.path:
 
 from backend.app import create_app  # noqa: E402
 from backend.extensions import db  # noqa: E402
+from backend.utils.schema_drift import SchemaDriftError, require_current  # noqa: E402
 
 
 def migrate_data():
@@ -52,6 +53,17 @@ def migrate_data():
         # 1. Create all tables in PostgreSQL if they don't exist
         print("Ensuring target schema exists...")
         db.create_all()
+
+        # `create_all()` only creates the tables that are missing; it never adds a
+        # column to one that already exists. The SQLite `alembic_version` row is
+        # copied across at the end, so a target missing a column would end up stamped
+        # at head with a schema that is not — and would fail on the first query that
+        # selects it, not here. Check before any data is cleared.
+        try:
+            require_current(pg_engine, db.metadata)
+        except SchemaDriftError as error:
+            print(f"\nRefusing to migrate: {error}")
+            return
 
         # 2. Get sorted tables to respect foreign key constraints
         sorted_tables = db.metadata.sorted_tables
