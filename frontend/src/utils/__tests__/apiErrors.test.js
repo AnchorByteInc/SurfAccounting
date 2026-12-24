@@ -61,8 +61,25 @@ describe("apiErrorMessage", () => {
     expect(apiErrorMessage(error)).toBe("Not a valid email address.");
   });
 
-  it("reports the transport error when the request never reached the API", () => {
-    expect(apiErrorMessage({ message: "Network Error" })).toBe("Network Error");
+  it("replaces a transport failure with a sentence that can be acted on", () => {
+    // What axios raises when the request never reached the API: a `request`,
+    // no `response`, and a message written for a developer.
+    const transportError = {
+      isAxiosError: true,
+      request: {},
+      config: {},
+      message: "Network Error",
+    };
+
+    expect(apiErrorMessage(transportError)).toBe(
+      "The server could not be reached. Check your connection, then try again.",
+    );
+  });
+
+  it("keeps the message of an error a service raised itself", () => {
+    expect(apiErrorMessage(new Error("Unknown document kind 'quote'."))).toBe(
+      "Unknown document kind 'quote'.",
+    );
   });
 
   it("falls back when the response carries nothing usable", () => {

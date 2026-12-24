@@ -11,6 +11,30 @@
 // Keys that carry a whole-response message rather than a form field.
 const RESPONSE_KEYS = new Set(["message", "msg", "error", "_schema"]);
 
+/**
+ * What a banner says when the request never reached the API at all.
+ *
+ * axios describes that case with its own wording — "Network Error", "timeout of
+ * 0ms exceeded" — which is accurate and tells the person reading the banner
+ * nothing they can act on. From the browser, an API that is not running, an API
+ * that was restarted mid-request and a machine that is offline all look the
+ * same, so the sentence names the two things worth checking instead.
+ */
+const UNREACHABLE =
+  "The server could not be reached. Check your connection, then try again.";
+
+/**
+ * Whether the failure happened before the API answered, rather than in it.
+ *
+ * axios puts `request` on every error it raises and `response` only on the ones
+ * that came back with a status, so a request that never landed is the error
+ * with the first and without the second. Anything that is not an axios error is
+ * left alone: an `Error` a service throws itself carries a message worth reading.
+ */
+function neverReachedApi(error) {
+  return !error?.response && Boolean(error?.isAxiosError || error?.request);
+}
+
 function payload(error) {
   const data = error?.response?.data;
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
@@ -42,7 +66,7 @@ export function fieldErrors(error) {
  * One sentence describing why the request failed, for a banner or an alert.
  *
  * Prefers the API's own wording, falls back to summarising a pure validation
- * payload, and finally to the transport error of a request that never landed.
+ * payload, and finally to a sentence about a request that never landed.
  */
 export function apiErrorMessage(error, fallback = "Something went wrong.") {
   const data = error?.response?.data;
@@ -62,7 +86,10 @@ export function apiErrorMessage(error, fallback = "Something went wrong.") {
     if (summary) return summary;
   }
 
-  // No response at all means the request never reached the API.
+  // No response at all means the request never reached the API. Its own
+  // wording is replaced with something the person can act on; the technical
+  // detail is still in the console, where the caller logged it.
+  if (neverReachedApi(error)) return UNREACHABLE;
   if (!error?.response && error?.message) return error.message;
   return fallback;
 }
