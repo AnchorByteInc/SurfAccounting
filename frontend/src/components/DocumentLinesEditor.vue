@@ -182,6 +182,10 @@ const applyItemDefaults = (line) => {
   if (!item) return;
 
   line.description = item.description || item.name;
+  // The item's price is copied into the line's amount field, not computed from
+  // it: the field holds a number for the input to edit, and the line's total is
+  // rounded in the document's currency when it is worked out (Q-08).
+  // eslint-disable-next-line no-restricted-syntax
   line[props.unitAmountField] = Number(item.price) || 0;
   if (item[props.itemAccountField]) {
     line.account_id = item[props.itemAccountField];

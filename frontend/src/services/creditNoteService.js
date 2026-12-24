@@ -5,8 +5,9 @@ import api from "./api";
 // endpoints (`/post`, `/apply`, `/void`) are the only way its status changes —
 // a plain update is refused once the note has reached the ledger.
 export default {
-  getCreditNotes(params) {
-    return api.get("/credit_notes", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getCreditNotes(params, config) {
+    return api.get("/credit_notes", { params, ...config });
   },
   getCreditNote(id) {
     return api.get(`/credit_notes/${id}`);

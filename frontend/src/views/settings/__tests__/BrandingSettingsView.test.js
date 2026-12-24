@@ -2,6 +2,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import BrandingSettingsView from "../BrandingSettingsView.vue";
 import settingsService from "../../../services/settingsService";
+import { DEFAULT_CURRENCY } from "../../../utils/currencies";
 import {
   clickNavbarAction,
   installNavbarTargets,
@@ -119,6 +120,19 @@ describe("BrandingSettingsView.vue", () => {
       expect.objectContaining({ business_name: "Acme" }),
     );
     expect(settingsService.createSettings).not.toHaveBeenCalled();
+  });
+
+  // A row saved before the currency was set still has to offer a valid code, and
+  // the one it offers is the SPA's own default rather than a literal spelled out
+  // here (Q-09).
+  it("falls back to the SPA's default currency when the row has none", async () => {
+    const wrapper = await mountView([
+      { ...existingSettings, default_currency: null },
+    ]);
+
+    const field = wrapper.find("#default_currency");
+    expect(field.element.value).toBe(DEFAULT_CURRENCY);
+    expect(field.attributes("placeholder")).toBe(DEFAULT_CURRENCY);
   });
 
   it("shows the API's message next to the field it belongs to", async () => {

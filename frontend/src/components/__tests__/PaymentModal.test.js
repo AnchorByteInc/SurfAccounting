@@ -6,6 +6,7 @@ import accountService from "../../services/accountService";
 import customerService from "../../services/customerService";
 import invoiceService from "../../services/invoiceService";
 import settingsService from "../../services/settingsService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 
 vi.mock("../../services/paymentService");
 vi.mock("../../services/accountService");
@@ -289,7 +290,7 @@ describe("PaymentModal.vue", () => {
     // shared lookup fetches the customer's documents and narrows them.
     expect(invoiceService.getInvoices).toHaveBeenCalledWith({
       customer_id: 10,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
     expect(wrapper.find("#payment_invoice").text()).toContain("INV-0003");
 

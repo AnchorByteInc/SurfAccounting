@@ -85,7 +85,8 @@ import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatMoney } from "../../utils/currencies";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
 
@@ -105,9 +106,10 @@ const loading = ref(true);
 const errorMessage = ref("");
 
 //: The bank account payload carries amounts already in the ledger's currency but
-//: not the currency code itself, so the ledger currency is the default one the
-//: rest of the SPA formats with.
-const money = (amount) => formatMoney(amount, DEFAULT_CURRENCY);
+//: not the currency code itself, so they are formatted in the currency the
+//: settings row records rather than in a hardcoded one (Q-09).
+const { currency: ledgerCurrency, load: loadCurrency } = useLedgerCurrency();
+const money = (amount) => formatMoney(amount, ledgerCurrency.value);
 
 const fetchAccounts = async () => {
   loading.value = true;
@@ -183,5 +185,8 @@ const confirmDelete = async (account) => {
   }
 };
 
-onMounted(fetchAccounts);
+onMounted(() => {
+  loadCurrency();
+  fetchAccounts();
+});
 </script>

@@ -343,6 +343,7 @@ import { apiErrorMessage } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { creditLimitCheck } from "../../utils/creditLimit";
 import { roundMoney } from "../../utils/money";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { printAction, saveCancelActions } from "../../utils/navActions";
 import {
   canDelete,
@@ -507,7 +508,9 @@ const invoiceAction = useInvoiceNextAction(() => invoice, {
 
 const fetchCustomers = async () => {
   try {
-    const response = await customerService.getCustomers({ per_page: 100 });
+    const response = await customerService.getCustomers({
+      per_page: PICKER_PAGE_SIZE,
+    });
     customers.value = response.data.customers;
   } catch (error) {
     console.error("Failed to fetch customers:", error);
@@ -553,7 +556,7 @@ watch(
 const fetchAccounts = async () => {
   try {
     const response = await accountService.getAccounts({
-      per_page: 100,
+      per_page: PICKER_PAGE_SIZE,
       type: "revenue",
     });
     revenueAccounts.value = response.data.accounts;
@@ -565,7 +568,7 @@ const fetchAccounts = async () => {
 const fetchTaxes = async () => {
   try {
     const response = await taxService.getTaxes({
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
       is_active: true,
     });
     availableTaxes.value = response.data.taxes;
@@ -577,7 +580,7 @@ const fetchTaxes = async () => {
 const fetchItems = async () => {
   try {
     const response = await itemService.getItems({
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
       sellable: true,
     });
     availableItems.value = response.data.items;
@@ -614,6 +617,10 @@ const onItemChange = (line) => {
   const item = availableItems.value.find((i) => i.id === line.item_id);
   if (item) {
     line.description = item.description || item.name;
+    // The item's price is copied into the line's amount field, not computed from
+    // it: the field holds a number for the input to edit, and the line's total is
+    // rounded in the invoice's currency when it is worked out (Q-08).
+    // eslint-disable-next-line no-restricted-syntax
     line.unit_price = Number(item.price);
     if (item.income_account_id) {
       line.account_id = item.income_account_id;

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import BankAccountFormView from "../bank_accounts/BankAccountFormView.vue";
 import bankAccountService from "../../services/bankAccountService";
 import accountService from "../../services/accountService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { useRoute, useRouter } from "vue-router";
 import {
   clickNavbarAction,
@@ -73,7 +74,7 @@ describe("BankAccountFormView.vue", () => {
 
     expect(accountService.getAccounts).toHaveBeenCalledWith({
       type: "asset",
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
 
     const options = wrapper

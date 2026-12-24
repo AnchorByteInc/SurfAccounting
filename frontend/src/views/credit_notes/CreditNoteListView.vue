@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="creditNoteService.getCreditNotes"
+        :params="queryParams()"
+        filename="credit_notes.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -216,6 +221,7 @@ import creditNoteService from "../../services/creditNoteService";
 import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
@@ -283,14 +289,20 @@ const navActions = [
   },
 ];
 
+//: What the list and its export both ask for: the filters on screen, with the
+//: status group resolved into the statuses the API matches.
+const queryParams = () => ({
+  ...filters,
+  status: resolveStatusFilter(filters.status, creditNoteStatuses),
+});
+
 const fetchCreditNotes = async () => {
   loading.value = true;
   try {
     const response = await creditNoteService.getCreditNotes({
       page: currentPage.value,
       per_page: 10,
-      ...filters,
-      status: resolveStatusFilter(filters.status, creditNoteStatuses),
+      ...queryParams(),
     });
     creditNotes.value = response.data.credit_notes;
     totalPages.value = response.data.pages;

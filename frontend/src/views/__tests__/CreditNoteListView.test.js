@@ -4,6 +4,7 @@ import CreditNoteListView from "../credit_notes/CreditNoteListView.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import creditNoteService from "../../services/creditNoteService";
 import invoiceService from "../../services/invoiceService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { useRouter } from "vue-router";
 
 vi.mock("vue-router", () => ({
@@ -259,7 +260,7 @@ describe("CreditNoteListView.vue", () => {
     // that still owe something are offered, and the dialog shows them.
     expect(invoiceService.getInvoices).toHaveBeenCalledWith({
       customer_id: 10,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
     expect(wrapper.find(".modal-container").text()).toContain("INV-0009");
 

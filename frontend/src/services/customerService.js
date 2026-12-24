@@ -1,8 +1,9 @@
 import api from "./api";
 
 export default {
-  getCustomers(params) {
-    return api.get("/customers", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getCustomers(params, config) {
+    return api.get("/customers", { params, ...config });
   },
   getCustomer(id) {
     return api.get(`/customers/${id}`);

@@ -320,6 +320,8 @@ import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { creditLimitCheck, creditLimitRefusal } from "../../utils/creditLimit";
+import { roundMoney } from "../../utils/money";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { billStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { printAction, saveCancelActions } from "../../utils/navActions";
@@ -346,7 +348,6 @@ const availableTaxes = ref([]);
 const availableItems = ref([]);
 //: The currency the ledger is kept in; a bill in any other currency needs a rate.
 const baseCurrency = ref(DEFAULT_CURRENCY);
-const defaultTaxRate = ref(0); // Removing its usage below, but keeping the ref for now to avoid errors if I miss any other usage
 
 const bill = reactive({
   vendor_id: "",
@@ -392,14 +393,22 @@ const totals = computed(() => {
   let taxBreakdown = {};
 
   bill.lines.forEach((line) => {
-    const lineSubtotal = line.quantity * line.unit_cost || 0;
+    // Rounded per line in the bill's own currency, then summed — the same order
+    // the API rounds in, so the total on screen is the total it posts (Q-08).
+    const lineSubtotal = roundMoney(
+      (Number(line.quantity) || 0) * (Number(line.unit_cost) || 0),
+      bill.currency,
+    );
     subtotal += lineSubtotal;
 
     if (line.tax_ids && line.tax_ids.length > 0) {
       line.tax_ids.forEach((taxId) => {
         const tax = availableTaxes.value.find((t) => t.id === taxId);
         if (tax) {
-          const taxAmount = lineSubtotal * Number(tax.rate);
+          const taxAmount = roundMoney(
+            lineSubtotal * Number(tax.rate),
+            bill.currency,
+          );
           totalTax += taxAmount;
 
           if (taxBreakdown[tax.name]) {
@@ -461,7 +470,9 @@ const fetchSettings = async () => {
 
 const fetchVendors = async () => {
   try {
-    const response = await vendorService.getVendors({ per_page: 100 });
+    const response = await vendorService.getVendors({
+      per_page: PICKER_PAGE_SIZE,
+    });
     vendors.value = response.data.vendors;
   } catch (error) {
     console.error("Failed to fetch vendors:", error);
@@ -493,7 +504,9 @@ watch(
 const fetchAccounts = async () => {
   try {
     // Usually expense or asset accounts are used for bills
-    const response = await accountService.getAccounts({ per_page: 0 });
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     // For simplicity, we filter in the frontend if the API doesn't support it well,
     // or just show all accounts if appropriate.
     // Based on the invoice example, it uses 'revenue'. For bills, 'expense' is better.
@@ -514,7 +527,7 @@ const fetchAccounts = async () => {
 const fetchTaxes = async () => {
   try {
     const response = await taxService.getTaxes({
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
       is_active: true,
     });
     availableTaxes.value = response.data.taxes;
@@ -526,7 +539,7 @@ const fetchTaxes = async () => {
 const fetchItems = async () => {
   try {
     const response = await itemService.getItems({
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
       purchaseable: true,
     });
     availableItems.value = response.data.items;
@@ -651,6 +664,10 @@ const onItemChange = (line) => {
   const item = availableItems.value.find((i) => i.id === line.item_id);
   if (item) {
     line.description = item.description || item.name;
+    // The item's price is copied into the line's amount field, not computed from
+    // it: the field holds a number for the input to edit, and the line's total is
+    // rounded in the bill's currency when it is worked out (Q-08).
+    // eslint-disable-next-line no-restricted-syntax
     line.unit_cost = Number(item.price);
     if (item.expense_account_id) {
       line.account_id = item.expense_account_id;

@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getARAging"
+        :params="currentParams()"
+        filename="ar-aging.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -35,6 +40,7 @@
 import { computed, ref, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
 import AgingReportTable from "../../components/AgingReportTable.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
 const loading = ref(true);
@@ -48,10 +54,14 @@ const rows = computed(
     reportData.value?.by_counterparty || reportData.value?.by_customer || [],
 );
 
+//: The report's whole input, and so the export's too: the date the aging was run
+//: for is the one on screen, so the file cannot be an aging as of another day.
+const currentParams = () => ({ as_of_date: reportData.value?.as_of_date });
+
 const fetchReport = async () => {
   loading.value = true;
   try {
-    const response = await reportService.getARAging();
+    const response = await reportService.getARAging(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching A/R aging:", error);

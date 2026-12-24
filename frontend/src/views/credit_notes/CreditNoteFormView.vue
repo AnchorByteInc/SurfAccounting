@@ -364,6 +364,7 @@ import { creditNoteStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
 import { roundMoney } from "../../utils/money";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { printAction, saveCancelActions } from "../../utils/navActions";
 import {
   PAYABLE_STATUSES,
@@ -561,7 +562,9 @@ const fetchSettings = async () => {
 
 const fetchCustomers = async () => {
   try {
-    const response = await customerService.getCustomers({ per_page: 100 });
+    const response = await customerService.getCustomers({
+      per_page: PICKER_PAGE_SIZE,
+    });
     customers.value = response.data.customers;
   } catch (error) {
     console.error("Failed to fetch customers:", error);
@@ -571,7 +574,7 @@ const fetchCustomers = async () => {
 const fetchAccounts = async () => {
   try {
     const response = await accountService.getAccounts({
-      per_page: 100,
+      per_page: PICKER_PAGE_SIZE,
       type: "revenue",
     });
     revenueAccounts.value = response.data.accounts;
@@ -583,7 +586,7 @@ const fetchAccounts = async () => {
 const fetchTaxes = async () => {
   try {
     const response = await taxService.getTaxes({
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
       is_active: true,
     });
     availableTaxes.value = response.data.taxes;

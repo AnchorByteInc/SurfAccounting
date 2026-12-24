@@ -127,6 +127,46 @@ describe("BillListView.vue actions", () => {
     );
   });
 
+  it("exports the bills the list is filtered to", async () => {
+    const blob = new Blob(["bill_number\n"], { type: "text/csv" });
+    // The list itself is unchanged; only the file request answers with a blob.
+    billService.getBills.mockImplementation((params) =>
+      params?.format === "csv"
+        ? Promise.resolve({
+            data: blob,
+            headers: {
+              "content-disposition": 'attachment; filename="bills.csv"',
+            },
+          })
+        : Promise.resolve({ data: { bills, pages: 1, current_page: 1 } }),
+    );
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    URL.createObjectURL = vi.fn(() => "blob:bills");
+    URL.revokeObjectURL = vi.fn();
+
+    await mountList();
+    const exportButton = document.querySelector(
+      '#navbar-actions button[title="Export CSV"]',
+    );
+    expect(exportButton).not.toBeNull();
+    exportButton.click();
+    await flushPromises();
+
+    // The screen's own getter, with the filters it is showing and `format=csv`
+    // added: the file is that list, not a second query that has to agree with it.
+    expect(billService.getBills).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: "draft,approved,overdue",
+        format: "csv",
+      }),
+      { responseType: "blob" },
+    );
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
+  });
+
   // A posted bill is frozen and cannot be deleted any more: it is voided, which
   // keeps it and posts a reversing entry (F-02, F-04, F-05, F-08).
 

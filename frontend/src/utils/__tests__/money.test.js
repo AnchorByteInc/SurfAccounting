@@ -2,9 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   DEFAULT_MINOR_UNITS,
   minorUnits,
+  moneyString,
   percentToRate,
   rateToPercent,
   roundMoney,
+  sumMoney,
 } from "../money";
 
 describe("minorUnits", () => {
@@ -148,5 +150,56 @@ describe("percentToRate", () => {
     expect(percentToRate("1.2.3")).toBeNull();
     expect(percentToRate(null)).toBeNull();
     expect(percentToRate(undefined)).toBeNull();
+  });
+});
+
+describe("sumMoney", () => {
+  it("adds the amounts the API sent and rounds the total once", () => {
+    // The journal list's entry total: the lines are decimal strings, and adding
+    // them as floats gives 0.30000000000000004 (Q-08).
+    expect(sumMoney(["0.10", "0.20"], "EUR")).toBe(0.3);
+    expect(sumMoney(["100.00", "23.45", "0.55"], "EUR")).toBe(124);
+  });
+
+  it("rounds half away from zero, the way the ledger does", () => {
+    // 1.005 is 1.00499999999999989 as a float; the ledger's ROUND_HALF_UP says
+    // 1.01, and a total shown beside the lines has to say the same.
+    expect(sumMoney(["1.005"], "EUR")).toBe(1.01);
+    expect(sumMoney(["-1.005"], "EUR")).toBe(-1.01);
+  });
+
+  it("rounds in the currency's own minor unit", () => {
+    // A yen ledger has no cents to keep: 200.4 yen is 200.
+    expect(sumMoney(["100.4", "100.0"], "JPY")).toBe(200);
+    // A dinar ledger keeps three decimals.
+    expect(sumMoney(["1.0004", "1.0004"], "BHD")).toBe(2.001);
+  });
+
+  it("totals nothing as zero", () => {
+    expect(sumMoney([], "EUR")).toBe(0);
+    expect(sumMoney(undefined, "EUR")).toBe(0);
+    expect(sumMoney([null, "", "0.00"], "EUR")).toBe(0);
+  });
+});
+
+describe("moneyString", () => {
+  it("sends the amount as the decimal string the API stores", () => {
+    expect(moneyString(100)).toBe("100");
+    expect(moneyString("100.00")).toBe("100.00");
+    expect(moneyString(" 123.45 ")).toBe("123.45");
+    expect(moneyString(0)).toBe("0");
+  });
+
+  it("sends a blank field as null, which is what the API means by 'not set'", () => {
+    expect(moneyString("")).toBeNull();
+    expect(moneyString("   ")).toBeNull();
+    expect(moneyString(null)).toBeNull();
+    expect(moneyString(undefined)).toBeNull();
+  });
+
+  it("refuses text that is not a number", () => {
+    expect(moneyString("abc")).toBeNull();
+    expect(moneyString("1.2.3")).toBeNull();
+    expect(moneyString("1,234.00")).toBeNull();
   });
 });

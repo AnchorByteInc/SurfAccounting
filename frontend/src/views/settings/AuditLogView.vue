@@ -139,9 +139,17 @@
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-bold">Every change, newest first</h2>
-          <p class="text-sm text-muted m-0">
-            {{ total }} {{ total === 1 ? "entry" : "entries" }}
-          </p>
+          <div class="flex items-center gap-3">
+            <p class="text-sm text-muted m-0">
+              {{ total }} {{ total === 1 ? "entry" : "entries" }}
+            </p>
+            <ExportButton
+              :request="auditService.getEntries"
+              :params="filterParams()"
+              filename="entries.csv"
+              show-label
+            />
+          </div>
         </div>
       </template>
 
@@ -310,6 +318,7 @@
 import { onMounted, reactive, ref } from "vue";
 import auditService from "../../services/auditService";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
@@ -355,20 +364,27 @@ const toggle = (id) => {
 // ---- Reading the trail ----------------------------------------------------
 
 /**
- * The query the API receives: only the filters that were actually set.
+ * The filters that were actually set, as the API takes them.
  *
  * An empty string would be sent as `?actor=` and read by the API as "no filter"
  * anyway, but leaving it out keeps the address bar and the request log honest
- * about what was asked for.
+ * about what was asked for. The export asks for the same set, so the file is the
+ * trail the screen is filtered to rather than the whole table.
  */
-const currentParams = () => {
-  const params = { page: currentPage.value, per_page: PER_PAGE };
+const filterParams = () => {
+  const params = {};
   Object.entries(filters).forEach(([key, value]) => {
     const trimmed = typeof value === "string" ? value.trim() : value;
     if (trimmed) params[key] = trimmed;
   });
   return params;
 };
+
+const currentParams = () => ({
+  page: currentPage.value,
+  per_page: PER_PAGE,
+  ...filterParams(),
+});
 
 const fetchEntries = async () => {
   loading.value = true;

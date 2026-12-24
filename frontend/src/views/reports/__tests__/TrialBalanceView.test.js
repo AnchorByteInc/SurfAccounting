@@ -111,4 +111,34 @@ describe("TrialBalanceView.vue", () => {
       "start_date must be an ISO date.",
     );
   });
+
+  it("exports the trial balance over the range on screen", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:trial-balance");
+    URL.revokeObjectURL = vi.fn();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    await mountView();
+
+    const exportButton = document.querySelector(
+      '#navbar-actions button[title="Export CSV"]',
+    );
+    expect(exportButton).not.toBeNull();
+    exportButton.click();
+    await flushPromises();
+
+    // The same endpoint, the same dates and `format=csv` added: the file is the
+    // statement on screen rather than a second one built from other dates (M-22).
+    const [params, config] = reportService.getTrialBalance.mock.calls.at(-1);
+    expect(params).toMatchObject({
+      start_date: expect.any(String),
+      end_date: expect.any(String),
+      format: "csv",
+    });
+    expect(config).toEqual({ responseType: "blob" });
+    expect(click).toHaveBeenCalled();
+
+    click.mockRestore();
+  });
 });

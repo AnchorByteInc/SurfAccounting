@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import ReconciliationView from "../bank_accounts/ReconciliationView.vue";
 import bankAccountService from "../../services/bankAccountService";
 import reconciliationService from "../../services/reconciliationService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { useRoute } from "vue-router";
 
 vi.mock("vue-router", () => ({
@@ -134,7 +135,7 @@ describe("ReconciliationView.vue", () => {
     expect(bankAccountService.getBankAccount).toHaveBeenCalledWith(1);
     expect(reconciliationService.getReconciliations).toHaveBeenCalledWith({
       bank_account_id: 1,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
     expect(wrapper.text()).toContain("Start a reconciliation");
     // The period defaults to the month to date.

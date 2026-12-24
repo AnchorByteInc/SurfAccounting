@@ -57,7 +57,7 @@
 import { useRouter } from "vue-router";
 import accountService from "../../services/accountService";
 
-const props = defineProps({
+defineProps({
   account: {
     type: Object,
     required: true,

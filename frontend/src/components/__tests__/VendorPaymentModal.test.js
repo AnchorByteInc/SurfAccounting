@@ -5,6 +5,7 @@ import billService from "../../services/billService";
 import accountService from "../../services/accountService";
 import vendorService from "../../services/vendorService";
 import settingsService from "../../services/settingsService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 
 vi.mock("../../services/billService");
 vi.mock("../../services/accountService");
@@ -179,7 +180,7 @@ describe("VendorPaymentModal.vue", () => {
     // the shared lookup fetches the vendor's documents and narrows them.
     expect(billService.getBills).toHaveBeenCalledWith({
       vendor_id: 3,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
     expect(wrapper.find("#vendor_payment_bill").text()).toContain("BILL-007");
 

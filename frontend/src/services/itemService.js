@@ -1,8 +1,9 @@
 import api from "./api";
 
 export default {
-  getItems(params) {
-    return api.get("/items", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getItems(params, config) {
+    return api.get("/items", { params, ...config });
   },
   getItem(id) {
     return api.get(`/items/${id}`);

@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getBalanceSheet"
+        :params="currentParams()"
+        filename="balance-sheet.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -151,11 +156,7 @@
             >
               <span>Total Liabilities & Equity</span>
               <span>{{
-                formatMoney(
-                  Number(reportData.total_liabilities) +
-                    Number(reportData.total_equity),
-                  reportData.currency,
-                )
+                formatMoney(totalLiabilitiesAndEquity, reportData.currency)
               }}</span>
             </div>
           </div>
@@ -168,14 +169,7 @@
           class="p-4 bg-error/10 text-error rounded-[10px] text-center font-bold no-print"
         >
           Warning: Balance sheet is not balanced! Difference:
-          {{
-            formatMoney(
-              Number(reportData.total_assets) -
-                (Number(reportData.total_liabilities) +
-                  Number(reportData.total_equity)),
-              reportData.currency,
-            )
-          }}
+          {{ formatMoney(difference, reportData.currency) }}
         </div>
       </div>
     </div>
@@ -183,12 +177,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, reactive } from "vue";
+import { computed, ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
 import AccountRowLabel from "../../components/AccountRowLabel.vue";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
+import { roundMoney, sumMoney } from "../../utils/money";
 
 const loading = ref(true);
 const reportData = ref(null);
@@ -197,10 +193,33 @@ const filters = reactive({
   date: new Date().toISOString().split("T")[0],
 });
 
+//: The report's whole input, and so the export's too: the date on screen is the
+//: date the file is a balance sheet for.
+const currentParams = () => ({ as_of_date: filters.date });
+
+//: Liabilities and equity added up the way the ledger adds them, so the figure
+//: printed beside them is the one the API's own `balanced` flag was computed
+//: from rather than a cent away from it (Q-08).
+const totalLiabilitiesAndEquity = computed(() =>
+  sumMoney(
+    [reportData.value?.total_liabilities, reportData.value?.total_equity],
+    reportData.value?.currency,
+  ),
+);
+
+//: Assets less that total: the gap the warning names, rounded in the currency.
+const difference = computed(() =>
+  roundMoney(
+    Number(reportData.value?.total_assets || 0) -
+      totalLiabilitiesAndEquity.value,
+    reportData.value?.currency,
+  ),
+);
+
 const fetchReport = async () => {
   loading.value = true;
   try {
-    const response = await reportService.getBalanceSheet(filters.date);
+    const response = await reportService.getBalanceSheet(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching balance sheet:", error);

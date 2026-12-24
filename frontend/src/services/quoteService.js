@@ -5,8 +5,9 @@ import api from "./api";
 // sending it, recording what the customer decided, and turning an accepted one
 // into a draft invoice.
 export default {
-  getQuotes(params) {
-    return api.get("/quotes", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getQuotes(params, config) {
+    return api.get("/quotes", { params, ...config });
   },
   getQuote(id) {
     return api.get(`/quotes/${id}`);

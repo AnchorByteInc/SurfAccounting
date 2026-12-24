@@ -256,7 +256,7 @@ describe("PurchaseOrderFormView.vue", () => {
       data: storedOrder(),
     });
 
-    const wrapper = await mountForm();
+    await mountForm();
     const save = Array.from(
       document.querySelectorAll("#navbar-actions button"),
     ).find((button) => button.getAttribute("title") === "Save");
@@ -290,7 +290,7 @@ describe("PurchaseOrderFormView.vue", () => {
     });
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    const wrapper = await mountForm();
+    await mountForm();
     // Converting is the furthest a received order can go, so it leads the bar.
     const convertButton = Array.from(
       document.querySelectorAll("#navbar-actions button"),

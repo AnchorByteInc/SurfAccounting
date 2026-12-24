@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getTrialBalance"
+        :params="currentParams()"
+        filename="trial-balance.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -136,6 +141,7 @@ import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
 import AccountRowLabel from "../../components/AccountRowLabel.vue";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 
@@ -152,14 +158,18 @@ const filters = reactive({
   endDate: today,
 });
 
+//: The report's whole input, and so the export's too: the range on screen is the
+//: range the file covers.
+const currentParams = () => ({
+  start_date: filters.startDate,
+  end_date: filters.endDate,
+});
+
 const fetchReport = async () => {
   loading.value = true;
   errorMessage.value = "";
   try {
-    const response = await reportService.getTrialBalance(
-      filters.startDate,
-      filters.endDate,
-    );
+    const response = await reportService.getTrialBalance(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching trial balance:", error);

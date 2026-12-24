@@ -1,8 +1,9 @@
 import api from "./api";
 
 export const journalService = {
-  getJournalEntries(params) {
-    return api.get("/journal_entries", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getJournalEntries(params, config) {
+    return api.get("/journal_entries", { params, ...config });
   },
   getJournalEntry(id) {
     return api.get(`/journal_entries/${id}`);

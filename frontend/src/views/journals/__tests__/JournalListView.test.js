@@ -81,6 +81,45 @@ describe("JournalListView.vue", () => {
     expect(wrapper.text()).toContain("€100.00");
   });
 
+  it("totals an entry from its debits, summed in the ledger's currency", async () => {
+    journalService.getJournalEntries.mockResolvedValue({
+      data: {
+        journal_entries: [
+          {
+            ...entry,
+            lines: [
+              { id: 1, debit: "100.00", credit: "0.00" },
+              { id: 2, debit: "23.45", credit: "0.00" },
+            ],
+          },
+        ],
+        total: 1,
+        pages: 1,
+        current_page: 1,
+      },
+    });
+
+    const wrapper = mount(JournalListView, {
+      global: { stubs: ["RouterLink"] },
+    });
+    await flushPromises();
+
+    // The total is the debits added up with `sumMoney` rather than with floats:
+    // a total that disagrees with the ledger by a cent is a wrong total (Q-08).
+    expect(wrapper.text()).toContain("€123.45");
+  });
+
+  it("offers the CSV export of the entries on screen", async () => {
+    mount(JournalListView, { global: { stubs: ["RouterLink"] } });
+    await flushPromises();
+
+    expect(
+      [...document.querySelectorAll("#navbar-actions button")].map((button) =>
+        button.getAttribute("title"),
+      ),
+    ).toContain("Export CSV");
+  });
+
   it("offers a reversal on each row, and says the original stays", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     journalService.reverseJournalEntry.mockResolvedValue({ data: { id: 8 } });

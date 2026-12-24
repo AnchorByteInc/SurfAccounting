@@ -147,6 +147,7 @@ import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { submitForm } from "../../utils/forms";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { saveCancelActions } from "../../utils/navActions";
 
 const route = useRoute();
@@ -195,7 +196,9 @@ const cashFlowIsFixed = computed(() =>
 
 const fetchAccounts = async () => {
   try {
-    const response = await accountService.getAccounts({ per_page: 1000 });
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     accounts.value = response.data.accounts;
   } catch (error) {
     console.error("Failed to fetch accounts:", error);

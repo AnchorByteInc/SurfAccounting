@@ -267,6 +267,7 @@ import { recurringStatusClasses } from "../../utils/statusStyles";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY } from "../../utils/currencies";
 import { documentTotals } from "../../utils/documentTotals";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { saveCancelActions } from "../../utils/navActions";
 import {
   RECURRING_FREQUENCIES,
@@ -372,7 +373,9 @@ const fetchSettings = async () => {
 
 const fetchCustomers = async () => {
   try {
-    const response = await customerService.getCustomers({ per_page: 100 });
+    const response = await customerService.getCustomers({
+      per_page: PICKER_PAGE_SIZE,
+    });
     customers.value = response.data.customers;
   } catch (error) {
     console.error("Failed to fetch customers:", error);
@@ -381,7 +384,9 @@ const fetchCustomers = async () => {
 
 const fetchVendors = async () => {
   try {
-    const response = await vendorService.getVendors({ per_page: 100 });
+    const response = await vendorService.getVendors({
+      per_page: PICKER_PAGE_SIZE,
+    });
     vendors.value = response.data.vendors;
   } catch (error) {
     console.error("Failed to fetch vendors:", error);
@@ -390,7 +395,9 @@ const fetchVendors = async () => {
 
 const fetchAccounts = async () => {
   try {
-    const response = await accountService.getAccounts({ per_page: 0 });
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     const accounts = response.data.accounts || [];
     revenueAccounts.value = accounts.filter(
       (account) => (account.type || "").toLowerCase() === "revenue",
@@ -409,7 +416,7 @@ const fetchAccounts = async () => {
 const fetchTaxes = async () => {
   try {
     const response = await taxService.getTaxes({
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
       is_active: true,
     });
     availableTaxes.value = response.data.taxes;
@@ -420,7 +427,7 @@ const fetchTaxes = async () => {
 
 const fetchItems = async () => {
   try {
-    const response = await itemService.getItems({ per_page: 0 });
+    const response = await itemService.getItems({ per_page: PICKER_PAGE_SIZE });
     availableItems.value = response.data.items;
   } catch (error) {
     console.error("Failed to fetch items:", error);

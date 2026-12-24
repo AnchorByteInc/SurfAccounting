@@ -16,6 +16,7 @@
 
 import billService from "../services/billService";
 import invoiceService from "../services/invoiceService";
+import { PICKER_PAGE_SIZE } from "../utils/pagination";
 
 /** The statuses in which a document has been posted and may take money. */
 export const PAYABLE_STATUSES = {
@@ -47,9 +48,12 @@ export function usePartyDocuments() {
       kind === "customer"
         ? await invoiceService.getInvoices({
             customer_id: partyId,
-            per_page: 0,
+            per_page: PICKER_PAGE_SIZE,
           })
-        : await billService.getBills({ vendor_id: partyId, per_page: 0 });
+        : await billService.getBills({
+            vendor_id: partyId,
+            per_page: PICKER_PAGE_SIZE,
+          });
 
     const documents = response.data[COLLECTION[kind]] || [];
     cache.set(key, documents);

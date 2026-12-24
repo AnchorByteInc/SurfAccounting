@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="billService.getBills"
+        :params="queryParams()"
+        filename="bills.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -92,7 +97,7 @@
               </div>
             </td>
             <td class="whitespace-nowrap font-bold text-right text-on-surface">
-              ${{ Number(bill.balance).toFixed(2) }}
+              {{ formatMoney(bill.balance, bill.base_currency) }}
             </td>
             <td class="whitespace-nowrap">
               <StatusPill
@@ -157,6 +162,7 @@ import {
   voidConfirmation,
 } from "../../utils/documentWorkflow";
 import NavbarActions from "../../components/NavbarActions.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import {
@@ -198,13 +204,19 @@ const openPaymentModal = (bill) => {
   isPaymentModalOpen.value = true;
 };
 
+//: What the list and its export both ask for: the filters on screen, with the
+//: status group resolved into the statuses the API matches.
+const queryParams = () => ({
+  ...filters,
+  status: resolveStatusFilter(filters.status, billStatuses),
+});
+
 const fetchBills = async () => {
   try {
     const response = await billService.getBills({
       page: currentPage.value,
       per_page: 10,
-      ...filters,
-      status: resolveStatusFilter(filters.status, billStatuses),
+      ...queryParams(),
     });
     bills.value = response.data.bills;
     totalPages.value = response.data.pages;

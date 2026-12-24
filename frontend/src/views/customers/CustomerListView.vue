@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="customerService.getCustomers"
+        :params="filters"
+        filename="customers.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -78,7 +83,7 @@
               {{ customer.phone || "-" }}
             </td>
             <td class="whitespace-nowrap font-bold text-right">
-              ${{ Number(customer.balance).toFixed(2) }}
+              {{ formatMoney(customer.balance, currency) }}
             </td>
             <td class="whitespace-nowrap text-right">
               <div class="flex justify-end gap-2">
@@ -116,11 +121,18 @@ import { ref, reactive, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import customerService from "../../services/customerService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
+import { formatMoney } from "../../utils/currencies";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
+
+//: A customer's balance is kept in the ledger's currency, which is the one the
+//: settings row records — not a dollar sign the SPA assumes (Q-09).
+const { currency, load: loadCurrency } = useLedgerCurrency();
 
 const customers = ref([]);
 const currentPage = ref(1);
@@ -198,6 +210,7 @@ const confirmDelete = async (customer) => {
 };
 
 onMounted(() => {
+  loadCurrency();
   fetchCustomers();
 });
 </script>

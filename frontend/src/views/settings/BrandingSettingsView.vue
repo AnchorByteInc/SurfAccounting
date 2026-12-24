@@ -102,7 +102,7 @@
             type="text"
             required
             maxlength="3"
-            placeholder="USD"
+            :placeholder="DEFAULT_CURRENCY"
             class="form-input w-24"
           />
           <FormFieldError :errors="errors.default_currency" />
@@ -338,6 +338,7 @@ import FormAlert from "../../components/FormAlert.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { DEFAULT_CURRENCY } from "../../utils/currencies";
 import { submitForm } from "../../utils/forms";
 import { saveCancelActions } from "../../utils/navActions";
 
@@ -374,7 +375,7 @@ const settings = ref({
   state: "",
   zip: "",
   email: "",
-  default_currency: "USD",
+  default_currency: DEFAULT_CURRENCY,
   app_logo_url: "",
   invoice_logo_url: "",
   // Documents & compliance (M-15). The defaults are the model's own, so a row
@@ -402,7 +403,7 @@ const fetchSettings = async () => {
         state: s.state || "",
         zip: s.zip || "",
         email: s.email || "",
-        default_currency: s.default_currency || "USD",
+        default_currency: s.default_currency || DEFAULT_CURRENCY,
         app_logo_url: s.app_logo_url || "",
         invoice_logo_url: s.invoice_logo_url || "",
         tax_registration_number: s.tax_registration_number || "",

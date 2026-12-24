@@ -80,6 +80,40 @@ export function roundMoney(value, currency) {
   return amount < 0 ? -rounded : rounded;
 }
 
+/**
+ * `values` added up and rounded to `currency`'s minor unit.
+ *
+ * A screen that totals a document's lines is adding amounts the API sent as
+ * strings, and binary floating point adds them to something like
+ * `299.99999999999994`. The ledger adds Decimals, so a total shown beside the
+ * lines has to agree with the total the ledger posts — rounding once, in the
+ * currency's own unit, is what makes the two the same figure (Q-08).
+ */
+export function sumMoney(values, currency) {
+  const total = (values || []).reduce(
+    (sum, value) => sum + (Number(value) || 0),
+    0,
+  );
+  return roundMoney(total, currency);
+}
+
+/**
+ * A money field's value as the decimal string the API stores.
+ *
+ * `Decimal(as_string=True)` fields take `"123.45"`, and a `parseFloat` on the way
+ * out is how an amount the person typed reaches the ledger as a different number:
+ * a binary float carries 15-17 significant digits, so a figure with more is
+ * changed by the round trip. The text goes as typed, trimmed; a field left blank
+ * is `null`, and so is text that is not a number at all, which the API would
+ * refuse as a decimal anyway.
+ */
+export function moneyString(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  return /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(text) ? text : null;
+}
+
 // --- Rates -----------------------------------------------------------------
 //
 // A tax rate is stored as a decimal (`"0.08875"`) and typed as a percentage

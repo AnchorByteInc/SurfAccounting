@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getCashFlow"
+        :params="currentParams()"
+        filename="cash-flow.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -189,13 +194,8 @@
             </span>
             <span class="text-sm text-muted">
               Cash accounts moved
-              {{
-                formatMoney(
-                  Number(reportData.ending_cash) -
-                    Number(reportData.starting_cash),
-                  reportData.currency,
-                )
-              }}, the sections account for
+              {{ formatMoney(cashMoved, reportData.currency) }}, the sections
+              account for
               {{
                 formatMoney(reportData.net_change_in_cash, reportData.currency)
               }}
@@ -223,10 +223,12 @@
 </template>
 
 <script setup>
-import { ref, onMounted, reactive } from "vue";
+import { ref, computed, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
+import { roundMoney } from "../../utils/money";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
 const loading = ref(true);
@@ -245,13 +247,27 @@ const hasSection = (section) =>
   Boolean(reportData.value?.[`${section}_breakdown`]?.length) ||
   Number(reportData.value?.[`net_${section}_cash`]) !== 0;
 
+//: The report's whole input, and so the export's too: the range on screen is the
+//: range the file covers.
+const currentParams = () => ({
+  start_date: filters.startDate,
+  end_date: filters.endDate,
+});
+
+//: What the cash accounts moved, rounded in the ledger's currency so the figure
+//: matches the sections' own totals rather than trailing a float remainder.
+const cashMoved = computed(() =>
+  roundMoney(
+    Number(reportData.value?.ending_cash || 0) -
+      Number(reportData.value?.starting_cash || 0),
+    reportData.value?.currency,
+  ),
+);
+
 const fetchReport = async () => {
   loading.value = true;
   try {
-    const response = await reportService.getCashFlow(
-      filters.startDate,
-      filters.endDate,
-    );
+    const response = await reportService.getCashFlow(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching cash flow:", error);

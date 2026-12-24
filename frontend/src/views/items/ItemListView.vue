@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="itemService.getItems"
+        :params="queryParams()"
+        filename="items.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -81,7 +86,7 @@
               {{ item.description || "-" }}
             </td>
             <td class="whitespace-nowrap text-right">
-              ${{ Number(item.price).toFixed(2) }}
+              {{ formatMoney(item.price, currency) }}
             </td>
             <td class="whitespace-nowrap">
               <span v-if="item.sellable" class="badge-success mr-1"
@@ -127,11 +132,18 @@ import { ref, reactive, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import itemService from "../../services/itemService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
+import { formatMoney } from "../../utils/currencies";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
+
+//: An item's price is in the ledger's currency — the one the settings row
+//: records — so it is formatted with it rather than with a dollar sign (Q-09).
+const { currency, load: loadCurrency } = useLedgerCurrency();
 
 const navActions = [
   {
@@ -165,17 +177,22 @@ const editItem = (id) => {
   router.push(`/items/${id}/edit`);
 };
 
+//: What the list and its export both ask for: the filters on screen, and only
+//: the flags that are actually set.
+const queryParams = () => {
+  const params = { name: filters.name };
+  if (filters.sellable) params.sellable = true;
+  if (filters.purchaseable) params.purchaseable = true;
+  return params;
+};
+
 const fetchItems = async () => {
   try {
-    const params = {
+    const response = await itemService.getItems({
       page: currentPage.value,
       per_page: 10,
-      name: filters.name,
-    };
-    if (filters.sellable) params.sellable = true;
-    if (filters.purchaseable) params.purchaseable = true;
-
-    const response = await itemService.getItems(params);
+      ...queryParams(),
+    });
     items.value = response.data.items;
     totalPages.value = response.data.pages;
     currentPage.value = response.data.current_page;
@@ -212,6 +229,7 @@ const confirmDelete = async (item) => {
 };
 
 onMounted(() => {
+  loadCurrency();
   fetchItems();
 });
 </script>

@@ -189,13 +189,15 @@ import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import journalService from "../../services/journalService";
 import accountService from "../../services/accountService";
-import settingsService from "../../services/settingsService";
 import DateInput from "../../components/DateInput.vue";
 import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatMoney } from "../../utils/currencies";
+import { moneyString, sumMoney } from "../../utils/money";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { saveCancelActions } from "../../utils/navActions";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const route = useRoute();
 const router = useRouter();
@@ -206,7 +208,7 @@ const error = ref(null);
 const accounts = ref([]);
 //: A journal entry has no currency of its own: its lines are posted in the
 //: ledger's, which is what the settings row records.
-const currency = ref(DEFAULT_CURRENCY);
+const { currency, load: loadCurrency } = useLedgerCurrency();
 //: Where an entry came from when the ledger posted it itself; those are
 //: read-only here, so the form says so before the save is refused.
 const sourceModule = ref("");
@@ -224,42 +226,49 @@ const form = ref({
   ],
 });
 
-const totalDebits = computed(() => {
-  return form.value.lines.reduce(
-    (sum, line) => sum + (Number(line.debit) || 0),
-    0,
-  );
-});
+// Both totals are summed the way the ledger sums them — rounded to the currency's
+// minor unit — so a total that reads as balanced here is the total the API posts
+// rather than one that is a cent away from it (Q-08).
+const totalDebits = computed(() =>
+  sumMoney(
+    form.value.lines.map((line) => line.debit),
+    currency.value,
+  ),
+);
 
-const totalCredits = computed(() => {
-  return form.value.lines.reduce(
-    (sum, line) => sum + (Number(line.credit) || 0),
-    0,
-  );
-});
+const totalCredits = computed(() =>
+  sumMoney(
+    form.value.lines.map((line) => line.credit),
+    currency.value,
+  ),
+);
 
-const isBalanced = computed(() => {
-  const d = Math.round(totalDebits.value * 100);
-  const c = Math.round(totalCredits.value * 100);
-  return d === c && d > 0;
-});
+const isBalanced = computed(
+  () => totalDebits.value > 0 && totalDebits.value === totalCredits.value,
+);
+
+/**
+ * A debit or credit as the API stores it: the typed decimal string, and `null`
+ * for a zero, which is the side of the entry the line does not use.
+ *
+ * No float is involved either way: a `parseFloat` round trip is how an amount
+ * reaches the ledger as a different number than the one that was typed.
+ */
+const postedAmount = (value) => {
+  const text = moneyString(value);
+  return text && /[1-9]/.test(text) ? text : null;
+};
 
 const fetchAccounts = async () => {
   try {
-    const response = await accountService.getAccounts({ per_page: 1000 });
+    // A picker, not a page: every account has to be offered, up to the API's
+    // ceiling on one page (Q-01).
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     accounts.value = response.data.accounts;
   } catch (err) {
     console.error("Failed to fetch accounts:", err);
-  }
-};
-
-const fetchSettings = async () => {
-  try {
-    const response = await settingsService.getSettingsList();
-    const settings = response.data.settings?.[0];
-    if (settings?.default_currency) currency.value = settings.default_currency;
-  } catch (err) {
-    console.error("Failed to fetch settings:", err);
   }
 };
 
@@ -277,8 +286,10 @@ const fetchEntry = async () => {
         id: line.id,
         account_id: line.account_id,
         description: line.description || "",
-        debit: parseFloat(line.debit) || null,
-        credit: parseFloat(line.credit) || null,
+        // The API's own decimal strings, so an unchanged line is saved back
+        // exactly as it was stored.
+        debit: postedAmount(line.debit),
+        credit: postedAmount(line.credit),
       })),
     };
     sourceModule.value = data.source_module || "";
@@ -322,9 +333,13 @@ const saveEntry = async () => {
   try {
     const payload = {
       ...form.value,
-      lines: form.value.lines.filter(
-        (line) => (line.debit || 0) > 0 || (line.credit || 0) > 0,
-      ),
+      lines: form.value.lines
+        .map((line) => ({
+          ...line,
+          debit: postedAmount(line.debit),
+          credit: postedAmount(line.credit),
+        }))
+        .filter((line) => line.debit !== null || line.credit !== null),
     };
 
     if (isEdit.value) {
@@ -360,8 +375,8 @@ const navActions = computed(() => {
 });
 
 onMounted(() => {
+  loadCurrency();
   fetchAccounts();
-  fetchSettings();
   fetchEntry();
 });
 </script>

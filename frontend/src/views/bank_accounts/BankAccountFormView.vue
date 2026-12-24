@@ -81,6 +81,7 @@ import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { submitForm } from "../../utils/forms";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { saveCancelActions } from "../../utils/navActions";
 
 const route = useRoute();
@@ -107,7 +108,7 @@ const fetchAssetAccounts = async () => {
   // is not money in the bank.
   const response = await accountService.getAccounts({
     type: "asset",
-    per_page: 0,
+    per_page: PICKER_PAGE_SIZE,
   });
   assetAccounts.value = response.data.accounts;
 };

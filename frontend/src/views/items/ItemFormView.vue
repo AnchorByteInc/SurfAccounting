@@ -154,6 +154,7 @@ import FormAlert from "../../components/FormAlert.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { submitForm } from "../../utils/forms";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { saveCancelActions } from "../../utils/navActions";
 
 const route = useRoute();
@@ -198,8 +199,8 @@ const form = ref({
 const fetchData = async () => {
   try {
     const [accRes, taxRes] = await Promise.all([
-      accountService.getAccounts({ per_page: 0 }),
-      taxService.getTaxes({ per_page: 0, is_active: true }),
+      accountService.getAccounts({ per_page: PICKER_PAGE_SIZE }),
+      taxService.getTaxes({ per_page: PICKER_PAGE_SIZE, is_active: true }),
     ]);
     accounts.value = accRes.data.accounts;
     taxes.value = taxRes.data.taxes;

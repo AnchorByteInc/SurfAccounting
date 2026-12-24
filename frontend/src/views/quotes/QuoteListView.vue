@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="quoteService.getQuotes"
+        :params="queryParams()"
+        filename="quotes.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -157,6 +162,7 @@ import TablePagination from "../../components/TablePagination.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import EmptyStateCard from "../../components/EmptyStateCard.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import { quoteStatusClasses } from "../../utils/statusStyles";
 import {
   ACTIVE_STATUS_FILTER,
@@ -212,18 +218,24 @@ const transitions = {
   cancel: quoteService.cancelQuote,
 };
 
+//: What the list and its export both ask for: the search and the status group,
+//: resolved into the statuses the API matches.
+const queryParams = () => ({
+  q: filters.q,
+  status: resolveStatusFilter(
+    filters.status,
+    quoteStatuses,
+    closedStatuses.quote,
+  ),
+});
+
 const fetchQuotes = async () => {
   loading.value = true;
   try {
     const response = await quoteService.getQuotes({
       page: currentPage.value,
       per_page: 10,
-      q: filters.q,
-      status: resolveStatusFilter(
-        filters.status,
-        quoteStatuses,
-        closedStatuses.quote,
-      ),
+      ...queryParams(),
     });
     quotes.value = response.data.quotes;
     totalPages.value = response.data.pages;

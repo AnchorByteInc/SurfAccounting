@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
-    <div class="flex items-center justify-end px-4 no-print">
+    <div class="flex items-center justify-end gap-2 px-4 no-print">
+      <ExportButton
+        :request="reportService.getIntegrityCheck"
+        filename="integrity-check.csv"
+        show-label
+      />
       <button @click="fetchReport" class="btn-primary">
         <span class="material-icons">refresh</span>
         Refresh Checks
@@ -83,10 +88,7 @@
           <div class="flex justify-between text-sm">
             <span class="text-muted">Liabilities + Equity</span>
             <span class="text-on-surface font-medium">{{
-              money(
-                Number(reportData.balance_sheet.liabilities) +
-                  Number(reportData.balance_sheet.equity),
-              )
+              money(liabilitiesAndEquity)
             }}</span>
           </div>
           <div
@@ -326,12 +328,31 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { reportService } from "../../services/reportService";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import ExportButton from "../../components/ExportButton.vue";
+import { formatMoney } from "../../utils/currencies";
+import { sumMoney } from "../../utils/money";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const loading = ref(true);
 const reportData = ref(null);
+//: The integrity payload carries no currency of its own, but its amounts are the
+//: ledger's: they are shown in the currency the books are kept in, not in a
+//: hardcoded dollar.
+const { currency, load: loadCurrency } = useLedgerCurrency();
+
+//: Liabilities and equity added up the way the ledger adds them, so the total
+//: shown is the one the API's own comparison used (Q-08).
+const liabilitiesAndEquity = computed(() =>
+  sumMoney(
+    [
+      reportData.value?.balance_sheet?.liabilities,
+      reportData.value?.balance_sheet?.equity,
+    ],
+    currency.value,
+  ),
+);
 
 const fetchReport = async () => {
   loading.value = true;
@@ -345,11 +366,12 @@ const fetchReport = async () => {
   }
 };
 
-// The integrity payload carries no currency of its own, so its amounts are shown
-// in the default one rather than in whatever the last report happened to use.
-const money = (value) => formatMoney(value, DEFAULT_CURRENCY);
+//: The payload carries no currency of its own, so its amounts are formatted in
+//: the ledger's — the one the settings row records.
+const money = (value) => formatMoney(value, currency.value);
 
 onMounted(() => {
+  loadCurrency();
   fetchReport();
 });
 </script>

@@ -473,7 +473,9 @@ import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import TableCard from "../../components/TableCard.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatMoney } from "../../utils/currencies";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const route = useRoute();
 const accountId = Number(route.params.id);
@@ -501,9 +503,10 @@ const closingBalance = ref("");
 const importResult = ref(null);
 
 //: The payload carries amounts already in the ledger's currency but not the
-//: currency code itself, so the ledger currency is the default one the rest of
-//: the SPA formats with.
-const money = (amount) => formatMoney(amount, DEFAULT_CURRENCY);
+//: currency code itself, so they are formatted in the currency the settings row
+//: records rather than in a hardcoded one (Q-09).
+const { currency: ledgerCurrency, load: loadCurrency } = useLedgerCurrency();
+const money = (amount) => formatMoney(amount, ledgerCurrency.value);
 
 const today = () => new Date().toISOString().slice(0, 10);
 const firstOfMonth = () => {
@@ -584,7 +587,7 @@ const openReconciliation = async (id) => {
 const fetchReconciliations = async () => {
   const response = await reconciliationService.getReconciliations({
     bank_account_id: accountId,
-    per_page: 0,
+    per_page: PICKER_PAGE_SIZE,
   });
   const rows = response.data.reconciliations || [];
   completed.value = rows.filter((row) => row.status === "completed");
@@ -799,5 +802,8 @@ const openCompleted = async (row) => {
   }
 };
 
-onMounted(load);
+onMounted(() => {
+  loadCurrency();
+  load();
+});
 </script>

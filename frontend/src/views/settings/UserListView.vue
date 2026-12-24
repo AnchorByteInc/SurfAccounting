@@ -113,7 +113,12 @@ import { useAuthStore } from "../../stores/auth";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatMoney } from "../../utils/currencies";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
+
+//: An approval limit is an amount in the ledger's currency, which is the one the
+//: settings row records (Q-09).
+const { currency, load: loadCurrency } = useLedgerCurrency();
 
 const navActions = [
   {
@@ -170,7 +175,7 @@ const approvalLimit = (user) => {
   if (user.approval_limit === null || user.approval_limit === undefined) {
     return "No limit";
   }
-  return formatMoney(user.approval_limit, DEFAULT_CURRENCY);
+  return formatMoney(user.approval_limit, currency.value);
 };
 
 const confirmDelete = async (user) => {
@@ -186,6 +191,7 @@ const confirmDelete = async (user) => {
 };
 
 onMounted(() => {
+  loadCurrency();
   fetchUsers();
 });
 </script>

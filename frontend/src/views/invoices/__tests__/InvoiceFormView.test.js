@@ -55,15 +55,6 @@ const navbarTitles = () =>
     .map((item) => item.getAttribute("title"))
     .filter((title) => title && title !== "More Actions");
 
-const clickNavbarAction = async (title) => {
-  const button = Array.from(
-    document.querySelectorAll("#navbar-actions button, #navbar-actions a"),
-  ).find((candidate) => candidate.getAttribute("title") === title);
-  expect(button).toBeTruthy();
-  button.click();
-  await flushPromises();
-};
-
 //: Opens the bar's triple-dot menu and returns the labels it holds.
 const openMoreMenu = async () => {
   const trigger = Array.from(

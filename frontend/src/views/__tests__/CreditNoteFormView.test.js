@@ -7,6 +7,7 @@ import customerService from "../../services/customerService";
 import accountService from "../../services/accountService";
 import taxService from "../../services/taxService";
 import settingsService from "../../services/settingsService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { useRouter, useRoute } from "vue-router";
 
 vi.mock("vue-router", () => ({
@@ -223,7 +224,7 @@ describe("CreditNoteFormView.vue", () => {
     // the note narrows the list to the posted ones itself.
     expect(invoiceService.getInvoices).toHaveBeenCalledWith({
       customer_id: 1,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
     // The invoice the note corrects is chosen from the customer's own documents.
     expect(wrapper.findAll("select")[1].text()).toContain("INV-0009");
@@ -292,7 +293,7 @@ describe("CreditNoteFormView.vue", () => {
     creditNoteService.getCreditNote.mockResolvedValue({ data: draftNote() });
     creditNoteService.updateCreditNote.mockResolvedValue({ data: draftNote() });
 
-    const wrapper = await mountForm();
+    await mountForm();
     await clickNavbarAction("Save");
 
     const payload = creditNoteService.updateCreditNote.mock.calls[0][1];

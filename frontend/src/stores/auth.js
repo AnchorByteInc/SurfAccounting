@@ -85,6 +85,7 @@ export const useAuthStore = defineStore("auth", {
       } catch (error) {
         throw new Error(
           apiErrorMessage(error, "Sign-in failed. Please try again."),
+          { cause: error },
         );
       }
     },
@@ -110,6 +111,7 @@ export const useAuthStore = defineStore("auth", {
       } catch (error) {
         throw new Error(
           apiErrorMessage(error, "That code could not be checked."),
+          { cause: error },
         );
       }
     },
@@ -179,6 +181,7 @@ export const useAuthStore = defineStore("auth", {
       } catch (error) {
         throw new Error(
           apiErrorMessage(error, "Could not change your password."),
+          { cause: error },
         );
       }
     },

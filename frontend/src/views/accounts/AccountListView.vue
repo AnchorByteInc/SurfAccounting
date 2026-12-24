@@ -1,6 +1,10 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="accountService.getAccounts"
+        filename="accounts.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -56,6 +60,8 @@
 import { ref, computed, onMounted } from "vue";
 import accountService from "../../services/accountService";
 import AccountRow from "./AccountRow.vue";
+import ExportButton from "../../components/ExportButton.vue";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
@@ -83,8 +89,12 @@ const showImportModal = ref(false);
 
 const fetchAccounts = async () => {
   try {
-    // Fetch a large number to get most accounts for the hierarchy
-    const response = await accountService.getAccounts({ per_page: 1000 });
+    // The hierarchy is built from the whole chart, so this asks for the largest
+    // page the API answers with rather than for "everything", which it no longer
+    // gives (Q-01). A chart past that size is what the export is for.
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     accounts.value = response.data.accounts;
   } catch (error) {
     console.error("Failed to fetch accounts:", error);

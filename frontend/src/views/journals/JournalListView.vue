@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="journalService.getJournalEntries"
+        :params="filters"
+        filename="journal_entries.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -125,15 +130,17 @@
 import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import journalService from "../../services/journalService";
-import settingsService from "../../services/settingsService";
 import BulkImportModal from "../../components/BulkImportModal.vue";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatMoney } from "../../utils/currencies";
+import { sumMoney } from "../../utils/money";
 import { apiErrorMessage } from "../../utils/apiErrors";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
 
 const router = useRouter();
 
@@ -159,7 +166,7 @@ const entries = ref([]);
 const showImportModal = ref(false);
 //: The journal carries no currency of its own: every posting in it is in the
 //: ledger's, which is what the settings row records.
-const currency = ref(DEFAULT_CURRENCY);
+const { currency, load: loadCurrency } = useLedgerCurrency();
 const filters = ref({
   reference: "",
   memo: "",
@@ -194,13 +201,14 @@ const fetchEntries = async () => {
   }
 };
 
-const calculateTotal = (entry) => {
-  if (!entry.lines) return 0;
-  return entry.lines.reduce(
-    (sum, line) => sum + parseFloat(line.debit || 0),
-    0,
+// The entry's total is its debits added up in the ledger's currency. Summed with
+// `roundMoney` rather than plain floats, so the figure in the row is the figure
+// the API posts rather than one a cent away from it (Q-08).
+const calculateTotal = (entry) =>
+  sumMoney(
+    (entry.lines || []).map((line) => line.debit),
+    currency.value,
   );
-};
 
 // A row opens the entry, so the menu holds only what the row itself cannot do.
 // Correcting a posting that has already been reported on is a reversal, not an
@@ -264,18 +272,8 @@ const changePage = (page) => {
   fetchEntries();
 };
 
-const fetchSettings = async () => {
-  try {
-    const response = await settingsService.getSettingsList();
-    const settings = response.data.settings?.[0];
-    if (settings?.default_currency) currency.value = settings.default_currency;
-  } catch (error) {
-    console.error("Failed to fetch settings:", error);
-  }
-};
-
 onMounted(() => {
+  loadCurrency();
   fetchEntries();
-  fetchSettings();
 });
 </script>

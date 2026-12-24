@@ -1,8 +1,9 @@
 import api from "./api";
 
 export default {
-  getVendors(params) {
-    return api.get("/vendors", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getVendors(params, config) {
+    return api.get("/vendors", { params, ...config });
   },
   getVendor(id) {
     return api.get(`/vendors/${id}`);

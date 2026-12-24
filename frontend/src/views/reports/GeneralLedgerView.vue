@@ -1,6 +1,12 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getGeneralLedger"
+        :params="currentParams()"
+        :disabled="!filters.accountId"
+        filename="general-ledger.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -141,7 +147,9 @@ import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
 import accountService from "../../services/accountService";
 import { formatMoney } from "../../utils/currencies";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 
@@ -159,10 +167,14 @@ const filters = reactive({
 });
 
 // The picker needs every account, not the first page of them: the one whose
-// activity is being traced is usually not among the first ten.
+// activity is being traced is usually not among the first ten. It asks for the
+// API's largest page rather than for "everything", which the API no longer
+// answers (Q-01).
 const fetchAccounts = async () => {
   try {
-    const response = await accountService.getAccounts({ per_page: 1000 });
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     accounts.value = response.data.accounts || [];
     if (!filters.accountId && accounts.value.length) {
       filters.accountId = accounts.value[0].id;
@@ -174,16 +186,20 @@ const fetchAccounts = async () => {
   }
 };
 
+//: The report's whole input, and so the export's too: the account and the range
+//: on screen are what the file is a ledger of.
+const currentParams = () => ({
+  account_id: filters.accountId,
+  start_date: filters.startDate,
+  end_date: filters.endDate,
+});
+
 const fetchReport = async () => {
   if (!filters.accountId) return;
   loading.value = true;
   errorMessage.value = "";
   try {
-    const response = await reportService.getGeneralLedger(
-      filters.accountId,
-      filters.startDate,
-      filters.endDate,
-    );
+    const response = await reportService.getGeneralLedger(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching general ledger:", error);

@@ -1,8 +1,9 @@
 import api from "./api";
 
 export default {
-  getAccounts(params) {
-    return api.get("/accounts", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getAccounts(params, config) {
+    return api.get("/accounts", { params, ...config });
   },
   getAccount(id) {
     return api.get(`/accounts/${id}`);

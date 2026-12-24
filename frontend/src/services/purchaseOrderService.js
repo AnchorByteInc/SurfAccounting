@@ -5,8 +5,9 @@ import api from "./api";
 // sending it, recording that it arrived, and turning a received one into a draft
 // bill.
 export default {
-  getPurchaseOrders(params) {
-    return api.get("/purchase_orders", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getPurchaseOrders(params, config) {
+    return api.get("/purchase_orders", { params, ...config });
   },
   getPurchaseOrder(id) {
     return api.get(`/purchase_orders/${id}`);

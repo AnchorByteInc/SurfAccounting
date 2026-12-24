@@ -1,6 +1,12 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="statementRequest"
+        :params="currentParams()"
+        :filename="exportFilename"
+        :disabled="!filters.partyId"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -139,7 +145,9 @@ import { reportService } from "../../services/reportService";
 import customerService from "../../services/customerService";
 import vendorService from "../../services/vendorService";
 import { formatMoney } from "../../utils/currencies";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 
@@ -170,9 +178,11 @@ const filters = reactive({
 
 const fetchParties = async () => {
   try {
+    // A picker, not a page: the party whose statement is wanted is rarely the
+    // first one the API would send (Q-01).
     const response = isCustomer.value
-      ? await customerService.getCustomers({ per_page: 1000 })
-      : await vendorService.getVendors({ per_page: 1000 });
+      ? await customerService.getCustomers({ per_page: PICKER_PAGE_SIZE })
+      : await vendorService.getVendors({ per_page: PICKER_PAGE_SIZE });
     parties.value =
       (isCustomer.value ? response.data.customers : response.data.vendors) ||
       [];
@@ -186,22 +196,38 @@ const fetchParties = async () => {
   }
 };
 
+//: The statement's whole input, and so the export's too: the party and the range
+//: on screen are what the file is a statement of.
+const currentParams = () =>
+  isCustomer.value
+    ? {
+        customer_id: filters.partyId,
+        start_date: filters.startDate,
+        end_date: filters.endDate,
+      }
+    : {
+        vendor_id: filters.partyId,
+        start_date: filters.startDate,
+        end_date: filters.endDate,
+      };
+
+//: The side the screen is showing, so the export asks the same endpoint the table
+//: was filled from.
+const statementRequest = computed(() =>
+  isCustomer.value
+    ? reportService.getCustomerStatement
+    : reportService.getVendorStatement,
+);
+
+//: What the API calls the file, matching the side being shown.
+const exportFilename = computed(() => `${props.kind}-statement.csv`);
+
 const fetchReport = async () => {
   if (!filters.partyId) return;
   loading.value = true;
   errorMessage.value = "";
   try {
-    const response = isCustomer.value
-      ? await reportService.getCustomerStatement(
-          filters.partyId,
-          filters.startDate,
-          filters.endDate,
-        )
-      : await reportService.getVendorStatement(
-          filters.partyId,
-          filters.startDate,
-          filters.endDate,
-        );
+    const response = await statementRequest.value(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error(`Error fetching ${props.kind} statement:`, error);

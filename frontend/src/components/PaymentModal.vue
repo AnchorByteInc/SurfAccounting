@@ -205,6 +205,7 @@ import DateInput from "./DateInput.vue";
 import { apiErrorMessage } from "../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../utils/currencies";
 import { roundMoney } from "../utils/money";
+import { PICKER_PAGE_SIZE } from "../utils/pagination";
 
 const props = defineProps({
   isOpen: Boolean,
@@ -289,7 +290,7 @@ const settlementWasChanged = computed(
 const fetchBankAccounts = async () => {
   try {
     const response = await accountService.getAccounts({
-      per_page: 100,
+      per_page: PICKER_PAGE_SIZE,
       type: "payment",
     });
     bankAccounts.value = response.data.accounts;
@@ -308,7 +309,9 @@ const fetchBankAccounts = async () => {
 
 const fetchCustomers = async () => {
   try {
-    const response = await customerService.getCustomers({ per_page: 100 });
+    const response = await customerService.getCustomers({
+      per_page: PICKER_PAGE_SIZE,
+    });
     customers.value = response.data.customers;
   } catch (error) {
     console.error("Failed to fetch customers:", error);

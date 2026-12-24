@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="registerRequest"
+        :params="queryParams()"
+        :filename="exportFilename"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -314,11 +319,13 @@ import PaymentModal from "../../components/PaymentModal.vue";
 import VendorPaymentModal from "../../components/VendorPaymentModal.vue";
 import DateInput from "../../components/DateInput.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
 import { apiErrorMessage } from "../../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { usePartyDocuments } from "../../composables/usePartyDocuments";
 
 //: The two sides of the register. A receipt settles a customer's invoice; a
@@ -427,24 +434,42 @@ const documentNumber = (payment) => {
 
 // ---- Register ------------------------------------------------------------
 
-const fetchPayments = async () => {
-  loading.value = true;
-  const params = { page: currentPage.value, per_page: 10 };
+/**
+ * The register's filters as the API takes them, without the page.
+ *
+ * The list and its export share this, so a downloaded register is the rows the
+ * screen is filtered to; `page`/`per_page` are added by the list alone, because
+ * the API ignores them for a file.
+ */
+const queryParams = () => {
+  const params = {};
   if (filters.start_date) params.start_date = filters.start_date;
   if (filters.end_date) params.end_date = filters.end_date;
   if (filters.unapplied) params.unapplied = true;
+  if (side.value === "customer") params.customer_id = filters.party_id;
+  else params.vendor_id = filters.party_id;
+  return params;
+};
+
+//: The side the register is showing, so the list and the export ask the endpoint
+//: the other one did not.
+const registerRequest = computed(() =>
+  side.value === "customer"
+    ? paymentService.getPayments
+    : paymentService.getVendorPayments,
+);
+
+//: What the API calls the file, matching the side being shown.
+const exportFilename = computed(() =>
+  side.value === "customer" ? "payments.csv" : "vendor_payments.csv",
+);
+
+const fetchPayments = async () => {
+  loading.value = true;
+  const params = { page: currentPage.value, per_page: 10, ...queryParams() };
 
   try {
-    const response =
-      side.value === "customer"
-        ? await paymentService.getPayments({
-            ...params,
-            customer_id: filters.party_id,
-          })
-        : await paymentService.getVendorPayments({
-            ...params,
-            vendor_id: filters.party_id,
-          });
+    const response = await registerRequest.value(params);
 
     const rows =
       side.value === "customer"
@@ -681,9 +706,9 @@ const fetchLookups = async () => {
   try {
     const [customerResponse, vendorResponse, accountResponse, settings] =
       await Promise.all([
-        customerService.getCustomers({ per_page: 0 }),
-        vendorService.getVendors({ per_page: 0 }),
-        accountService.getAccounts({ per_page: 0 }),
+        customerService.getCustomers({ per_page: PICKER_PAGE_SIZE }),
+        vendorService.getVendors({ per_page: PICKER_PAGE_SIZE }),
+        accountService.getAccounts({ per_page: PICKER_PAGE_SIZE }),
         settingsService.getSettingsList(),
       ]);
 

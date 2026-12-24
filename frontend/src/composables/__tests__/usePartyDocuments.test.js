@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { usePartyDocuments, PAYABLE_STATUSES } from "../usePartyDocuments";
 import invoiceService from "../../services/invoiceService";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import billService from "../../services/billService";
 
 vi.mock("../../services/invoiceService");
@@ -23,7 +24,7 @@ describe("usePartyDocuments", () => {
     expect(invoiceService.getInvoices).toHaveBeenCalledTimes(1);
     expect(invoiceService.getInvoices).toHaveBeenCalledWith({
       customer_id: 7,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
     expect(second).toBe(first);
   });
@@ -36,7 +37,7 @@ describe("usePartyDocuments", () => {
     await expect(documentsOf("vendor", 4)).resolves.toEqual([{ id: 3 }]);
     expect(billService.getBills).toHaveBeenCalledWith({
       vendor_id: 4,
-      per_page: 0,
+      per_page: PICKER_PAGE_SIZE,
     });
   });
 

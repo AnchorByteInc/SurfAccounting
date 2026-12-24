@@ -1,8 +1,10 @@
 import api from "./api";
 
 export default {
-  getInvoices(params) {
-    return api.get("/invoices", { params });
+  // `config` is the axios config the CSV export adds (`responseType: "blob"`),
+  // so the list and its `?format=csv` file come from one getter (M-22).
+  getInvoices(params, config) {
+    return api.get("/invoices", { params, ...config });
   },
   getInvoice(id) {
     return api.get(`/invoices/${id}`);

@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="invoiceService.getInvoices"
+        :params="queryParams()"
+        filename="invoices.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -180,6 +185,7 @@ import DateInput from "../../components/DateInput.vue";
 import StatusPill from "../../components/StatusPill.vue";
 import InvoiceActionButton from "../../components/InvoiceActionButton.vue";
 import RowActionsMenu from "../../components/RowActionsMenu.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 import TablePagination from "../../components/TablePagination.vue";
@@ -241,13 +247,19 @@ const openPaymentModal = (invoice) => {
   isPaymentModalOpen.value = true;
 };
 
+//: What the list and its export both ask for: the filters on screen, with the
+//: status group resolved into the statuses the API matches.
+const queryParams = () => ({
+  ...filters,
+  status: resolveStatusFilter(filters.status, invoiceStatuses),
+});
+
 const fetchInvoices = async () => {
   try {
     const response = await invoiceService.getInvoices({
       page: currentPage.value,
       per_page: 10,
-      ...filters,
-      status: resolveStatusFilter(filters.status, invoiceStatuses),
+      ...queryParams(),
     });
     invoices.value = response.data.invoices;
     totalPages.value = response.data.pages;

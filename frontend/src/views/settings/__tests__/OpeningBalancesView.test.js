@@ -8,7 +8,6 @@ import {
   clickNavbarMenuItem,
   installNavbarTargets,
   navbarActionTitles,
-  navbarMenuLabels,
   openNavbarMenu,
   removeNavbarTargets,
 } from "../../__tests__/navbarTargets";

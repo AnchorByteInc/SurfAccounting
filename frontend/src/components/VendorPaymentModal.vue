@@ -202,6 +202,8 @@ import settingsService from "../services/settingsService";
 import DateInput from "./DateInput.vue";
 import { apiErrorMessage } from "../utils/apiErrors";
 import { DEFAULT_CURRENCY, formatMoney } from "../utils/currencies";
+import { roundMoney } from "../utils/money";
+import { PICKER_PAGE_SIZE } from "../utils/pagination";
 import { usePartyDocuments } from "../composables/usePartyDocuments";
 
 const props = defineProps({
@@ -261,20 +263,21 @@ const isForeign = computed(
     settledDocument.value.currency !== baseCurrency.value,
 );
 
-//: Positive when the account was charged more than the bill owes.
-const exchangeDifference = computed(
-  () =>
-    Math.round(
-      ((Number(payment.settlement_amount) || 0) -
-        (Number(payment.amount) || 0)) *
-        100,
-    ) / 100,
+//: Positive when the account was charged more than the bill owes, rounded in the
+//: ledger's currency the way the receipt against a customer invoice is (Q-08):
+//: `Math.round(x * 100) / 100` assumed two decimals, which a ledger kept in JPY
+//: or KWD does not have.
+const exchangeDifference = computed(() =>
+  roundMoney(
+    (Number(payment.settlement_amount) || 0) - (Number(payment.amount) || 0),
+    baseCurrency.value,
+  ),
 );
 
 const fetchBankAccounts = async () => {
   try {
     const response = await accountService.getAccounts({
-      per_page: 100,
+      per_page: PICKER_PAGE_SIZE,
       type: "payment",
     });
     // Filter for bank/cash/credit card accounts
@@ -289,7 +292,9 @@ const fetchBankAccounts = async () => {
 
 const fetchVendors = async () => {
   try {
-    const response = await vendorService.getVendors({ per_page: 100 });
+    const response = await vendorService.getVendors({
+      per_page: PICKER_PAGE_SIZE,
+    });
     vendors.value = response.data.vendors;
   } catch (error) {
     console.error("Failed to fetch vendors:", error);

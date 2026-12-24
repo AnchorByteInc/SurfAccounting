@@ -4,6 +4,7 @@ import StatementView from "../StatementView.vue";
 import { reportService } from "../../../services/reportService";
 import customerService from "../../../services/customerService";
 import vendorService from "../../../services/vendorService";
+import { PICKER_PAGE_SIZE } from "../../../utils/pagination";
 
 vi.mock("../../../services/reportService", () => ({
   reportService: {
@@ -86,13 +87,13 @@ describe("StatementView.vue", () => {
     const wrapper = await mountView({ kind: "customer" });
 
     expect(customerService.getCustomers).toHaveBeenCalledWith({
-      per_page: 1000,
+      per_page: PICKER_PAGE_SIZE,
     });
-    expect(reportService.getCustomerStatement).toHaveBeenCalledWith(
-      4,
-      expect.any(String),
-      expect.any(String),
-    );
+    expect(reportService.getCustomerStatement).toHaveBeenCalledWith({
+      customer_id: 4,
+      start_date: expect.any(String),
+      end_date: expect.any(String),
+    });
     expect(reportService.getVendorStatement).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Customer Statement");
     expect(wrapper.text()).toContain("Acme Ltd");
@@ -101,12 +102,14 @@ describe("StatementView.vue", () => {
   it("asks for the vendor statement when the route says vendor", async () => {
     const wrapper = await mountView({ kind: "vendor" });
 
-    expect(vendorService.getVendors).toHaveBeenCalledWith({ per_page: 1000 });
-    expect(reportService.getVendorStatement).toHaveBeenCalledWith(
-      9,
-      expect.any(String),
-      expect.any(String),
-    );
+    expect(vendorService.getVendors).toHaveBeenCalledWith({
+      per_page: PICKER_PAGE_SIZE,
+    });
+    expect(reportService.getVendorStatement).toHaveBeenCalledWith({
+      vendor_id: 9,
+      start_date: expect.any(String),
+      end_date: expect.any(String),
+    });
     expect(reportService.getCustomerStatement).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Vendor Statement");
     expect(wrapper.text()).toContain("Supplier Co");

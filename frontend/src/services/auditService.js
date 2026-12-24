@@ -13,8 +13,9 @@ import api from "./api";
  * means to send.
  */
 export default {
-  getEntries(params) {
-    return api.get("/audit-log", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getEntries(params, config) {
+    return api.get("/audit-log", { params, ...config });
   },
   getEntry(id) {
     return api.get(`/audit-log/${id}`);

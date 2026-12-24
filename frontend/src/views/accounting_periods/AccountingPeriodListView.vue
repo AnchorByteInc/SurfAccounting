@@ -103,10 +103,10 @@
               <tr v-for="(line, index) in yearEndResult.lines" :key="index">
                 <td class="text-on-surface">{{ line.description }}</td>
                 <td class="whitespace-nowrap text-right text-on-surface">
-                  {{ formatMoney(line.debit, DEFAULT_CURRENCY) }}
+                  {{ formatMoney(line.debit, currency) }}
                 </td>
                 <td class="whitespace-nowrap text-right text-on-surface">
-                  {{ formatMoney(line.credit, DEFAULT_CURRENCY) }}
+                  {{ formatMoney(line.credit, currency) }}
                 </td>
               </tr>
             </tbody>
@@ -211,10 +211,15 @@
 import { ref, onMounted } from "vue";
 import { accountingPeriodService } from "../../services/accountingPeriodService";
 import { reportService } from "../../services/reportService";
-import { DEFAULT_CURRENCY, formatMoney } from "../../utils/currencies";
+import { formatMoney } from "../../utils/currencies";
 import { formatDate, formatDateTime } from "../../utils/dates";
 import DateInput from "../../components/DateInput.vue";
 import TableCard from "../../components/TableCard.vue";
+import { useLedgerCurrency } from "../../composables/useLedgerCurrency";
+
+//: The closing entry posts in the ledger's currency, so its lines are shown in
+//: the one the settings row records rather than in a hardcoded one (Q-09).
+const { currency, load: loadCurrency } = useLedgerCurrency();
 
 const periods = ref([]);
 const loading = ref(false);
@@ -341,6 +346,7 @@ const handleYearEndClose = async () => {
 };
 
 onMounted(() => {
+  loadCurrency();
   fetchPeriods();
 });
 </script>

@@ -145,6 +145,7 @@ import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
 import { submitForm } from "../../utils/forms";
 import { saveCancelActions } from "../../utils/navActions";
 import { percentToRate, rateToPercent } from "../../utils/money";
+import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 
 const route = useRoute();
 const router = useRouter();
@@ -242,7 +243,9 @@ const saveTax = async () => {
 
 const fetchAccounts = async () => {
   try {
-    const response = await accountService.getAccounts({ per_page: 1000 });
+    const response = await accountService.getAccounts({
+      per_page: PICKER_PAGE_SIZE,
+    });
     accounts.value = response.data.accounts;
   } catch (error) {
     console.error("Failed to fetch accounts:", error);

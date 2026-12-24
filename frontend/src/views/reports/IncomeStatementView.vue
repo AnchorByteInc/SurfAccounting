@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getIncomeStatement"
+        :params="currentParams()"
+        filename="income-statement.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -129,6 +134,7 @@ import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
 import AccountRowLabel from "../../components/AccountRowLabel.vue";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 
 const loading = ref(true);
@@ -141,13 +147,17 @@ const filters = reactive({
   endDate: new Date().toISOString().split("T")[0],
 });
 
+//: The report's whole input, and so the export's too: the range on screen is the
+//: range the file covers.
+const currentParams = () => ({
+  start_date: filters.startDate,
+  end_date: filters.endDate,
+});
+
 const fetchReport = async () => {
   loading.value = true;
   try {
-    const response = await reportService.getIncomeStatement(
-      filters.startDate,
-      filters.endDate,
-    );
+    const response = await reportService.getIncomeStatement(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching income statement:", error);

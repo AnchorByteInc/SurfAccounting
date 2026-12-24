@@ -1,8 +1,9 @@
 import api from "./api";
 
 export default {
-  getPayments(params) {
-    return api.get("/payments", { params });
+  // `config` carries the CSV export's `responseType: "blob"` (M-22).
+  getPayments(params, config) {
+    return api.get("/payments", { params, ...config });
   },
   getPayment(id) {
     return api.get(`/payments/${id}`);
@@ -23,8 +24,8 @@ export default {
     return api.post(`/payments/${id}/apply`, { invoice_id: invoiceId });
   },
   // Vendor payments
-  getVendorPayments(params) {
-    return api.get("/vendor_payments", { params });
+  getVendorPayments(params, config) {
+    return api.get("/vendor_payments", { params, ...config });
   },
   getVendorPayment(id) {
     return api.get(`/vendor_payments/${id}`);

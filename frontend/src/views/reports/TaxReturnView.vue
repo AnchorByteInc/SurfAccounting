@@ -1,6 +1,11 @@
 <template>
   <div class="space-y-6">
     <Teleport to="#navbar-actions">
+      <ExportButton
+        :request="reportService.getTaxReturn"
+        :params="currentParams()"
+        filename="tax-return.csv"
+      />
       <NavbarActions :actions="navActions" />
     </Teleport>
 
@@ -112,7 +117,9 @@
 import { ref, onMounted, reactive } from "vue";
 import { reportService } from "../../services/reportService";
 import { formatMoney } from "../../utils/currencies";
+import { rateToPercent } from "../../utils/money";
 import DateInput from "../../components/DateInput.vue";
+import ExportButton from "../../components/ExportButton.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import TableCard from "../../components/TableCard.vue";
 
@@ -126,21 +133,25 @@ const filters = reactive({
 });
 
 // `rate` is a decimal fraction ("0.088750"), so it is shown as a percentage with
-// the trailing zeros trimmed — 8.875%, not 8.875000%.
+// the trailing zeros trimmed — 8.875%, not 8.875000%. The shift happens in the
+// decimal string (Q-08): `rate * 100` is 8.874999999999999 for that rate.
 const formatRate = (rate) => {
-  const fraction = Number(rate);
-  if (!Number.isFinite(fraction)) return "—";
-  return `${Number((fraction * 100).toFixed(4))}%`;
+  const percent = rateToPercent(rate);
+  return percent === "" ? "—" : `${percent}%`;
 };
+
+//: The report's whole input, and so the export's too: the range on screen is the
+//: range the file covers.
+const currentParams = () => ({
+  start_date: filters.startDate,
+  end_date: filters.endDate,
+});
 
 const fetchReport = async () => {
   loading.value = true;
   errorMessage.value = "";
   try {
-    const response = await reportService.getTaxReturn(
-      filters.startDate,
-      filters.endDate,
-    );
+    const response = await reportService.getTaxReturn(currentParams());
     reportData.value = response.data;
   } catch (error) {
     console.error("Error fetching tax return:", error);
