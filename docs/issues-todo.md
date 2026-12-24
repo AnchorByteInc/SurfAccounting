@@ -11,13 +11,16 @@ first items are the ones that can silently lose or misstate money.
 - **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
   `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
   defects below are covered by it.
-- **Since then:** 870 backend and 568 frontend tests pass, the migration head is
-  `8100024c825b` (permissions, trading terms, compliance metadata and the second
-  factor), and [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
+- **Since then:** 1029 backend, 67 MCP and 632 frontend tests pass, the migration
+  head is `8100024c825b` (permissions, trading terms, compliance metadata and the
+  second factor — this last pass added no schema change), and
+  [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
   [A.3](#a3-journal-entries-and-the-general-ledger),
   [A.4](#a4-posting-rules-taxes-and-currency), [A.5](#a5-periods-fx-and-controls),
-  **all of [Part B](#part-b--security)**, **[Part C.1](#c1-blocks-day-to-day-bookkeeping)**
-  and **[Part C.2](#c2-blocks-growth-and-compliance)** are fixed in full — see
+  **all of [Part B](#part-b--security)**, **[Part C.1](#c1-blocks-day-to-day-bookkeeping)**,
+  **[Part C.2](#c2-blocks-growth-and-compliance)**,
+  **[Part C.3](#c3-operability-and-developer-experience)** and
+  **[Part D](#part-d--reliability-and-code-health)** are fixed in full — see
   [Done since this review](#suggested-sequencing).
 - **Method:** static reading of every module plus targeted runtime reproduction
   against an in-memory SQLite app. Findings marked **[verified]** were reproduced
@@ -1493,7 +1496,7 @@ that corrects it, a receipt that arrives before anyone knows what it settles, th
 application of that receipt, its filed bank-transfer confirmation, the invoice's
 PDF, and the statement that contains the receipt reconciled to zero — and asserts
 after each step that the trial balance nets to zero and the integrity check passes.
-The suite is now 673 backend and 421 frontend tests, all green, `flask db heads` ==
+The suite was then 673 backend and 421 frontend tests, all green, `flask db heads` ==
 `flask db current` == `d9b3f7a1c2e4`, and `tests/test_migrations.py` covers the
 schema this added: the cleared flag and the statement lines, the credit note and its
 line taxes, and the attachment whose constraint allows exactly one parent document.
@@ -1566,20 +1569,71 @@ correction is a reversal, reads are never restricted but every write is
 authorised and audited, and an API key is never wider than the person who minted
 it. `tests/test_trading_terms.py` states both contracts end to end —
 including that the override flag is one permission and not a master key, because a
-closed period still refuses it. The suite is now 870 backend and 568 frontend
+closed period still refuses it. The suite was then 870 backend and 568 frontend
 tests, all green, and `flask db heads` == `flask db current` == `8100024c825b`
 (the migration that added the permissions, the trading terms, the compliance
 metadata and the second factor).
 
 ### C.3 Operability and developer experience
 
-| # | Missing | Detail |
+All five are **done**. The work is recorded per row below; the shape of the fixes,
+and what holds them, are summarised under [C.3 closed](#c3-closed) further down.
+
+| # | Was missing | What was built |
 | --- | --- | --- |
-| **M-19** | **API documentation** | `docs/API.md` is 96 lines and already stale: it documents a `409` no endpoint returns and omits `bank_accounts`, `vendor_payments`, `journals`, `api-keys`, `accounting_periods`, `cash-flow`, `ar/ap-aging` and `integrity-check`. No OpenAPI spec exists, so nothing keeps shapes in sync with the code. |
-| **M-20** | **Observability** | No structured logging, no request ids, no metrics, no `/health/ready` vs `/health/live` split, no error reporting hook. `/health` returns `healthy` without touching the database. |
-| **M-21** | **Background jobs** | No scheduler, which is why `status = 'overdue'` is never set by anything (grep: the value is only ever *read*). Invoice ageing, dunning and recurring documents all need one. |
-| **M-22** | **Export** | No CSV/Excel export for reports or document lists. |
-| **M-23** | **Frontend linting/type-checking** | `frontend/package.json` has no `lint` script and no type checker (plain JS), so nothing catches the 16 hard-coded `currency: "USD"` formatters or the float money math mechanically. |
+| **M-19** | **API documentation** — `docs/API.md` was 96 hand-written lines and already stale: it documented a `409` no endpoint returned and omitted `bank_accounts`, `vendor_payments`, `journals`, `api-keys`, `accounting_periods`, `cash-flow`, `ar/ap-aging` and `integrity-check`. No OpenAPI spec existed, so nothing kept shapes in sync with the code. | ✅ **Done.** The reference is **generated from the application's own route table**: `backend/utils/openapi.py` walks the `url_map` into an OpenAPI 3.1 document — every path and method, its typed path parameters, the query parameters its handler actually reads (`?page`/`?per_page`/`?format=csv`, detected from the handler's own calls), the credential it needs, the role and write module that may call it, and the view's docstring as the description. `scripts/api_docs.py` writes `docs/openapi.json` and the endpoint index inside `docs/API.md` (228 operations on 157 paths); the same document is served live at `GET /api/openapi.json`, which is public because it carries no record, setting or credential. `python3 scripts/api_docs.py --check` fails when either file is stale, and CI runs it. Covered by `tests/test_api_docs.py`. |
+| **M-20** | **Observability** — no structured logging, no request ids, no metrics, no `/health/ready` vs `/health/live` split, no error reporting hook; `/health` returned `healthy` without touching the database. | ✅ **Done.** `backend/utils/observability.py`: one handler on the root logger in `LOG_FORMAT=text` or `json`, every line carrying the request id, method, path (never the query string, S-15), status and duration; `X-Request-Id` on every response; Prometheus counters at `/metrics` (loopback or `METRICS_TOKEN`, `METRICS_ENABLED` to switch off); `/health/live` that keeps answering when the database is gone, `/health/ready` and `/health` that `SELECT 1` and compare the migration stamp with the code's head, answering 503 only for a database that does not answer and a warning for a stamp mid-upgrade; and `ERROR_REPORT_URL`/`ERROR_REPORT_TIMEOUT` for an error sink, unset by default. Covered by `tests/test_observability.py`. |
+| **M-21** | **Background jobs** — no scheduler, which is why `status = 'overdue'` was never set by anything. | ✅ **Done.** The jobs exist and are driven explicitly: `services/ageing_service.py` (`mark_overdue`) assigns `overdue` to every posted invoice and bill past its due date that still owes something, `services/scheduler_service.py` (`run_due`) composes the sweep, `recurring_service.run_due` and `dunning_service.run_reminders` in that order, and `scripts/run_scheduled.py` is the one cron entry (`--dry-run`, `--as-of`, `--database-url`). `POST /api/dunning/run` sweeps before it sends. There is deliberately **no timer inside the app**: gunicorn runs several workers, so a timer would run each job once per worker. Covered by `tests/test_scheduled_work.py`. |
+| **M-22** | **Export** — no CSV/Excel export for reports or document lists. | ✅ **Done.** `utils/export.py`: `?format=csv` on a list URL answers the **whole filtered set** as a file built from the same query, with columns read from the schema the endpoint dumps with, amounts written as the decimal strings the API already produces, and `MAX_EXPORT_ROWS` refusing rather than truncating. Every list and every report takes it; `components/ExportButton.vue` puts it on 22 screens. Covered by `tests/test_csv_export.py` and `frontend/src/utils/__tests__/export.test.js`. |
+| **M-23** | **Frontend linting/type-checking** — no `lint` script and no type checker, so nothing caught the hard-coded `currency: "USD"` formatters or the float money math mechanically. | ✅ **Done.** `frontend/eslint.config.js` (flat config, ESLint 10 + `eslint-plugin-vue` 10, both pinned exactly) with `npm run lint` / `lint:fix`, and three project rules that make the two named bug classes impossible to reintroduce: no `Intl.NumberFormat` or currency `toLocaleString` outside `utils/currencies.js`, no ISO-4217 code literal outside it, and no `parseFloat`/`Number`/`toFixed` on a money-named operand outside `utils/money.js` (a compare-with-zero and `roundMoney`/`sumMoney` are the allowed forms). CI runs `npm run lint` beside the existing `prettier --check`. Its one limit — a `{{ }}` template expression is not covered, because a declarative selector cannot reach it — is stated at the top of the config. |
+
+<a id="c3-closed"></a>
+#### C.3 closed — the shape of the fix, and what holds it
+
+The five were the same kind of problem in five places: something a person has to
+remember, where a machine could have known.
+
+- **The reference is derived, so it cannot go stale.** A hand-written list of
+  endpoints is a second description of the code that only one of the two gets
+  updated; the generator reads the `url_map`, the view's docstring and the same
+  `utils/authz` tables the request gate applies, so the document describes the
+  authorisation the application actually enforces. What is *not* derived is the
+  request body, and that is deliberate: this application validates a payload with
+  a marshmallow schema inside a handler, and guessing which schema a route loads
+  from outside it is exactly the hand-maintained guess the generator exists to
+  remove. The handler's docstring — which sits next to the validation it
+  describes — carries the payload, and `--check` in CI fails when the committed
+  files no longer match the routes.
+- **Observability answers the three questions an operator has.** *Is this
+  instance able to serve?* (`/health`, `/health/ready` — database plus migration
+  stamp), *is the process alive at all?* (`/health/live`), and *what happened in
+  this request?* (one log line and one `X-Request-Id`, which the 500 body also
+  carries so a report can be matched to a trace). A readiness check that does not
+  touch the database is a check that reports a broken installation as healthy,
+  which is what `/health` used to do.
+- **A job is a service plus an explicit run.** The overdue sweep, the recurring
+  drafts and the dunning letters are three services that each own their rules;
+  `scheduler_service.run_due` only decides the order (sweep, then drafts, then
+  letters — a letter is only sent for an invoice the sweep has already marked) and
+  puts three reports in one envelope. No timer lives in the application, because
+  the application is served by several gunicorn workers and a timer would run
+  every job once per worker; cron runs it once, and the same run can be made by
+  hand, watched and repeated.
+- **An export is the list, not a second report.** `?format=csv` on the URL a
+  person has already filtered answers the whole match from the same query, with
+  the schema's own columns, so the file and the screen cannot disagree; it refuses
+  above the row cap instead of truncating, because a file that silently stops is a
+  file somebody reconciles against and gets a wrong answer from.
+- **A lint rule is how a fixed bug stays fixed.** The hard-coded `currency: "USD"`
+  formatters and the float money arithmetic were both found by reading code, which
+  is not a control. They are now rules with the file each one is allowed in, and
+  the two modules they point at are the shared helpers (`formatMoney`,
+  `roundMoney`, `sumMoney`, `moneyString`) rather than a second way to do it.
+
+The controls from Parts A and B are unchanged: the sweep posts nothing (a status
+change re-derives the document's entry and `utils.ledger.entry_is_current` leaves
+it alone when it already says the same thing), an export reads what the list
+reads, and every route the reference describes is the route the gate protects.
 
 ### C.4 Scope limits — decided
 
@@ -1631,18 +1685,56 @@ by accident and nobody starts a change that would have to be undone.
 
 ## Part D — Reliability and code health
 
-| # | Issue | Where |
+All ten are **done**. The work is recorded per row below; the shape of the fixes,
+and what holds them, are summarised under [Part D closed](#part-d-closed) further
+down.
+
+| # | Was | What was built |
 | --- | --- | --- |
-| **Q-01** | **Unbounded list endpoints.** `per_page <= 0` returns the entire table, and there is no upper bound on `per_page`, so `?per_page=1000000` is accepted. `[verified]` | Every list route, e.g. `backend/invoices/__init__.py:56-68` |
-| **Q-02** | **`except Exception` returning `str(e)`** in bulk imports and user creation leaks internals and hides bugs. | `backend/accounts/__init__.py:218`, `backend/customers/__init__.py:151`, `backend/journals/__init__.py:270`, `backend/settings/__init__.py:52` |
-| **Q-03** | **The MCP tools duplicate business rules** instead of calling the services (`create_invoice` builds models by hand and bypasses the schema; `update_invoice` sets `status` directly), so the REST API and the MCP server will drift. | `mcp_server/tools/invoices.py:68-155` |
-| **Q-04** | **Blocking mail send with no timeout.** `urllib.request.urlopen(req)` has no `timeout`, called synchronously from the request thread. | `backend/utils/mailer.py:45` |
-| **Q-05** | **Client-controlled provenance.** `JournalEntrySchema` accepts `source_module`/`source_id`, so a caller can create an entry that claims to be invoice N's ledger entry (and will be rewritten or deleted by the next sync). | `backend/journals/schemas.py:55-56` |
-| **Q-06** | **`is_system` is client-writable**, so the "cannot delete system account" guard can be bypassed by flipping the flag first. | `backend/accounts/schemas.py:22`, `backend/accounts/__init__.py:122-129` |
-| **Q-07** | **Tests do not cover any invariant above.** At the time of review 293 tests passed and none asserted that a posted entry stays balanced, that drafts are excluded from balances, that overpayment is rejected, that a closed period rejects posting, or that a non-admin cannot create users. Tests use `db.create_all()` rather than migrations, so schema drift is only caught by `test_migrations.py`. | `tests/` |
-| **Q-08** | **Inconsistent money typing at the boundaries.** Services use `Decimal`, models use `Numeric`, reports and the dashboard cast to `float` for JSON, the frontend parses back with `Number()`/`parseFloat`. One conversion helper on each side would remove a class of cent-level bugs. | `backend/services/report_service.py`, `frontend/src/views/journals/JournalListView.vue:194` |
-| **Q-09** | **Duplicated frontend money formatting.** 16 copies of `new Intl.NumberFormat("en-US", {currency: "USD"})` and hard-coded `$` labels, while a shared `formatMoney` helper exists and is used in 25 places. A non-USD ledger prints dollars on invoices and reports. | `frontend/src/utils/currencies.js:39-48` vs `frontend/src/views/reports/*.vue` |
-| **Q-10** | **`overdue` is a dead status** — never assigned, only read. | grep across `backend/` |
+| **Q-01** | **Unbounded list endpoints.** `per_page <= 0` returned the entire table and nothing capped `?per_page=1000000`. `[verified]` | ✅ **Done.** `utils/query.py` is the one rule — `pagination_args`, `pagination_body`, `paginated` — and it reads a missing, unparsable or non-positive page size as the default page and anything above `MAX_PER_PAGE` (200) as the ceiling. Twenty-two list routes had their own copy of the same eight lines before this; they now share one, and `tests/test_pagination.py` holds every list endpoint to it rather than one at a time. |
+| **Q-02** | **`except Exception` returning `str(e)`** in bulk imports and user creation leaked internals and hid bugs. | ✅ **Done.** The bulk importers (accounts, customers, vendors, items) go through `utils/csv_import.py`: one savepoint per row, the traceback to the log with `logger.exception`, and a sentence to the caller ("The import could not be completed.") instead of the driver's message. The journal import keeps its own per-entry savepoint (F-21) for the same reason, and user create/update do the same (`S-14`). Covered by `tests/test_bulk_import.py`. |
+| **Q-03** | **The MCP tools duplicated business rules** instead of calling the services, so the REST API and the MCP server would drift. | ✅ **Done.** Every write tool calls the service the REST endpoint calls — `invoice_service.create_invoice`/`update_invoice`, `bill_service.create_bill`/`update_bill`/`post_bill`/`void_bill`, `payment_service.apply_payment`/`apply_vendor_payment` — so the schema, the closed-period lock, the approval limit, the credit limit and the audit trail apply to both doors, and `status` is no longer settable through an update from either. `mcp_server/utils/refusals.py` flattens a marshmallow error into the sentence a tool answers with. A field the tool names differently from the API is translated at the boundary (`BillCreateSchema.payload`: the tool's `unit_price` becomes the API's `unit_cost`) rather than left to the schema's `unknown = EXCLUDE` to drop, because a silently dropped price is a silently zero-priced line. Covered by `mcp_server/tests/`. |
+| **Q-04** | **Blocking mail send with no timeout.** `urllib.request.urlopen(req)` had no `timeout`, called synchronously from the request thread. | ✅ **Done.** `MAILGUN_TIMEOUT` (10 s by default) is passed to `urlopen`, so a mail provider that stops answering costs one request a bounded delay instead of the worker. |
+| **Q-05** | **Client-controlled provenance.** `JournalEntrySchema` accepted `source_module`/`source_id`, so a caller could create an entry that claimed to be invoice N's ledger entry. | ✅ **Done.** Both are `dump_only`: an entry's provenance is written by the ledger's own writers (`utils.ledger.find_source_journal` and the document services), never by a caller. |
+| **Q-06** | **`is_system` was client-writable**, so the "cannot delete a system account" guard could be bypassed by flipping the flag first. | ✅ **Done.** `is_system` is `dump_only` on the account schema, and the guard reads the column rather than trusting the payload. |
+| **Q-07** | **Tests did not cover any invariant above.** | ✅ **Done.** The suite is now **1029 backend** tests and the invariants have files of their own: `test_payment_controls.py`, `test_document_controls.py`, `test_ledger_controls.py`, `test_period_controls.py`, `test_currency_rounding.py`, `test_report_detail.py`, `test_authorisation.py`, `test_hardening.py`, `test_audit_trail.py`, `test_migrations.py` (schema drift, which `db.create_all()` cannot catch) and, for the work in this pass, `test_pagination.py`, `test_csv_export.py`, `test_observability.py`, `test_bulk_import.py`, `test_scheduled_work.py` and `test_api_docs.py`. |
+| **Q-08** | **Inconsistent money typing at the boundaries.** | ✅ **Done.** Two helpers, one per side, and no third way: `utils/money.py` on the way out (`to_money` in the currency's own minor unit, `money_str` as the decimal string JSON carries), `frontend/src/utils/money.js` on the way in (`roundMoney`, `sumMoney`, `moneyString`, `rateToPercent`), with `useLedgerCurrency()` supplying the code a screen formats in. A report leaves amounts as strings, so no amount crosses into JSON as a float. |
+| **Q-09** | **Duplicated frontend money formatting.** 16 copies of `Intl.NumberFormat("en-US", {currency: "USD"})` and hard-coded `$` labels, so a non-USD ledger printed dollars on invoices and reports. | ✅ **Done.** Every screen formats with `formatMoney(amount, currency)` in the ledger's own currency (or the document's, where the document says so); the copies and the `$` labels are gone, and the ESLint rules from [M-23](#c3-operability-and-developer-experience) refuse a new formatter or a currency literal outside `utils/currencies.js`. |
+| **Q-10** | **`overdue` was a dead status** — never assigned, only read. | ✅ **Done.** `services/ageing_service.py` is the one writer: a posted invoice or bill past its due date that still owes something is marked `overdue`, a draft, a paid, a cancelled or a settled one is not, and the run is idempotent. It is driven by `scripts/run_scheduled.py` and by `POST /api/dunning/run`, and it posts nothing — see [M-21](#c3-operability-and-developer-experience). Covered by `tests/test_scheduled_work.py`. |
+
+<a id="part-d-closed"></a>
+#### Part D closed — the shape of the fix, and what holds it
+
+Part D was not ten bugs. It was one habit: the same rule written once per call
+site, so a fix landed in nineteen places and missed the twentieth.
+
+- **One rule, one place, one test that walks every route.** A page size
+  (`utils/query.py`), an export (`utils/export.py`), a money conversion
+  (`utils/money.py`, `frontend/src/utils/money.js`), a refusal (`utils/errors.py`,
+  `mcp_server/utils/refusals.py`), a credential and a role (`utils/authz.py`,
+  `app.py`). Where the rule is a property of *every* list endpoint, the test is
+  written against a list of every list endpoint, because the original bug was that
+  there were twenty-two rules and not that one of them was wrong.
+- **The MCP server stopped being a second implementation.** It was a parallel
+  write path with its own model construction and its own idea of what a status
+  may be; it is now a second *door* onto the same services, which is why the
+  controls it inherited cost no new code and why the two cannot disagree about
+  what a posting is.
+- **A fix that can come back is not a fix.** The two frontend bug classes are
+  lint rules with the module each one belongs in; the API reference is generated
+  and checked in CI; the money boundary is two functions rather than a convention.
+  Each of those turns "remember to" into "cannot".
+- **A no-op write is still a write.** Deriving a document's ledger entry on every
+  flush is what keeps an edit in step with the ledger, but it also rewrote every
+  late document's entry every night once the status sweep existed — same values,
+  new line ids. `utils.ledger.entry_is_current` compares the derivation with what
+  the entry already says and writes nothing when they agree, so a relabelling
+  leaves the rows, their ids and the audit trail alone, and the closed-period check
+  is skipped only when there is literally nothing to write.
+- **A dead value is a bug with no symptom.** `overdue` sat in the status
+  vocabulary, the aging reports and the payment rules for the whole life of the
+  product and nothing ever set it. What found it was grepping for the assignment
+  rather than the read — worth doing for every enum in the schema.
 
 ---
 
@@ -1682,6 +1774,20 @@ installation, several companies means several installations
 ([C.4](#c4-scope-limits--decided)). [Part C.1](#c1-blocks-day-to-day-bookkeeping)
 and [Part C.2](#c2-blocks-growth-and-compliance) are closed in full — see
 [C.1 closed](#c1-closed) and [C.2 closed](#c2-closed).
+
+**Phase 5 — make it operable, and keep it that way.**
+[Part C.3](#c3-operability-and-developer-experience) in full — **M-19** a
+generated API reference and an OpenAPI document ✅ · **M-20** logs, request ids,
+metrics and a readiness check that touches the database ✅ · **M-21** the overdue
+sweep, the recurring drafts and the dunning letters behind one cron entry ✅ ·
+**M-22** `?format=csv` on every list and report ✅ · **M-23** ESLint, and the two
+money rules that stop Q-08/Q-09 coming back ✅ — and [Part D](#part-d--reliability-and-code-health)
+in full — **Q-01** one pagination rule ✅ · **Q-02** a refusal instead of a
+traceback ✅ · **Q-03** the MCP tools through the services ✅ · **Q-04** a bounded
+mail send ✅ · **Q-05**/**Q-06** provenance and `is_system` off the writable
+surface ✅ · **Q-07** a test per invariant ✅ · **Q-08**/**Q-09** one money helper
+per side ✅ · **Q-10** `overdue` assigned ✅. See
+[C.3 closed](#c3-closed) and [Part D closed](#part-d-closed).
 
 **Done since this review.** [A.1 Payments](#a1-payments) in full —
 [F-01](#f-01), [F-10](#f-10), [F-11](#f-11), [F-12](#f-12) and
@@ -1725,18 +1831,43 @@ orders, recurring documents and dunning),
 regression tests in `tests/test_permissions.py`, `tests/test_audit_log_api.py`,
 `tests/test_opening_balances.py`, `tests/test_quotes.py`,
 `tests/test_purchase_orders.py`, `tests/test_recurring_documents.py`,
-`tests/test_dunning.py`, `tests/test_trading_terms.py` and `tests/test_mfa.py`.
+`tests/test_dunning.py`, `tests/test_trading_terms.py` and `tests/test_mfa.py`; and
+**[Part C.3](#c3-operability-and-developer-experience) in full** —
+[M-19](#c3-operability-and-developer-experience) (a reference generated from the
+routes, plus `docs/openapi.json` and `GET /api/openapi.json`),
+[M-20](#c3-operability-and-developer-experience) (logs, request ids, metrics and a
+readiness check that touches the database),
+[M-21](#c3-operability-and-developer-experience) (the overdue sweep, and one cron
+entry for the three calendar jobs),
+[M-22](#c3-operability-and-developer-experience) (`?format=csv` on every list and
+report) and [M-23](#c3-operability-and-developer-experience) (ESLint, and the money
+rules that stop Q-08/Q-09 coming back) — with the regression tests in
+`tests/test_observability.py`, `tests/test_csv_export.py`,
+`tests/test_scheduled_work.py` and `tests/test_api_docs.py`; and
+**[Part D](#part-d--reliability-and-code-health) in full** —
+[Q-01](#part-d--reliability-and-code-health) (one pagination rule),
+[Q-02](#part-d--reliability-and-code-health) (a refusal instead of a traceback),
+[Q-03](#part-d--reliability-and-code-health) (the MCP tools through the services),
+[Q-04](#part-d--reliability-and-code-health) (a bounded mail send),
+[Q-05](#part-d--reliability-and-code-health)/[Q-06](#part-d--reliability-and-code-health)
+(provenance and `is_system` off the writable surface),
+[Q-07](#part-d--reliability-and-code-health) (a test per invariant),
+[Q-08](#part-d--reliability-and-code-health)/[Q-09](#part-d--reliability-and-code-health)
+(one money helper per side) and [Q-10](#part-d--reliability-and-code-health)
+(`overdue` assigned) — with the regression tests in `tests/test_pagination.py`,
+`tests/test_bulk_import.py` and the frontend suite.
 The suite is now
-870 backend and 568 frontend tests, all green, `flask db heads` == `flask db
+1029 backend, 67 MCP and 632 frontend tests, all green, `flask db heads` == `flask db
 current` == `8100024c825b`, and `tests/test_migrations.py` covers the schema every
 fix added — the void dates and the number counter, the cash-flow category, the
 exact tax rate, the audited period close, the foreign-currency invoice columns,
 the widened monetary precision, the session generation, the hashed reset token,
 the API-key scopes, the token denylist, the audit trail, the cleared flag
 and statement lines of a reconciliation, the credit note with its line taxes, the
-attachment that belongs to exactly one document, and now the permission list, the
+attachment that belongs to exactly one document, the permission list, the
 approval limit, the trading terms, the compliance metadata and the second
-factor.
+factor. This pass added no schema change — `overdue` was already in the status
+column's vocabulary, which is what made it a bug that nothing set it.
 
 The shape of the A.2 fix, in one paragraph: a document's `status` is now the
 ledger's view of it rather than a field a client may write, so only a `draft` can
@@ -1789,6 +1920,32 @@ Every change is recorded in `audit_log` from a single session hook, with the
 actor, the credential, the API key and the field-level before/after, and the
 records a person edits carry `created_by`/`updated_by`; the trail is append-only
 and a data snapshot never replaces it.
+
+The shape of the C.3 and Part D fix, in one paragraph: every item in both parts was
+the same rule written once per call site, so each fix is that rule moved to one
+place and given a test that walks every caller. A page size is
+`utils/query.py` (twenty-two copies became one, and `tests/test_pagination.py`
+holds every list endpoint to it); an export is `utils/export.py` answering the same
+filtered query as the list; a money conversion is `utils/money.py` on the way out
+and `frontend/src/utils/money.js` on the way in, with `useLedgerCurrency()`
+supplying the code a screen formats in and ESLint refusing a new formatter, a
+currency literal or a `parseFloat` on an amount; a refusal is a sentence from
+`utils/errors.py` and a traceback in the log rather than a driver message in the
+response; and the MCP server stopped being a second implementation — every write
+tool calls the service the REST endpoint calls, so both doors refuse the same
+things. The calendar jobs became three services plus one explicit run: the overdue
+sweep (`services/ageing_service.py`) is the only thing that assigns `overdue`, and
+`services/scheduler_service.py` composes it with the recurring drafts and the
+dunning letters behind `scripts/run_scheduled.py`, because a timer inside an
+application served by several gunicorn workers would run each job once per worker.
+The API reference is generated from the `url_map` (`backend/utils/openapi.py`,
+`scripts/api_docs.py`, `docs/openapi.json`, `GET /api/openapi.json`) and CI fails
+when it no longer matches the routes, which is the only version of "the docs are
+current" that survives a busy week. The one ledger change this needed is that a
+derived entry which already says what the derivation says is left alone
+(`utils.ledger.entry_is_current`): re-deriving on every flush is what keeps an edit
+in step with the ledger, but rewriting the same lines with new ids every night is
+not.
 
 ---
 

@@ -36,6 +36,16 @@ jobs:
       - name: Run backend linter (ruff)
         run: uv run ruff check --output-format=github .
 
+      # The API reference is generated from the application's route table (M-19),
+      # so a route added, renamed or re-gated without regenerating it fails here
+      # instead of shipping a document that describes an API we no longer have.
+      # The fix is `uv run python scripts/api_docs.py`, committed with the change.
+      - name: Check the API reference is current
+        run: uv run python scripts/api_docs.py --check
+        env:
+          SECRET_KEY: "test-secret-key-that-is-at-least-32-bytes-long"
+          JWT_SECRET_KEY: "test-jwt-secret-key-that-is-at-least-32-bytes-long"
+
       - name: Run backend tests
         run: uv run pytest
         env:
@@ -69,6 +79,14 @@ jobs:
       # run time, so a formatting-rule change upstream could break this build.
       - name: Run frontend linter (prettier)
         run: npx prettier --check .
+
+      # ESLint and eslint-plugin-vue are pinned to exact versions in
+      # frontend/package.json and installed by `npm ci` above, so the rules that
+      # run here are the ones in package-lock.json rather than whatever released
+      # since. See frontend/eslint.config.js: the project rules it adds are what
+      # stop a hard-coded currency or a float amount coming back (Q-08, Q-09).
+      - name: Run frontend linter (eslint)
+        run: npm run lint
 
       - name: Run frontend tests
         run: npm test -- --run

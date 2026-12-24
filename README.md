@@ -239,6 +239,28 @@ For more detailed information on setup and usage, see the [mcp_server/README.md]
 > same container and is published at `/mcp` through nginx — see
 > [Running with Docker](#running-with-docker).
 
+## API documentation
+
+The API reference is generated from the application's own route table, so it
+cannot omit an endpoint the application has:
+
+- [docs/API.md](docs/API.md) — the reference a person reads: authentication, the
+  conventions every endpoint follows, the document lifecycle, and an index of every
+  route with the credential it needs;
+- [docs/openapi.json](docs/openapi.json) — the same thing as an OpenAPI 3.1
+  document, for a client generator or a spec viewer. It is also served live at
+  `GET /api/openapi.json`, which needs no credential.
+
+After changing a route, a view's docstring or a permission, regenerate both and
+commit the result:
+
+```bash
+python3 scripts/api_docs.py
+```
+
+`python3 scripts/api_docs.py --check` fails when either file is out of date with
+the code, and CI runs it — a route that nobody documented cannot ship silently.
+
 ## Running with Docker
 
 The image serves the whole application: nginx on port 80 delivers the built Vue
@@ -395,22 +417,37 @@ rest, and leaves rows the snapshot does not mention alone. A snapshot can be
 partial (`--exclude api_keys`), and the tables it does not cover are left
 untouched rather than emptied.
 
-### Recurring documents on a schedule
+### Scheduled work
 
-There is no background scheduler in the application, so a recurring template is
-advanced by whoever asks for it: **Recurring → Generate what is due** in the SPA,
-or the same thing from a crontab:
+There is no background scheduler in the application, so the work a calendar drives
+is advanced by whoever asks for it: the buttons in the SPA (**Recurring → Generate
+what is due**, **Dunning → Send all due reminders**), or one cron entry that does
+all of it:
 
 ```bash
 # in the deployment's crontab, shortly after midnight
-5 0 * * * cd /app && python3 scripts/run_recurring.py
+5 0 * * * cd /app && python3 scripts/run_scheduled.py
 ```
 
-`--dry-run` prints what would be generated and writes nothing. What it generates
-are **drafts**: a draft posts nothing, so a run that fires on the wrong day costs
-an edit rather than an unwound ledger entry, and the person who reviews the
-invoices posts them through the ordinary lifecycle. A run catches up on periods it
-missed, and running it twice in a day does nothing the second time.
+One run does everything that is due, in the order the jobs depend on each other:
+it marks every posted invoice and bill past its due date as `overdue` (a
+relabelling — the ledger entry was written when the document was approved, and no
+amount changes), raises the recurring documents, and sends the dunning letters for
+the invoices that are late and outside the cooling-off period since the last
+reminder. `scripts/run_recurring.py` remains the narrower run — the recurring
+documents on their own — for a deployment that wants to drive one job and not the
+others.
+
+`--dry-run` prints what the run would do and writes nothing at all: no status
+change, no draft, no letter. What the recurring half generates are **drafts**: a
+draft posts nothing, so a run that fires on the wrong day costs an edit rather than
+an unwound ledger entry, and the person who reviews the invoices posts them through
+the ordinary lifecycle. A run catches up on periods it missed, and every part of it
+is repeatable, so running it twice in a day does nothing the second time.
+
+Why no scheduler inside the app: the container runs several gunicorn workers, so a
+timer in the application would run each job once per worker — several letters for
+one invoice, several drafts for one retainer. Cron runs it once.
 
 ### Database Regeneration
 

@@ -33,6 +33,12 @@ By participating in this project, you agree to abide by our code of conduct.
 4. Run tests to ensure no regressions:
    - Backend: `pytest`
    - Frontend: `npm test`
+   - Frontend lint: `npm run lint`
+   - If you changed a route, its docstring or a permission: regenerate the API
+     reference with `python3 scripts/api_docs.py` and commit the result. CI runs
+     `python3 scripts/api_docs.py --check`, which fails when
+     [docs/API.md](docs/API.md) or [docs/openapi.json](docs/openapi.json) no longer
+     matches the routes.
 5. Commit your changes: `git commit -m 'Add some feature'`.
 6. Push to your branch: `git push origin feature/your-feature-name`.
 7. Submit a pull request to the `main` branch.
