@@ -37,25 +37,67 @@ def credit_limit_refusal(error):
     }), 400
 
 
+#: The refusals a person can actually do something about, as
+#: `(a fragment of the driver's message, the sentence the caller reads)`.
+#:
+#: Matched case-insensitively, because the same refusal is worded differently by
+#: each backend: SQLite says `UNIQUE constraint failed: customers.email`, while
+#: PostgreSQL says `duplicate key value violates unique constraint
+#: "customers_email_key"`. Matching only the SQLite wording was why the
+#: PostgreSQL case fell through to the driver's own message.
+_INTEGRITY_REFUSALS = (
+    (
+        # SQLite: `UNIQUE constraint failed: customers.email`. PostgreSQL:
+        # `duplicate key value violates unique constraint "customers_email_key"`.
+        ('unique constraint', 'duplicate key'),
+        "This record already exists. Check for a duplicate entry.",
+    ),
+    (
+        # The two children whose `NOT NULL` foreign key is what SQLite reports
+        # when a counterparty with documents is deleted: SQLAlchemy nullifies the
+        # child rows, and the column refuses it.
+        ('not null constraint failed: invoices.customer_id',),
+        "Cannot delete customer because they have associated invoices.",
+    ),
+    (
+        ('not null constraint failed: bills.vendor_id',),
+        "Cannot delete vendor because they have associated bills.",
+    ),
+    (
+        ('foreign key constraint', 'foreign key violation'),
+        "This record is being used by another record, so the change was refused.",
+    ),
+    (
+        ('not null constraint failed', 'null value in column'),
+        "A required field is missing.",
+    ),
+    (
+        ('check constraint failed', 'violates check constraint'),
+        "A value in this record is not allowed.",
+    ),
+)
+
+
 def describe_integrity_error(error):
     """A user-facing sentence for an `IntegrityError`, logging the detail.
 
-    The mapping is deliberately small: the three cases a person can actually do
-    something about, and a general sentence for everything else.
+    The mapping is deliberately small: the cases a person can actually do
+    something about, and a general sentence for everything else. It is the *only*
+    mapping — the `IntegrityError` handler in `app.py` and every route that
+    catches the error itself both come through here — because a second copy of
+    this rule is a copy that drifts, and the one that drifted would be the one
+    that answered with the driver's message (S-14, Q-02).
     """
     detail = str(getattr(error, 'orig', error))
+    lowered = detail.lower()
 
     if current_app:
         current_app.logger.warning("Integrity error: %s", detail)
     else:  # pragma: no cover - a script outside an app context
         logger.warning("Integrity error: %s", detail)
 
-    if 'UNIQUE constraint failed' in detail or 'duplicate key' in detail.lower():
-        return "This record already exists. Check for a duplicate entry."
-    if 'FOREIGN KEY constraint failed' in detail:
-        return "This record is being used by another record, so the change was refused."
-    if 'NOT NULL constraint failed' in detail:
-        return "A required field is missing."
-    if 'CHECK constraint failed' in detail:
-        return "A value in this record is not allowed."
+    for fragments, sentence in _INTEGRITY_REFUSALS:
+        if any(fragment in lowered for fragment in fragments):
+            return sentence
+
     return "The database refused the change. The details are in the server log."

@@ -48,6 +48,12 @@ ADMIN_ENDPOINTS = frozenset({
     'accounting_periods.close_accounting_period',
     'accounting_periods.reopen_accounting_period',
     'accounting_periods.delete_accounting_period',
+    # Branding is configuration. The screen that uploads it is already behind
+    # `meta.requiresAdmin` in the SPA, and the settings row it points at is
+    # administrator-only, so the upload that writes that row is too — otherwise
+    # a member can replace the business's logo on every document through the
+    # API while the UI tells them they may not.
+    'settings.upload_logo',
 })
 
 #: Methods that never change anything, so a read-only API key may use them.
@@ -78,6 +84,14 @@ WRITE_MODULES = {
 #: Blueprint -> the module a write in it belongs to. A blueprint that is not here
 #: is not module-gated: it is either administrator-only (see `ADMIN_BLUEPRINTS`) or
 #: it is a report, which writes nothing.
+#:
+#: A blueprint belongs here as soon as it contains a route that *posts*, even if
+#: every other route in it is a read. `reports` and `fx` are otherwise pure reads,
+#: but closing a fiscal year and revaluing a foreign balance each post a journal
+#: entry, so their one write sits in the `journals` module next to the journal
+#: endpoint that writes the same thing. Without that, a member whose journal
+#: rights had been revoked was refused at `/api/journal_entries` and accepted at
+#: `/api/reports/year-end-close` — the same act through a different door.
 BLUEPRINT_MODULES = {
     'accounts': 'accounts',
     'bank_accounts': 'banking',
@@ -85,6 +99,7 @@ BLUEPRINT_MODULES = {
     'credit_notes': 'credit_notes',
     'customers': 'customers',
     'dunning': 'dunning',
+    'fx': 'journals',
     'invoices': 'invoices',
     'items': 'items',
     'journals': 'journals',
@@ -94,6 +109,7 @@ BLUEPRINT_MODULES = {
     'quotes': 'quotes',
     'reconciliations': 'banking',
     'recurring': 'recurring',
+    'reports': 'journals',
     'taxes': 'taxes',
     'vendors': 'vendors',
 }

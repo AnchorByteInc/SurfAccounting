@@ -9,6 +9,7 @@ from werkzeug.exceptions import HTTPException
 
 from .config import Config
 from .extensions import cors, db, jwt, ma, migrate
+from .utils.errors import describe_integrity_error
 from .utils.observability import register_observability, report_error
 from .utils.openapi import register_api_docs
 
@@ -255,26 +256,27 @@ def register_error_handlers(app):
 
     @app.errorhandler(IntegrityError)
     def handle_integrity_error(e):
-        # Extract the original error from SQLite if possible
-        msg = str(e.orig) if hasattr(e, 'orig') else str(e)
+        """Answer a database refusal with a sentence, never with the driver's.
 
-        # Provide more user-friendly messages for common integrity errors
-        user_msg = "Database integrity error. Please check for related records."
+        The mapping lives in `utils.errors.describe_integrity_error` (S-14, Q-02)
+        and is the only copy of it: the routes that catch an `IntegrityError`
+        themselves to answer with a better status use the same function, so the
+        two cannot disagree about what a duplicate or a still-referenced record
+        reads as. This handler is the backstop for a request that lets the error
+        escape.
 
-        if "NOT NULL constraint failed: invoices.customer_id" in msg:
-            user_msg = "Cannot delete customer because they have associated invoices."
-        elif "NOT NULL constraint failed: bills.vendor_id" in msg:
-            user_msg = "Cannot delete vendor because they have associated bills."
-        elif "FOREIGN KEY constraint failed" in msg:
-            user_msg = "This record is being used by other records and cannot be deleted."
-        elif "UNIQUE constraint failed" in msg:
-            user_msg = "This record already exists (duplicate entry)."
-        else:
-            # Fallback to the original message if it's not a common one,
-            # but keep it as a 'msg' so the frontend can display it.
-            user_msg = f"Database error: {msg}"
-
-        return jsonify({"msg": user_msg, "message": user_msg, "error": "integrity_error"}), 409
+        It used to pattern-match four SQLite wordings here and fall back to
+        `f"Database error: {msg}"`, which on PostgreSQL — where a duplicate key
+        reads `duplicate key value violates unique constraint "customers_email_key"`
+        and a missing value reads `null value in column ...` — returned the table,
+        the constraint and the offending value to the caller.
+        """
+        sentence = describe_integrity_error(e)
+        return jsonify({
+            "msg": sentence,
+            "message": sentence,
+            "error": "integrity_error",
+        }), 409
 
     @app.errorhandler(404)
     def handle_404_error(e):

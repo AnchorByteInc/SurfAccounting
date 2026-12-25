@@ -86,6 +86,52 @@ class TestHttpErrorsKeepTheirStatus:
         assert body['error'] == 'server_error'
         assert body['request_id']
 
+    def test_a_database_refusal_does_not_describe_the_schema(self, app):
+        """An `IntegrityError` answers a sentence, never the driver's message (S-14).
+
+        The mapping is `utils.errors.describe_integrity_error`, and the handler in
+        `app.py` has to go through it. It used to pattern-match four SQLite
+        wordings inline and fall back to `f"Database error: {msg}"`, which on
+        PostgreSQL — where a duplicate key reads `duplicate key value violates
+        unique constraint "customers_email_key"` — handed the table, the
+        constraint and the offending value to the caller.
+        """
+        from sqlalchemy.exc import IntegrityError
+
+        postgres_duplicate = IntegrityError(
+            'INSERT INTO customers ...',
+            {},
+            Exception(
+                'duplicate key value violates unique constraint "customers_email_key"\n'
+                'DETAIL:  Key (email)=(someone@example.com) already exists.'
+            ),
+        )
+
+        handler = app.error_handler_spec[None][None][IntegrityError]
+        with app.test_request_context('/api/customers'):
+            response, status = handler(postgres_duplicate)
+
+        body = response.get_json()
+        assert status == 409
+        assert body['error'] == 'integrity_error'
+        assert 'customers_email_key' not in str(body)
+        assert 'someone@example.com' not in str(body)
+        assert 'duplicate key value' not in str(body)
+        assert 'already exists' in body['message'].lower()
+
+    def test_an_unknown_database_refusal_says_nothing_about_itself(self, app):
+        """The fallback is a sentence too: a message nobody matched is still a schema."""
+        from sqlalchemy.exc import IntegrityError
+
+        from backend.utils.errors import describe_integrity_error
+
+        sentence = describe_integrity_error(
+            IntegrityError('stmt', {}, Exception('relation "secret_table" does not exist'))
+        )
+
+        assert 'secret_table' not in sentence
+        assert 'does not exist' not in sentence
+
 
 class TestSecurityHeaders:
     def test_every_response_carries_the_headers(self, client):

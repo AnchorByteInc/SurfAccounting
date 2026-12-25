@@ -165,6 +165,60 @@ class TestModuleWriteRights:
         response = client.post('/api/customers', json={"name": "Admin Ltd"}, headers=admin)
         assert response.status_code == 201
 
+    def test_a_report_that_posts_a_journal_entry_needs_the_journal_module(
+        self, client, member, books, app
+    ):
+        """The year-end close is a posting, so it answers to `journals` (M-11).
+
+        `reports` is otherwise a blueprint of reads, which is why it was left out
+        of the module map — but closing a fiscal year posts an entry that debits
+        every revenue account and credits retained earnings. Without the mapping,
+        a member whose journal rights had been revoked was refused at
+        `POST /api/journal_entries` and accepted here: the same act through a
+        different door.
+        """
+        set_permissions(app, member['id'], ['customers'])
+
+        response = client.post('/api/reports/year-end-close', json={'year': 2026},
+                               headers=member['headers'])
+
+        assert response.status_code == 403
+        assert response.get_json()['error'] == 'module_forbidden'
+        assert response.get_json()['module'] == 'journals'
+
+    def test_a_revaluation_needs_the_journal_module(self, client, member, books, app):
+        """A period-end revaluation posts an entry too, so it is `journals` as well."""
+        set_permissions(app, member['id'], ['customers'])
+
+        response = client.post('/api/fx/revaluation', headers=member['headers'],
+                               json={'as_of_date': '2026-03-31', 'rates': {'EUR': '1.20'}})
+
+        assert response.status_code == 403
+        assert response.get_json()['module'] == 'journals'
+
+    def test_the_journal_module_still_reaches_the_year_end_close(
+        self, client, member, books, app
+    ):
+        """The grant is the module, not the endpoint: holding it is enough."""
+        set_permissions(app, member['id'], ['journals'])
+
+        response = client.post('/api/reports/year-end-close', json={'year': 2026},
+                               headers=member['headers'])
+
+        # Nothing to close in an empty year, which is a refusal about the books
+        # rather than about the account — the point is that it is not a 403.
+        assert response.status_code == 400
+        assert 'no revenue or expense activity' in response.get_json()['message'].lower()
+
+    def test_reading_the_reports_is_still_open(self, client, member, books, app):
+        """Gating the one write must not close the blueprint's reads (M-11)."""
+        set_permissions(app, member['id'], [])
+
+        assert client.get('/api/reports/balance-sheet',
+                          headers=member['headers']).status_code == 200
+        assert client.get('/api/fx/open-balances',
+                          headers=member['headers']).status_code == 200
+
     def test_an_api_key_acts_as_the_account_that_minted_it(self, client, admin, books):
         """A key is exactly as wide as its owner, and its owner mints it.
 

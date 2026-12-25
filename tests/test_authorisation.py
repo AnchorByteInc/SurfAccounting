@@ -6,6 +6,8 @@ and revoke API keys, and rewrite settings. API keys were unscoped master
 credentials on top of that.
 """
 
+from io import BytesIO
+
 import pytest
 
 from backend.app import create_app
@@ -21,6 +23,11 @@ from tests.auth_helpers import (
     member_headers,
     token_headers,
 )
+
+#: The smallest thing the logo upload will accept: the PNG signature followed by
+#: filler. The check that matters here is the role, and the upload validates the
+#: bytes before it looks at them (S-09), so a real image is not needed.
+PNG_BYTES = b'\x89PNG\r\n\x1a\n' + b'\x00' * 32
 
 
 class TestConfig(Config):
@@ -132,6 +139,35 @@ class TestConfigurationIsAdministratorOnly:
 
     def test_a_member_cannot_export_the_database(self, client, member):
         assert client.get('/api/transfer/export', headers=member).status_code == 403
+
+    def test_a_member_cannot_replace_the_branding_logo(self, client, member):
+        """Branding is configuration, so the upload is administrator-only too.
+
+        The screen that does this is behind `meta.requiresAdmin` in the SPA and
+        the settings row it points at refuses a member's write, so the upload that
+        writes that row refusing one as well is what makes the UI honest *and* the
+        API true. It used to answer `201`: a member could replace the logo on
+        every document through the API while the UI told them they may not.
+        """
+        response = client.post(
+            '/api/settings/upload-logo',
+            headers=member,
+            data={'kind': 'app', 'file': (BytesIO(PNG_BYTES), 'logo.png')},
+            content_type='multipart/form-data',
+        )
+
+        assert response.status_code == 403
+        assert response.get_json()['error'] == 'admin_required'
+
+    def test_an_administrator_can_replace_the_branding_logo(self, client, admin):
+        response = client.post(
+            '/api/settings/upload-logo',
+            headers=admin,
+            data={'kind': 'app', 'file': (BytesIO(PNG_BYTES), 'logo.png')},
+            content_type='multipart/form-data',
+        )
+
+        assert response.status_code == 201, response.get_json()
 
 
 class TestApiKeysAreAdministratorOnly:

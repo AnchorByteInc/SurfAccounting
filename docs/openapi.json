@@ -5726,7 +5726,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/fx/revaluation": {
@@ -5800,7 +5801,8 @@
             }
           }
         },
-        "description": "Body: `{\"as_of_date\": \"YYYY-MM-DD\", \"rates\": {\"EUR\": \"1.10\"}}`. The date\ndefaults to today and must fall in an open accounting period."
+        "description": "Body: `{\"as_of_date\": \"YYYY-MM-DD\", \"rates\": {\"EUR\": \"1.10\"}}`. The date\ndefaults to today and must fall in an open accounting period.",
+        "x-module": "journals"
       }
     },
     "/api/invoice_lines": {
@@ -12367,7 +12369,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/ar-aging": {
@@ -12400,7 +12403,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/balance-sheet": {
@@ -12433,7 +12437,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/cash-flow": {
@@ -12466,7 +12471,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/customer-statement": {
@@ -12499,7 +12505,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/general-ledger": {
@@ -12532,7 +12539,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/income-statement": {
@@ -12565,7 +12573,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/integrity-check": {
@@ -12598,7 +12607,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/profit-loss": {
@@ -12631,7 +12641,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/tax-return": {
@@ -12664,7 +12675,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/trial-balance": {
@@ -12697,7 +12709,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/vendor-statement": {
@@ -12730,7 +12743,8 @@
               }
             }
           }
-        }
+        },
+        "x-module": "journals"
       }
     },
     "/api/reports/year-end-close": {
@@ -12804,7 +12818,8 @@
             }
           }
         },
-        "description": "The only write on this blueprint: closing a year is a journal entry, and the\nentry it posts is what the response describes."
+        "description": "The only write on this blueprint: closing a year is a journal entry, and the\nentry it posts is what the response describes.",
+        "x-module": "journals"
       }
     },
     "/api/settings": {
@@ -13049,7 +13064,7 @@
             }
           },
           "403": {
-            "description": "A member without write rights on the module this route belongs to, or a read-only API key: `403 module_required` / `403 scope_required`.",
+            "description": "An administrator signed in with their own session is required: `403 admin_required`. An API key is refused here even when an administrator minted it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13089,7 +13104,8 @@
             }
           }
         },
-        "description": "The upload is not tied to a settings row: the caller saves the returned URL\nin ``app_logo_url`` or ``invoice_logo_url``. Uploading a new image for the\nsame ``kind`` replaces the previous one, and the returned URL carries a\ncontent hash so clients refresh the image instead of using a cached copy."
+        "description": "The upload is not tied to a settings row: the caller saves the returned URL\nin ``app_logo_url`` or ``invoice_logo_url``. Uploading a new image for the\nsame ``kind`` replaces the previous one, and the returned URL carries a\ncontent hash so clients refresh the image instead of using a cached copy.",
+        "x-admin-only": true
       }
     },
     "/api/settings/{id}": {

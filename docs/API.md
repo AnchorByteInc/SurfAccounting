@@ -359,7 +359,7 @@ Every route this application answers, generated from its own route table: 228 op
 | Method | Path | What it does | Who may call it |
 | --- | --- | --- | --- |
 | `GET` | `/api/fx/open-balances` | The foreign balances still open, per currency, before anything is posted. | signed in |
-| `POST` | `/api/fx/revaluation` | Restate open foreign balances at the closing rate and post the difference. | signed in, or a key with `write` |
+| `POST` | `/api/fx/revaluation` | Restate open foreign balances at the closing rate and post the difference. | member with the `journals` module, or a key with `write` |
 
 ### `health_check`
 
@@ -543,7 +543,7 @@ Every route this application answers, generated from its own route table: 228 op
 | `GET` | `/api/reports/tax-return` | Tax collected on sales and paid on purchases for a period (F-18). | signed in |
 | `GET` | `/api/reports/trial-balance` | Every account's debits, credits and closing balance for a period (F-18). | signed in |
 | `GET` | `/api/reports/vendor-statement` | What one vendor billed and was paid, with a running balance (F-18). | signed in |
-| `POST` | `/api/reports/year-end-close` | Roll a fiscal year's result into retained earnings (F-18, M-13). | signed in, or a key with `write` |
+| `POST` | `/api/reports/year-end-close` | Roll a fiscal year's result into retained earnings (F-18, M-13). | member with the `journals` module, or a key with `write` |
 
 ### `settings`
 
@@ -554,7 +554,7 @@ Every route this application answers, generated from its own route table: 228 op
 | `POST` | `/api/settings` | Create setting | administrator session |
 | `GET` | `/api/settings/logo/{kind}` | Serve a branding image straight from the database. | public |
 | `GET` | `/api/settings/status` | Whether the settings routes are answering | signed in |
-| `POST` | `/api/settings/upload-logo` | Store a branding image in the database and return the URL that serves it. | signed in, or a key with `write` |
+| `POST` | `/api/settings/upload-logo` | Store a branding image in the database and return the URL that serves it. | administrator session |
 | `GET` | `/api/settings/{id}` | Get one setting | signed in |
 | `PUT` | `/api/settings/{id}` | Update setting | administrator session |
 | `DELETE` | `/api/settings/{id}` | Delete setting | administrator session |
