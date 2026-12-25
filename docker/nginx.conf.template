@@ -134,7 +134,16 @@ http {
             proxy_send_timeout 60s;
         }
 
-        location = /health {
+        # Every health route the application answers (M-20): `/health` for the image
+        # healthcheck and the entrypoint's gate, `/health/live` for a liveness probe
+        # (it claims nothing about the database, so a database outage does not
+        # restart a healthy process) and `/health/ready` for a readiness probe (it
+        # runs `SELECT 1` and compares the migration stamp).
+        #
+        # Matched explicitly rather than left to the SPA fallback below, which would
+        # answer `/health/ready` with index.html and a 200 — a readiness check that
+        # always passes, on an installation whose database is gone.
+        location ~ ^/health(/live|/ready)?$ {
             access_log off;
             proxy_pass http://surf_api;
             proxy_http_version 1.1;

@@ -109,6 +109,24 @@ def test_rendered_nginx_config_proxies_mcp(container, runtime_dir):
     assert "proxy_pass http://surf_mcp;" in routes
 
 
+def test_rendered_nginx_config_serves_every_health_route(container, runtime_dir):
+    """A probe URL nginx does not route is answered by the SPA, with a 200.
+
+    `/health/ready` claims the database answers, so a fallback to index.html would
+    report a broken installation as ready and the probe would never fail. Every
+    route the application answers is therefore proxied explicitly, and the bare
+    `location = /health` form must not come back: it left `/health/live` and
+    `/health/ready` to `location /` (M-20).
+    """
+    config = container.entrypoint.render_nginx_config().read_text(encoding="utf-8")
+
+    assert "location ~ ^/health(/live|/ready)?$ {" in config
+    assert "location = /health {" not in config
+    # The health routes must be answered by the API, not by the SPA fallback.
+    health_block = config.split("location ~ ^/health(/live|/ready)?$ {")[1].split("}")[0]
+    assert "proxy_pass http://surf_api;" in health_block
+
+
 def test_disabled_mcp_renders_404_instead_of_a_dead_upstream(container, runtime_dir, monkeypatch):
     monkeypatch.setenv("RUN_MCP", "false")
 
