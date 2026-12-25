@@ -12,7 +12,7 @@ services:
     build:
       context: .
       args:
-        VERSION: "0.2.0"
+        VERSION: "0.3.0"
     image: anchorbyte/surf-accounting:latest
     restart: unless-stopped
     ports:

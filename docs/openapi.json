@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Surf Accounting API",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "A single-organisation bookkeeping API. Every amount is a decimal string in the currency the document is denominated in, every write is authorised against the caller's role and write modules, and every change is recorded in the audit trail. A list answers `{items, total, pages, current_page, per_page}` (or a bare array, where the route says so); `?page` and `?per_page` are bounded, and `?format=csv` on a list answers with the file instead, built from the same filter. Errors are `{msg, message, error}` with the HTTP status that describes them."
   },
   "servers": [
