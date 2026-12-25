@@ -11,7 +11,7 @@ first items are the ones that can silently lose or misstate money.
 - **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
   `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
   defects below are covered by it.
-- **Since then:** 1029 backend, 67 MCP and 632 frontend tests pass, the migration
+- **Since then:** 1037 backend, 67 MCP and 634 frontend tests pass, the migration
   head is `8100024c825b` (permissions, trading terms, compliance metadata and the
   second factor — this last pass added no schema change), and
   [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
@@ -879,9 +879,9 @@ foreign key the database ignores are all decoration.
   and the invoice list and the printed invoice now state the customer's currency
   rather than the ledger's — `currency_tax_breakdown` is exposed for the printed
   document so its tax column adds up to its own total instead of mixing the two
-  units (`InvoicePrintView.vue`, pinned by
-  `InvoicePrintView.test.js › prints a foreign invoice entirely in the customer's
-  currency`).
+  units (`frontend/src/views/documents/DocumentPrintView.vue`, pinned by
+  `DocumentPrintView.test.js › prints a foreign invoice entirely in the customer's
+  currency`; the invoice, bill and credit-note print views are one component now).
   Covered by `tests/test_currency_rounding.py`:
   `test_a_foreign_invoice_is_posted_at_its_recorded_rate`,
   `test_the_api_accepts_a_foreign_invoice_and_its_rate`,
@@ -1020,6 +1020,13 @@ changed and which test pins it down.
   Covered by `tests/test_authorisation.py` (the reported escalation, user
   management, settings writes, period close, data transfer, key management) and
   `frontend/src/router/__tests__/authGuard.test.js`.
+- **Re-audited:** one write had escaped the model. `POST /api/settings/upload-logo`
+  was not in `ADMIN_ENDPOINTS`, so a member could replace the business's branding
+  image — the one thing `/settings/branding` is gated for in the SPA — and it
+  answered `201` while the settings write next to it answered `403`. It is an
+  administrator endpoint now, so the screen and the API agree:
+  `test_a_member_cannot_replace_the_branding_logo` and
+  `test_an_administrator_can_replace_the_branding_logo`.
 
 <a id="s-04"></a>
 #### S-04 — No brute-force protection `[verified]` · **P1** · ✅ **Fixed**
@@ -1265,6 +1272,20 @@ changed and which test pins it down.
   Covered by
   `tests/test_authorisation.py::TestPasswordPolicyOnUserCreation` (the policy and
   the non-leaking message) and `tests/test_hardening.py`.
+- **Re-audited:** the *global* `IntegrityError` handler in `app.py` had been left
+  out of the sweep. It pattern-matched four SQLite wordings inline and fell back
+  to `f"Database error: {msg}"`, so any refusal whose wording it did not recognise
+  was returned verbatim — and on PostgreSQL that is the common case, because a
+  duplicate key reads `duplicate key value violates unique constraint
+  "customers_email_key"` and a missing value reads `null value in column ...`. A
+  caller was handed the table, the constraint and the offending value, which is
+  exactly what this finding closes. The handler now goes through
+  `describe_integrity_error`, which grew the two counterparty-delete sentences the
+  handler used to hold and matches each refusal against both backends' wording,
+  so there is one mapping rather than two that can disagree. Covered by
+  `tests/test_hardening.py::TestHttpErrorsKeepTheirStatus`
+  (`test_a_database_refusal_does_not_describe_the_schema` and
+  `test_an_unknown_database_refusal_says_nothing_about_itself`).
 
 <a id="s-15"></a>
 #### S-15 — Credentials end up in URLs and therefore in logs · **P1** · ✅ **Fixed**
@@ -1460,7 +1481,7 @@ the new tables and the tests that hold them are summarised under
 | **M-04** | **Payments register & payment correction** — the API had list/get/update/delete but no view called them. | ✅ **Done.** `views/payments/PaymentListView.vue` is one register for both sides (customer receipts and vendor payments), with date/party/unapplied filters, an apply dialog, an edit for the descriptive fields (`method`, and `reference` on a vendor payment) and a delete that surfaces the closed-period refusal. |
 | **M-05** | **Unapplied / prepaid cash** — both modals always sent `invoice_id`/`bill_id`. | ✅ **Done.** A receipt or vendor payment with no document posts cash against A/R (A/P) as an unapplied item (`is_unapplied` in the payload, `?unapplied=true` on both lists), and is applied to a document later with `POST /api/payments/<id>/apply` / `POST /api/vendor_payments/<id>/apply` — which links it without restating the entry, because the amounts do not change. Both modals gained that mode. Covered by `tests/test_unapplied_payments.py`. |
 | **M-06** | **Invoice/bill attachments** — no model for receipts or supporting documents. | ✅ **Done.** `document_attachments` stores the bytes in the database (like the branding logos, so the deployment still has one file to back up), with a SHA-256, a size and the uploaded name. Upload/list/download/delete under `/api/invoices/<id>/attachments` and `/api/bills/<id>/attachments`, validated by extension **and** magic bytes (PDF, PNG, JPEG, GIF, XLSX, DOCX, ZIP, CSV, TXT; 10 MB cap). SPA: the shared `components/AttachmentPanel.vue`, mounted on both document forms and usable on a posted document, because evidence is not an edit. Covered by `tests/test_attachments.py`. |
-| **M-07** | **PDF export and e-mail delivery** — `InvoicePrintView` was `window.print()`; `send_invoice()` only flipped a status flag. | ✅ **Done.** `backend/utils/pdf.py` writes the format directly (no dependency to add to the container), and `services/document_pdf_service.py` lays out an invoice, a bill or a credit note: business block, counterparty, the priced lines in the document's own currency, the tax breakdown, the totals, and the page footer. `GET /api/invoices/<id>/pdf`, `/api/bills/<id>/pdf`, `/api/credit_notes/<id>/pdf`, and `POST /api/invoices/<id>/email`, which attaches that PDF, advances an `approved` invoice to `sent` and records the delivery in the audit trail. `send_email` gained attachment support (multipart to Mailgun). SPA: the print view and both lists. Covered by `tests/test_document_pdf.py` and `tests/test_invoice_email.py`. |
+| **M-07** | **PDF export and e-mail delivery** — the print view was `window.print()`; `send_invoice()` only flipped a status flag. | ✅ **Done.** `backend/utils/pdf.py` writes the format directly (no dependency to add to the container), and `services/document_pdf_service.py` lays out an invoice, a bill or a credit note: business block, counterparty, the priced lines in the document's own currency, the tax breakdown, the totals, and the page footer. `GET /api/invoices/<id>/pdf`, `/api/bills/<id>/pdf`, `/api/credit_notes/<id>/pdf`, and `POST /api/invoices/<id>/email`, which attaches that PDF, advances an `approved` invoice to `sent` and records the delivery in the audit trail. `send_email` gained attachment support (multipart to Mailgun). SPA: one `views/documents/DocumentPrintView.vue` for all five document kinds, and both lists. Covered by `tests/test_document_pdf.py` and `tests/test_invoice_email.py`. |
 | **M-08** | **Customer/vendor statements** — no endpoint, no view. | ✅ **Done.** `GET /api/reports/customer-statement` and `GET /api/reports/vendor-statement` behind `views/reports/StatementView.vue`. |
 | **M-09** | **Sales-tax return** — nothing aggregated a period's collected/paid tax by jurisdiction. | ✅ **Done.** `GET /api/reports/tax-return` aggregates the period's collected and paid tax per rate behind `views/reports/TaxReturnView.vue`. |
 
@@ -1511,7 +1532,7 @@ tests that hold them are summarised under [C.2 closed](#c2-closed) further down.
 | # | Was missing | What was built |
 | --- | --- | --- |
 | **M-10** | **Multi-tenancy / company separation** | ✅ **Decided — out of scope.** There is one global ledger and no `company_id` anywhere, and that is the design rather than an omission: every person signed in to an installation sees the whole ledger, because the installation *is* the company. Several companies means several installations, isolated by the deployment boundary — their own database, signing keys, origin and API keys — instead of by a column every query has to remember to filter on. The reasoning, the operational consequences and the scale ceiling that goes with it are recorded under [M-10](#m-10) in C.4. |
-| **M-11** | **Roles and permissions** | ✅ **Done.** Two roles (member / administrator) were enforced as of [S-02](#s-02); on top of them a member now carries **per-module write rights** (`User.permissions`, `NULL` meaning every module, so an upgraded installation keeps working) and an **approval limit** (`User.approval_limit`) that refuses committing a document, a payment or a journal entry above it. The rules are data, applied once in the request gate (`utils/authz.py`: `ADMIN_BLUEPRINTS`, `ADMIN_ENDPOINTS`, `BLUEPRINT_MODULES`), so a new route in a gated blueprint inherits them; `check_approval_limit` runs inside the services, so the REST API, the MCP tools and a script obey the same ceiling. Reads are never restricted. SPA: the module checkboxes on the user form (`components/ModulePermissions.vue`), the limit field, and a module column on the user list. Covered by `tests/test_permissions.py`. |
+| **M-11** | **Roles and permissions** | ✅ **Done.** Two roles (member / administrator) were enforced as of [S-02](#s-02); on top of them a member now carries **per-module write rights** (`User.permissions`, `NULL` meaning every module, so an upgraded installation keeps working) and an **approval limit** (`User.approval_limit`) that refuses committing a document, a payment or a journal entry above it. The rules are data, applied once in the request gate (`utils/authz.py`: `ADMIN_BLUEPRINTS`, `ADMIN_ENDPOINTS`, `BLUEPRINT_MODULES`), so a new route in a gated blueprint inherits them; `check_approval_limit` runs inside the services, so the REST API, the MCP tools and a script obey the same ceiling. Reads are never restricted. SPA: the module checkboxes on the user form (`components/ModulePermissions.vue`), the limit field, and a module column on the user list. Covered by `tests/test_permissions.py`. **Re-audited:** the module map had two holes, both routes that post a journal entry from a blueprint that is otherwise all reads — `POST /api/reports/year-end-close` and `POST /api/fx/revaluation`. A member whose `journals` right had been revoked was refused at `/api/journal_entries` and accepted at both, which is the same act through a different door; `reports` and `fx` are mapped to the `journals` module now, so the grant (or its absence) means the same thing wherever a posting starts. Pinned by `test_a_report_that_posts_a_journal_entry_needs_the_journal_module`, `test_a_revaluation_needs_the_journal_module`, `test_the_journal_module_still_reaches_the_year_end_close` and `test_reading_the_reports_is_still_open`. |
 | **M-12** | **Audit log / change history** | ✅ **Done.** `GET /api/audit-log` (one page, newest first, filtered by actor, entity, entity id, action, source, date range and free text), `GET /api/audit-log/<id>` and `GET /api/audit-log/facets` — the distinct values actually in the table, so a dropdown offers what exists instead of a hard-coded list that goes stale. Administrator-only, because the trail names who changed what; `per_page` is clamped at both ends (Q-01). SPA: `views/settings/AuditLogView.vue` with a detail panel showing the field-level before/after. Covered by `tests/test_audit_log_api.py`. |
 | **M-13** | **Year-end close & opening balances** | ✅ **Done.** The retained-earnings rollover and the audited period reopen were built under [F-18](#f-18)/[F-24](#f-24); the **guided opening-balance entry** is now here too: `GET/POST /api/opening_balances` lists the balance-sheet accounts with the amount each is opened at, refuses a set that does not balance or names a Revenue/Expense account, and posts the whole thing as one dated journal entry; `POST /api/opening_balances/reverse` is the correction, because a set of opening figures is never deleted. SPA: `views/settings/OpeningBalancesView.vue`. Covered by `tests/test_opening_balances.py`. |
 | **M-14** | **Estimates/quotes, purchase orders, recurring documents, dunning** | ✅ **Done.** `quotes`/`purchase_orders` are priced documents of their own (`models/priced_document.py`), numbered from the installation's prefixes, sent, accepted/declined or received, and converted into the invoice or bill they become (`POST /api/quotes/<id>/convert`, `POST /api/purchase_orders/<id>/convert`), each with a PDF. `recurring_templates` generate their documents on a schedule (`POST /api/recurring/run`, `scripts/run_recurring.py` for cron) with a dry run first. Dunning letters are a level per invoice with a cooling-off period, e-mailed through the same mailer (`GET /api/dunning`, `POST /api/dunning/<invoice>/remind`). SPA: `views/quotes/`, `views/purchase_orders/`, `views/recurring/`, `views/dunning/`, plus the reminder action on an overdue invoice. Covered by `tests/test_quotes.py`, `tests/test_purchase_orders.py`, `tests/test_recurring_documents.py` and `tests/test_dunning.py`. |
@@ -1532,7 +1553,11 @@ The growth-and-compliance gaps were mostly not missing screens but missing
   the request gate in `app.py` applies them once — so a route added to a gated
   blueprint inherits the rule instead of escaping it. The account's approval limit
   is checked in the *services* that commit money, not in the routes, which is why
-  the REST API, the MCP tools and a script all obey the same ceiling.
+  the REST API, the MCP tools and a script all obey the same ceiling. The map is
+  keyed by **blueprint**, so the thing to check when a write is added is which
+  blueprint it lands in: `reports` and `fx` are reads except for one posting each,
+  and they are in the map (as `journals`) for that reason — a blueprint that is
+  "only reads" is exactly where an ungated write hides.
 - **The audit trail gained a read side, not a second write side.** `audit_log` was
   already append-only; `/api/audit-log` answers "who changed this, when, and from
   what to what" and takes its filter values from the table itself, so the screen
@@ -1857,7 +1882,7 @@ rules that stop Q-08/Q-09 coming back) — with the regression tests in
 (`overdue` assigned) — with the regression tests in `tests/test_pagination.py`,
 `tests/test_bulk_import.py` and the frontend suite.
 The suite is now
-1029 backend, 67 MCP and 632 frontend tests, all green, `flask db heads` == `flask db
+1037 backend, 67 MCP and 634 frontend tests, all green, `flask db heads` == `flask db
 current` == `8100024c825b`, and `tests/test_migrations.py` covers the schema every
 fix added — the void dates and the number counter, the cash-flow category, the
 exact tax rate, the audited period close, the foreign-currency invoice columns,
@@ -1946,6 +1971,55 @@ derived entry which already says what the derivation says is left alone
 (`utils.ledger.entry_is_current`): re-deriving on every flush is what keeps an edit
 in step with the ledger, but rewriting the same lines with new ids every night is
 not.
+
+### Verified against the code
+
+Every finding above was re-checked against the code, the route table and a green
+suite rather than against the notes that closed it. What that pass found:
+
+- **The controls hold.** All 89 test names cited in this document exist, all 136
+  file paths resolve, `flask db heads` == `flask db current` == `8100024c825b`,
+  `scripts/check_schema.py` reports the schema matching the models, and
+  `scripts/api_docs.py --check` passes — 228 operations on 157 paths, exactly what
+  the reference says. `pytest` is 1037 backend and 67 MCP tests, `vitest` 634
+  frontend tests, `ruff` and `npm run lint` clean.
+- **Three writes had escaped the model**, and each is fixed and pinned by a test:
+  the *global* `IntegrityError` handler still returned the driver's own message
+  for a refusal it did not pattern-match, which on PostgreSQL is the common
+  duplicate-key case ([S-14](#s-14)); `POST /api/reports/year-end-close` and
+  `POST /api/fx/revaluation` post journal entries from blueprints that were not in
+  the module map, so a member with `journals` revoked was refused at
+  `/api/journal_entries` and accepted there ([M-11](#c2-blocks-growth-and-compliance));
+  and `POST /api/settings/upload-logo` was not administrator-only although the
+  branding screen it serves is ([S-02](#s-02)).
+- **The lesson is the one Part D already states**: the hole is never the rule, it
+  is the one place the rule was not applied. A `before_request` gate that is
+  correct for every route it knows about still has to be asked, once, which routes
+  it does not know about — so the check to run after adding a write is not "did I
+  gate this route?" but "does every write route in the `url_map` resolve to a
+  gate?", which is what the enumeration below answers:
+
+  ```bash
+  python3 - <<'PY'
+  from backend.app import create_app
+  from backend.utils.authz import is_admin_only, module_for
+
+  app = create_app()
+  for rule in app.url_map.iter_rules():
+      methods = sorted(set(rule.methods) - {'GET', 'HEAD', 'OPTIONS'})
+      if not methods:
+          continue
+      blueprint = rule.endpoint.split('.')[0]
+      gated = is_admin_only(rule.endpoint, blueprint) or module_for(blueprint)
+      if not gated:
+          print('ungated:', rule.endpoint, methods)
+  PY
+  ```
+
+  Every name it prints today is a deliberate one: the `auth` routes, which act on
+  the caller's own account; `setup.complete_setup`, which is the first-run door;
+  and the `attachments` routes, which are evidence attached to a document rather
+  than an edit of it.
 
 ---
 
@@ -2215,6 +2289,13 @@ Worth preserving while fixing the above:
 - `before_flush`/`after_flush_postexec` are used correctly (no `after_insert`
   session mutation), and `get_db_session()` in the MCP server rolls back on any
   escaping exception.
-- The test suite is fast (≈15 s), comprehensive in breadth (40 files) and green.
+- The test suite is comprehensive in breadth — 73 backend files plus 90 frontend
+  test files — and green. It is no longer *fast*: the invariant tests each build
+  an app and a chart of accounts, so the backend run takes about four minutes.
+  That is the price of the controls Part A asked for, and it is paid once per
+  push rather than per edit.
 - The frontend has **no** `v-html`/`innerHTML`/`eval` anywhere, so Vue's escaping
-  is intact — the XSS risk is confined to the SVG upload path.
+  is intact. The one path that could have executed script on the application's
+  own origin — an SVG served inline — is closed ([S-09](#s-09)): only raster
+  formats are accepted, the bytes have to match the extension, and the logo
+  response carries `default-src 'none'; sandbox`.
