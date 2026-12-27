@@ -11,9 +11,8 @@ first items are the ones that can silently lose or misstate money.
 - **Baseline at time of review:** `pytest` → **293 passed**, `flask db heads` ==
   `flask db current` == `b7f3c2d81a94`. The test suite is green; none of the
   defects below are covered by it.
-- **Since then:** 1037 backend, 67 MCP and 634 frontend tests pass, the migration
-  head is `8100024c825b` (permissions, trading terms, compliance metadata and the
-  second factor — this last pass added no schema change), and
+- **Since then:** 1054 backend, 67 MCP and 644 frontend tests pass, the migration
+  head is `b1d4c8e2f7a3` (credit cards as statement accounts, [M-24](#m-24)), and
   [A.1](#a1-payments), [A.2](#a2-documents-invoices-and-bills),
   [A.3](#a3-journal-entries-and-the-general-ledger),
   [A.4](#a4-posting-rules-taxes-and-currency), [A.5](#a5-periods-fx-and-controls),
@@ -1540,6 +1539,7 @@ tests that hold them are summarised under [C.2 closed](#c2-closed) further down.
 | **M-16** | **Payment terms & credit limits** | ✅ **Done.** `payment_terms_days` on the settings row, overridden per `Customer`/`Vendor`, defaults a document's `due_date` from its issue date when the caller omits one. `credit_limit` on either side is a control rather than a note: `services/credit_service.py` refuses the **posting** that would take the counterparty past it (a draft is not a receivable, so preparing one is never refused), the refusal carries `error: "credit_limit_exceeded"` and the figures, and an administrator may exceed it deliberately (`?override_credit_limit=true`, re-checked against the role in the service). SPA: the trading-terms fields on both forms, a warning on the invoice and bill forms before the posting is attempted (`components/CreditLimitNotice.vue`), and the "post anyway" step offered to an administrator when the API refuses. Covered by `tests/test_trading_terms.py`. |
 | **M-17** | **Password change, MFA, session management** | ✅ **Done.** Password change and the session rules landed under [S-06](#s-06); the **second factor** is now here: `POST /api/auth/mfa/enroll` issues a TOTP secret, `confirm` turns it on once a code proves the device has it, `disable` needs the password, and `recovery-codes` replaces a set of one-time codes stored only as hashes. Sign-in answers an account with a factor with `{ mfa_required, mfa_token }` and **no session**: the pending token is good for `POST /api/auth/mfa/verify` and nothing else, so a password alone never becomes a session. `backend/utils/totp.py` implements RFC 6238 (no dependency added to the hardened image). SPA: `components/MfaCard.vue` in Settings → Your Account, and the code screen the login form becomes. Covered by `tests/test_mfa.py`. |
 | **M-18** | **Inventory, payroll, fixed assets** | ✅ **Stated as out of scope.** The README's [Scope](README.md#scope) section says what this application is for and, in the same breath, that inventory, payroll and fixed assets are not part of it — an installation that needs them keeps those in another system. Stating it is the fix: expectations are set before somebody imports a year of payroll into a bookkeeping product. |
+| <a id="m-24"></a>**M-24** | **Credit cards could be paid from but not reconciled** — a card was a payment account (`?type=payment` offered it, and a vendor payment could be charged to it) but `POST /api/bank_accounts` refused it, because a bank account had to point at an *asset*. The second statement most small businesses receive every month had nowhere to be agreed. | ✅ **Done.** A `BankAccount` may now point at the credit-card liability (`Account.is_credit_card()`, the same test the `?type=payment` filter applies), carries the issuer's `credit_limit`, and reports `kind` (`bank` or `credit_card`). The work was the sign, not the filter: a card statement prints a purchase as a positive amount while the ledger holds it as a credit to the liability, so `models/bank.statement_sign` — with `to_ledger_amount`/`to_statement_amount` — is the one place that maps between them, applied once on the way in (imported rows, a typed closing balance) and once on the way out (every figure `summary` reports). A card's reconciliation therefore reads exactly like the statement in a person's hand, and a bank's is untouched. `ensure_sufficient_cash` became type-aware as well: an asset may not go below zero, a card may go down to its limit and no further, and a card with no recorded limit is not blocked. SPA: the form offers the `payment` accounts and a credit-limit field for a card, the list marks the row, and the reconciliation screen words the closing balance and the import for the kind it is looking at. Covered by `tests/test_credit_card_accounts.py`. |
 
 
 <a id="c2-closed"></a>
@@ -1587,6 +1587,14 @@ The growth-and-compliance gaps were mostly not missing screens but missing
   exactly one thing — `POST /api/auth/mfa/verify` — so a password alone never
   becomes a session, and the TOTP implementation is in `utils/totp.py` rather than
   a new dependency in the hardened image.
+- **A statement is translated at the boundary, not throughout.** The ledger keeps
+  one sign convention (`debit - credit`), and an institution prints its own: a bank
+  and the ledger agree, a card's statement is the mirror image because a purchase
+  is a *credit* to the liability. [M-24](#m-24) put that mapping in one function
+  (`models/bank.statement_sign`) and called it once on the way in and once on the
+  way out, so the matcher, the arithmetic and the completion check never ask what
+  kind of account they are looking at — and a bank account is reconciled exactly as
+  it was before.
 
 The controls from Parts A and B are unchanged and still apply to every new path:
 nothing posts outside an open period, a posted document is never edited, a

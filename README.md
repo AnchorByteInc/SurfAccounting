@@ -14,7 +14,7 @@ Surf Accounting is a full-featured, lightweight bookkeeping and invoicing applic
 - **Chart of Accounts**: Customize your accounting structure.
 - **General Journal**: Record and manage manual journal entries.
 - **Opening Balances**: Enter what the business already had when the books were opened, and post it as one balanced entry.
-- **Bank Accounts & Reconciliation**: Import a statement, match it against the ledger and agree the balance before closing the month.
+- **Bank Accounts & Reconciliation**: Import a statement, match it against the ledger and agree the balance before closing the month — for a bank account or for the credit card you spend from, whose statement is printed the other way round and translated for you.
 - **Payments**: Record payments against invoices and bills, or take a deposit before you know which document it settles and apply it later.
 - **Supporting Documents**: File the receipt or contract behind an invoice or a bill, and read it back with the record.
 - **PDF & E-mail**: Download any document as a PDF, and e-mail an invoice to the customer with that PDF attached.

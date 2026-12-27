@@ -245,13 +245,21 @@ def orphaned_journal_entries():
 
 
 def ensure_sufficient_cash(account, outflow):
-    """Refuse an outflow that would overdraw the account it leaves (10.1.5).
+    """Refuse an outflow the account cannot cover (10.1.5).
 
     This is the one place the negative-cash control lives, so every path that
     credits a bank, cash or card account applies it identically. It is enforced
     only when a `BankAccount` is linked to the ledger account: an installation
     that tracks cash without bank accounts is not blocked from recording what
     actually happened.
+
+    What "can cover it" means depends on what the account is (M-24). A bank account
+    holds money, so its balance may not go below zero. A credit card *owes* money —
+    its ledger balance is negative by design — and what is left to spend is the
+    credit limit less what is already owed, so a charge may take the balance down
+    to the limit and no further. A card with no limit recorded is not blocked: an
+    unknown ceiling is not a ceiling of zero, and refusing there would stop the
+    payment the card exists to make.
     """
     if account is None:
         return
@@ -261,7 +269,21 @@ def ensure_sufficient_cash(account, outflow):
         return
 
     outflow = to_decimal(outflow)
-    if get_account_balance(account.id) - outflow < zero():
+    balance = get_account_balance(account.id)
+
+    if linked_bank.is_credit_card:
+        if linked_bank.credit_limit is None:
+            return
+        limit = to_decimal(linked_bank.credit_limit)
+        available = limit + balance
+        if available - outflow < zero():
+            raise ValueError(
+                f"Charging {outflow} to {account.name} would exceed its credit limit "
+                f"of {limit} by {to_decimal(outflow - available)}."
+            )
+        return
+
+    if balance - outflow < zero():
         raise ValueError(
             f"Insufficient balance in {account.name} to pay {outflow}."
         )

@@ -133,21 +133,27 @@ const routes = [
         name: "BankAccountList",
         component: () =>
           import("../views/bank_accounts/BankAccountListView.vue"),
-        meta: { pageTitle: "Bank Accounts" },
+        meta: { pageTitle: "Bank & Card Accounts" },
       },
       {
         path: "bank-accounts/new",
         name: "BankAccountCreate",
         component: () =>
           import("../views/bank_accounts/BankAccountFormView.vue"),
-        meta: { pageTitle: "New Bank Account", backPath: "/bank-accounts" },
+        meta: {
+          pageTitle: "New Bank or Card Account",
+          backPath: "/bank-accounts",
+        },
       },
       {
         path: "bank-accounts/:id/edit",
         name: "BankAccountEdit",
         component: () =>
           import("../views/bank_accounts/BankAccountFormView.vue"),
-        meta: { pageTitle: "Edit Bank Account", backPath: "/bank-accounts" },
+        meta: {
+          pageTitle: "Edit Bank or Card Account",
+          backPath: "/bank-accounts",
+        },
       },
       {
         // One screen per account: it opens (or resumes) the reconciliation that

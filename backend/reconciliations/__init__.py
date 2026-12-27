@@ -155,7 +155,11 @@ def import_statement(id):
     upload = request.files.get('file')
     try:
         if upload is not None:
-            rows = reconciliation_service.parse_statement_csv(upload.stream)
+            # The account is what tells the parser which way round a card's
+            # debit/credit columns go (M-24).
+            rows = reconciliation_service.parse_statement_csv(
+                upload.stream, reconciliation.bank_account
+            )
         else:
             json_data = request.get_json(silent=True) or {}
             if 'lines' not in json_data:

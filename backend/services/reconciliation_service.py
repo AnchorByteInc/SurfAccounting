@@ -1,6 +1,7 @@
-"""Bank reconciliation: proving the ledger agrees with the bank statement (M-01).
+"""Bank reconciliation: proving the ledger agrees with the statement (M-01).
 
-A reconciliation covers one date range of one bank account. It holds two things
+A reconciliation covers one date range of one bank account — an asset account, or
+the credit card liability a card statement belongs to (M-24). It holds two things
 the ledger cannot derive on its own — the closing balance the *statement* claims
 and the statement's own rows — and it answers one question: is the difference
 between them zero, and if not, which item explains it?
@@ -22,6 +23,14 @@ Three rules shape this module.
   a reconciliation is not finished. Matching is a proposal the person confirms
   through `set_cleared_lines`.
 
+Everything in here is in the ledger's sign — the sign `_figures` and
+`complete_reconciliation` do their arithmetic in. A statement does not always use
+that sign, so the boundary translates: `to_ledger_amount` on the way in (an
+imported row, a closing balance a person typed) and `to_statement_amount` on the
+way out (everything `summary` reports). A card's figures are therefore negated
+once in each direction and a bank's are not, which is what makes the payload a
+person reads say what their statement says (M-24).
+
 Every refusal is a `ValueError` with a sentence a bookkeeper can act on, and the
 routes turn it into a `400`. Nothing is written before the checks pass, so a
 refused import or completion leaves the session exactly as it was.
@@ -36,7 +45,13 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, or_
 
 from ..extensions import db
-from ..models.bank import BankAccount, BankReconciliation, BankStatementLine
+from ..models.bank import (
+    BankAccount,
+    BankReconciliation,
+    BankStatementLine,
+    to_ledger_amount,
+    to_statement_amount,
+)
 from ..models.journal import JournalEntry, JournalEntryLine
 from ..utils.currency import money_json, to_base_money
 from ..utils.ledger import get_account_balance
@@ -144,7 +159,9 @@ def open_reconciliation(bank_account_id, start_date, end_date, ending_balance, n
         start_date=start_date,
         end_date=end_date,
         starting_balance=_ledger_balance_before(bank_account, start_date),
-        ending_balance=to_base_money(ending_balance or 0),
+        # The caller sent the figure the statement prints; the ledger holds it in
+        # its own sign (M-24).
+        ending_balance=to_base_money(to_ledger_amount(bank_account, ending_balance or 0)),
         status='draft',
         notes=notes,
     )
@@ -170,7 +187,9 @@ def update_reconciliation(reconciliation, ending_balance=UNSET, notes=UNSET):
                 "The statement's closing balance cannot be cleared: it is the figure "
                 "the difference is measured against. Set it to what the bank reports."
             )
-        reconciliation.ending_balance = to_base_money(ending_balance)
+        reconciliation.ending_balance = to_base_money(
+            to_ledger_amount(reconciliation.bank_account, ending_balance)
+        )
     if notes is not UNSET:
         reconciliation.notes = notes or None
 
@@ -283,12 +302,22 @@ def summary(reconciliation, include_lines=True):
     `lines` (it is cleared, and the next period must not offer it again) but it
     does not explain this period's movement.
 
+    Every amount is reported in the statement's own terms — what the bank holds or
+    what the card owes — rather than in the ledger's sign, because the payload is
+    what a person compares against the paper in their hand (M-24). Negating every
+    term of the arithmetic leaves it true, so the five figures stay consistent with
+    each other and `difference` still reaches zero when the period agrees.
+
     `include_lines=False` leaves out the two per-line arrays for the list
     endpoint, which shows many reconciliations at once and needs only the figures.
     """
     bank_account = reconciliation.bank_account
     account = bank_account.account
     figures = _figures(reconciliation)
+
+    def statement_terms(amount):
+        """One figure of this reconciliation as the institution writes it."""
+        return money_json(to_statement_amount(bank_account, amount))
 
     payload = {
         "id": reconciliation.id,
@@ -300,7 +329,8 @@ def summary(reconciliation, include_lines=True):
             "account_id": bank_account.account_id,
             "account_code": account.code if account else None,
             "account_name": account.name if account else None,
-            "balance": money_json(get_account_balance(bank_account.account_id)),
+            "kind": bank_account.kind,
+            "balance": statement_terms(get_account_balance(bank_account.account_id)),
         },
         "start_date": reconciliation.start_date.isoformat(),
         "end_date": reconciliation.end_date.isoformat(),
@@ -309,12 +339,12 @@ def summary(reconciliation, include_lines=True):
             reconciliation.completed_date.isoformat() if reconciliation.completed_date else None
         ),
         "notes": reconciliation.notes,
-        "starting_balance": money_json(figures['starting_balance']),
-        "ending_balance": money_json(reconciliation.ending_balance or 0),
-        "cleared_total": money_json(figures['cleared_total']),
-        "cleared_balance": money_json(figures['cleared_balance']),
-        "difference": money_json(figures['difference']),
-        "statement_total": money_json(figures['statement_total']),
+        "starting_balance": statement_terms(figures['starting_balance']),
+        "ending_balance": statement_terms(reconciliation.ending_balance or 0),
+        "cleared_total": statement_terms(figures['cleared_total']),
+        "cleared_balance": statement_terms(figures['cleared_balance']),
+        "difference": statement_terms(figures['difference']),
+        "statement_total": statement_terms(figures['statement_total']),
         "unmatched_statement_lines": figures['unmatched_statement_lines'],
     }
 
@@ -327,7 +357,7 @@ def summary(reconciliation, include_lines=True):
                 "reference": entry.reference,
                 "memo": entry.memo,
                 "description": line.description,
-                "amount": money_json(line.signed_amount),
+                "amount": statement_terms(line.signed_amount),
                 "cleared": line.reconciliation_id == reconciliation.id,
             }
             for line, entry in figures['rows']
@@ -338,7 +368,7 @@ def summary(reconciliation, include_lines=True):
                 "date": row.date.isoformat(),
                 "description": row.description,
                 "reference": row.reference,
-                "amount": money_json(row.amount or 0),
+                "amount": statement_terms(row.amount or 0),
                 "matched": row.is_matched,
                 "journal_entry_line_id": row.journal_entry_line_id,
             }
@@ -456,6 +486,12 @@ def _closest_statement_line(reconciliation, line):
 def import_statement(reconciliation, rows):
     """Store the rows of an imported statement and propose matches for them.
 
+    `rows` are in the statement's own terms, whether they came from the bank's CSV
+    or from a caller that parsed it itself: a figure as the institution printed it.
+    They are translated into the ledger's sign once, here (M-24), so a card's
+    purchase is stored as the credit to the liability that it is and matching a row
+    to a line stays a comparison rather than a translation.
+
     The rows are kept even when nothing matches: an unexplained statement row is
     the reason a reconciliation is not finished, so dropping it would hide the
     one thing a person still has to explain. Matching runs afterwards and is only
@@ -471,6 +507,7 @@ def import_statement(reconciliation, rows):
     if not rows:
         raise ValueError("The statement has no rows to import.")
 
+    bank_account = reconciliation.bank_account
     statement_lines = []
     for position, row in enumerate(rows, start=1):
         amount = _row_amount(row, position)
@@ -485,7 +522,7 @@ def import_statement(reconciliation, rows):
             date=_row_date(row, position),
             description=_row_text(row.get('description'), DESCRIPTION_LENGTH),
             reference=_row_text(row.get('reference'), REFERENCE_LENGTH),
-            amount=amount,
+            amount=to_ledger_amount(bank_account, amount),
         ))
 
     db.session.add_all(statement_lines)
@@ -527,7 +564,7 @@ def _row_text(value, length):
     return text[:length] or None
 
 
-def parse_statement_csv(stream_or_text):
+def parse_statement_csv(stream_or_text, bank_account=None):
     """The rows of a bank's CSV export, read from its own header (M-01).
 
     Two layouts are in common use and both are accepted. Either the file has a
@@ -537,14 +574,24 @@ def parse_statement_csv(stream_or_text):
     (`description`/`details`/`narrative`/`memo`, `reference`/`ref`), and header
     names are matched case-insensitively.
 
+    `bank_account` is the account the statement belongs to, and it decides one
+    thing: which way round a *card's* figures go (M-24). The two layouts disagree
+    about that, and the disagreement is real. An `amount` column is printed the way
+    the institution thinks about the account — money in for a bank, a purchase for
+    a card — so it arrives already in the statement's terms. A `debit`/`credit`
+    pair is the issuer's own bookkeeping of the account: a debit takes money out of
+    a bank account and a debit is a purchase on a card, so `credit - debit` is the
+    ledger's sign for both, and a card's has to be turned round. With no account
+    given the parser reads a bank's file, which is what it did before cards.
+
     Amounts are read the way statements print them: thousands separators, a
     currency symbol, parentheses for a negative and a trailing minus all appear in
     real exports and all mean the same number. Every refusal names the 1-based
     data row (the first row after the header), so a person can find it in the file
     the bank sent.
 
-    Returns a list of `{date, description, reference, amount}` dicts, which is
-    exactly what `import_statement` takes.
+    Returns a list of `{date, description, reference, amount}` dicts in the
+    statement's own terms, which is exactly what `import_statement` takes.
     """
     reader = csv.DictReader(io.StringIO(_read_text(stream_or_text), newline=None))
     if not reader.fieldnames:
@@ -580,12 +627,15 @@ def parse_statement_csv(stream_or_text):
         if amount_column is not None:
             amount = _parse_amount(raw.get(amount_column), position, amount_column)
         else:
-            # Money out is negative, money in positive: the same sign as a ledger
-            # line's debit minus credit on an asset account, so matching the two
-            # is a comparison rather than a translation.
+            # Money out is negative, money in positive — the same sign as a ledger
+            # line's debit minus credit on the account. That is the ledger's sign
+            # for a card as well as for a bank, so a card's is turned round to the
+            # statement's own terms here (see the docstring).
             debit = _parse_amount(raw.get(debit_column), position, debit_column)
             credit = _parse_amount(raw.get(credit_column), position, credit_column)
-            amount = (credit or zero()) - (debit or zero())
+            amount = to_statement_amount(
+                bank_account, (credit or zero()) - (debit or zero())
+            )
 
         rows.append({
             'date': _parse_row_date(raw.get(date_column), position, date_column),

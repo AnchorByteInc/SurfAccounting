@@ -15,7 +15,7 @@
             <th>Name</th>
             <th>Account Number</th>
             <th>Ledger Account</th>
-            <th class="text-right">Ledger Balance</th>
+            <th class="text-right">Balance</th>
             <th class="text-right"></th>
           </tr>
         </thead>
@@ -28,6 +28,13 @@
           >
             <td class="whitespace-nowrap font-medium text-on-surface">
               {{ account.name }}
+              <!--
+                A card is the one account here whose balance is what is owed
+                rather than what is held, so the row says which it is (M-24).
+              -->
+              <span v-if="account.kind === 'credit_card'" class="chip ml-2">
+                Credit card
+              </span>
             </td>
             <td class="whitespace-nowrap text-muted">
               {{ account.account_number || "—" }}
@@ -57,20 +64,20 @@
     </TableCard>
 
     <!--
-      A first-run screen rather than an empty table: without a bank account there
+      A first-run screen rather than an empty table: without an account here there
       is nothing to reconcile, so the card says what one is for and where to add
       it.
     -->
     <div v-else-if="!loading" class="card max-w-2xl space-y-4">
-      <h2>No bank accounts yet</h2>
+      <h2>No bank or card accounts yet</h2>
       <p class="text-sm text-muted">
-        A bank account points at one asset account in your chart of accounts —
-        the one the money actually sits in — and it is what a reconciliation
-        compares the bank's statement against. Add one for every account you
-        receive a statement for.
+        An account here points at one ledger account — a bank, cash or savings
+        account the money sits in, or the credit card you spend from — and it is
+        what a reconciliation compares the institution's statement against. Add
+        one for every account you receive a statement for.
       </p>
       <RouterLink to="/bank-accounts/new" class="btn-primary">
-        Add a bank account
+        Add a bank or card account
       </RouterLink>
     </div>
   </div>
@@ -93,7 +100,7 @@ const router = useRouter();
 const navActions = [
   {
     key: "new-bank-account",
-    label: "New Bank Account",
+    label: "New Account",
     icon: "add",
     to: "/bank-accounts/new",
   },

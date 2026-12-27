@@ -9,6 +9,15 @@ from .base import BaseModel
 #: and the account form cannot disagree (F-15).
 CASH_FLOW_CATEGORIES = ('cash', 'operating', 'investing', 'financing')
 
+#: The subtype that marks the one liability account a statement arrives for and a
+#: payment moves through. It is a liability because the money is owed rather than
+#: held, but it behaves like a bank account: an institution sends a statement for
+#: it and the ledger has to agree with that statement (M-24). Matched exactly and
+#: case-insensitively, which is the same test the `?type=payment` filter applies
+#: in `backend/accounts`, so "an account you can pay from" and "an account a
+#: statement can be reconciled against" agree on what a credit card is.
+CREDIT_CARD_SUBTYPE = 'Credit Card'
+
 #: Subtype patterns the fallback matches, lower-cased and prefix-matched. They
 #: exist so an existing chart of accounts classifies sensibly without being
 #: edited; anything not matched is operating, which is where most of a business's
@@ -55,6 +64,20 @@ class Account(db.Model, BaseModel):
     def is_cash(self):
         """Whether this account holds cash the statement of cash flows is about."""
         return self.cash_flow_section() == 'cash'
+
+    def is_credit_card(self):
+        """Whether this is the liability a card statement belongs to (M-24).
+
+        A card is deliberately *not* cash for the statement of cash flows: card
+        debt is not money held, so counting it there would make the cash position
+        include a liability. What it shares with a bank account is the thing that
+        matters here — an institution sends a statement for it, and payments move
+        through it.
+        """
+        return (
+            (self.type or '').strip().lower() == 'liability'
+            and (self.subtype or '').strip().lower() == CREDIT_CARD_SUBTYPE.lower()
+        )
 
     def cash_flow_section(self):
         """The statement section this account's movement belongs to (F-15).

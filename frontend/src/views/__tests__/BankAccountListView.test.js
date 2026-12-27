@@ -89,6 +89,33 @@ describe("BankAccountListView.vue", () => {
     expect(text).not.toContain("NaN");
   });
 
+  it("marks a credit card row as one", async () => {
+    const card = {
+      id: 3,
+      name: "Visa",
+      account_number: "**** 4242",
+      account_id: 3,
+      account_code: "2300",
+      account_name: "Credit Card",
+      kind: "credit_card",
+      balance: "250.00",
+      reconciliation_id: null,
+    };
+
+    const wrapper = await mountView([...accounts, card]);
+
+    // The balance of a card is what it owes, and the row says which account it is
+    // (M-24).
+    expect(wrapper.text()).toContain("Credit card");
+    expect(wrapper.text()).toContain("2300 - Credit Card");
+    expect(wrapper.text()).toContain("$250.00");
+    expect(rowActions(wrapper)[2].map((action) => action.label)).toEqual([
+      "Reconcile",
+      "Edit",
+      "Delete",
+    ]);
+  });
+
   it("offers reconcile, edit and delete on every row", async () => {
     const wrapper = await mountView();
     const [first, second] = rowActions(wrapper);
@@ -119,14 +146,14 @@ describe("BankAccountListView.vue", () => {
     expect(push).toHaveBeenCalledWith("/bank-accounts/1/reconcile");
   });
 
-  it("explains what a bank account is for when there are none", async () => {
+  it("explains what an account is for when there are none", async () => {
     const wrapper = await mountView([]);
 
-    expect(wrapper.text()).toContain("No bank accounts yet");
-    expect(wrapper.text()).toContain("chart of accounts");
+    expect(wrapper.text()).toContain("No bank or card accounts yet");
+    expect(wrapper.text()).toContain("ledger account");
     const link = wrapper
       .findAll("a")
-      .find((anchor) => anchor.text() === "Add a bank account");
+      .find((anchor) => anchor.text() === "Add a bank or card account");
     expect(link.attributes("href")).toBe("/bank-accounts/new");
   });
 

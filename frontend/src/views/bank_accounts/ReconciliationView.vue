@@ -17,7 +17,7 @@
             <span v-if="accountDetails.account_number">
               · {{ accountDetails.account_number }}
             </span>
-            · ledger balance {{ money(accountDetails.balance) }}
+            · balance {{ money(accountDetails.balance) }}
           </p>
         </div>
         <StatusPill
@@ -81,7 +81,7 @@
               placeholder="0.00"
             />
             <p class="text-xs text-muted mt-1">
-              The balance the bank's statement ends on, not the ledger's.
+              {{ closingBalanceHint }}
             </p>
           </div>
 
@@ -106,7 +106,7 @@
                 the period.
               </template>
               <template v-else>
-                Agreed with the bank on {{ current.completed_date || "—" }}.
+                Agreed on {{ current.completed_date || "—" }}.
               </template>
             </p>
           </div>
@@ -193,7 +193,7 @@
                 </button>
               </div>
               <p class="text-xs text-muted mt-1">
-                Correct the figure the difference is measured against.
+                {{ closingBalanceHint }}
               </p>
             </form>
 
@@ -224,11 +224,22 @@
           <div>
             <h3 class="mb-1">Import the statement</h3>
             <p class="text-sm text-muted">
-              Upload the CSV the bank sent, unchanged: a header row with
-              <code>date</code> and <code>amount</code>, or
+              Upload the CSV the bank or card issuer sent, unchanged: a header
+              row with <code>date</code> and <code>amount</code>, or
               <code>date</code> with <code>debit</code> and <code>credit</code>.
               A <code>description</code> column is optional, and so is
               <code>reference</code>.
+            </p>
+            <!--
+              A card's export prints a purchase as a positive amount, the other
+              way round from a bank's. Saying so here is what stops somebody
+              "correcting" a file that is already right (M-24).
+            -->
+            <p v-if="isCreditCard" class="text-xs text-muted">
+              A card statement is printed the other way round from a bank's: a
+              purchase is a positive amount and paying the card is negative.
+              Import it exactly as it came — the amounts are shown here the way
+              the statement prints them.
             </p>
           </div>
 
@@ -263,7 +274,7 @@
           <TableCard>
             <template #header>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3>Bank Statement</h3>
+                <h3>Statement</h3>
                 <span class="chip">
                   {{ current.statement_lines.length }} row(s)
                 </span>
@@ -530,6 +541,18 @@ const startForm = ref({
 
 const accountDetails = computed(
   () => current.value?.bank_account || account.value || {},
+);
+//: A card statement is printed the other way round from a bank's, so the screen
+//: words itself for the kind of account it is looking at (M-24).
+const isCreditCard = computed(
+  () => accountDetails.value.kind === "credit_card",
+);
+//: What the closing balance means, in this account's own terms. Both kinds are
+//: typed as the statement prints them; the API translates (M-24).
+const closingBalanceHint = computed(() =>
+  isCreditCard.value
+    ? "The balance the card statement says is owed, as it prints it."
+    : "The balance the statement ends on, not the ledger's.",
 );
 const isDraft = computed(() => current.value?.status === "draft");
 const isBalanced = computed(() => Number(current.value?.difference ?? 0) === 0);

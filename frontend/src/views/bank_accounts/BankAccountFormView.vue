@@ -50,9 +50,9 @@
           required
           class="form-select"
         >
-          <option :value="null" disabled>Select an asset account</option>
+          <option :value="null" disabled>Select an account</option>
           <option
-            v-for="account in assetAccounts"
+            v-for="account in statementAccounts"
             :key="account.id"
             :value="account.id"
           >
@@ -61,11 +61,37 @@
           </option>
         </select>
         <p class="text-xs text-muted mt-1">
-          The asset account the money sits in. A reconciliation compares the
-          bank's statement with that account's ledger balance, so only asset
-          accounts are offered — and one account holds one bank account.
+          The account the money moves through: a bank, cash or savings account,
+          or the credit card whose statement you reconcile. One ledger account
+          can only be linked once, so the statement and the balance cannot be
+          confused.
         </p>
         <FormFieldError :errors="errors.account_id" />
+      </div>
+
+      <!--
+        Only a card has one, and the API refuses it anywhere else (M-24). It is
+        the ceiling a charge is measured against, so a card without one is simply
+        not checked rather than treated as having none to spend.
+      -->
+      <div v-if="isCreditCard" class="form-group">
+        <label class="form-label" for="bank_account_credit_limit">
+          Credit Limit
+        </label>
+        <input
+          id="bank_account_credit_limit"
+          v-model="form.credit_limit"
+          type="number"
+          step="0.01"
+          min="0"
+          class="form-input"
+          placeholder="e.g. 5000.00"
+        />
+        <p class="text-xs text-muted mt-1">
+          What the issuer allows the card to owe. A payment that would take the
+          balance past it is refused; leave it empty and no ceiling is applied.
+        </p>
+        <FormFieldError :errors="errors.credit_limit" />
       </div>
     </form>
   </div>
@@ -80,6 +106,7 @@ import FormAlert from "../../components/FormAlert.vue";
 import FormFieldError from "../../components/FormFieldError.vue";
 import NavbarActions from "../../components/NavbarActions.vue";
 import { apiErrorMessage, fieldErrors } from "../../utils/apiErrors";
+import { isCreditCardAccount } from "../../utils/accounts";
 import { submitForm } from "../../utils/forms";
 import { PICKER_PAGE_SIZE } from "../../utils/pagination";
 import { saveCancelActions } from "../../utils/navActions";
@@ -94,38 +121,50 @@ const submitting = ref(false);
 const formRef = ref(null);
 const errors = ref({});
 const errorMessage = ref("");
-const assetAccounts = ref([]);
+//: The chart-of-accounts rows a statement can be reconciled against: the bank,
+//: cash and savings accounts, and the credit cards (M-24). The API's own
+//: `type=payment` filter answers exactly that set, which is also the set a payment
+//: may move money through — the same question, asked once.
+const statementAccounts = ref([]);
 
 const form = ref({
   name: "",
   account_number: "",
   account_id: null,
+  credit_limit: "",
 });
 
-const fetchAssetAccounts = async () => {
-  // Only an asset account can back a bank account: the reconciliation compares
-  // the statement with that account's ledger balance, and a liability's balance
-  // is not money in the bank.
+//: The account chosen in the select, so the form knows whether this is a card
+//: before anything has been saved.
+const selectedAccount = computed(() =>
+  statementAccounts.value.find(
+    (account) => account.id === form.value.account_id,
+  ),
+);
+const isCreditCard = computed(() => isCreditCardAccount(selectedAccount.value));
+
+const fetchStatementAccounts = async () => {
   const response = await accountService.getAccounts({
-    type: "asset",
+    type: "payment",
     per_page: PICKER_PAGE_SIZE,
   });
-  assetAccounts.value = response.data.accounts;
+  statementAccounts.value = response.data.accounts;
 };
 
 const fetchBankAccount = async () => {
   const response = await bankAccountService.getBankAccount(route.params.id);
-  const { name, account_number, account_id } = response.data;
+  const { name, account_number, account_id, credit_limit } = response.data;
   form.value = {
     name,
     account_number: account_number || "",
     account_id,
+    credit_limit: credit_limit ?? "",
   };
 };
 
 const load = async () => {
   try {
-    await fetchAssetAccounts();
+    await fetchStatementAccounts();
     if (isEdit.value) await fetchBankAccount();
   } catch (error) {
     console.error("Failed to load the bank account:", error);
@@ -145,6 +184,12 @@ const handleSubmit = async () => {
     name: form.value.name,
     account_number: form.value.account_number || null,
     account_id: form.value.account_id,
+    // A bank account has no limit, and the API refuses one rather than storing
+    // what nothing reads — so the field is only sent for a card, and sent empty
+    // when the person clears it.
+    credit_limit: isCreditCard.value
+      ? String(form.value.credit_limit ?? "").trim() || null
+      : null,
   };
 
   try {

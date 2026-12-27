@@ -97,8 +97,12 @@ const firstOfMonth = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 };
 
-const mountView = async ({ reconciliations = [], full = null } = {}) => {
-  bankAccountService.getBankAccount.mockResolvedValue({ data: bankAccount });
+const mountView = async ({
+  reconciliations = [],
+  full = null,
+  account = bankAccount,
+} = {}) => {
+  bankAccountService.getBankAccount.mockResolvedValue({ data: account });
   reconciliationService.getReconciliations.mockResolvedValue({
     data: {
       reconciliations,
@@ -157,6 +161,57 @@ describe("ReconciliationView.vue", () => {
     // The draft is open now, so the working screen replaces the start card.
     expect(wrapper.text()).not.toContain("Start a reconciliation");
     expect(buttonByLabel(wrapper, "Complete Reconciliation")).toBeDefined();
+  });
+
+  it("words the closing balance for a card, whose statement prints the other way round", async () => {
+    const card = {
+      ...bankAccount,
+      id: 2,
+      name: "Visa",
+      account_number: "**** 4242",
+      account_code: "2300",
+      account_name: "Credit Card",
+      balance: "250.00",
+      kind: "credit_card",
+      reconciliation_id: null,
+    };
+
+    const wrapper = await mountView({ account: card });
+
+    // The balance of a card is what it owes, not what it holds (M-24).
+    expect(wrapper.text()).toContain("balance $250.00");
+    expect(wrapper.text()).toContain(
+      "The balance the card statement says is owed",
+    );
+  });
+
+  it("tells a card's owner not to turn the statement's signs round", async () => {
+    const card = {
+      ...bankAccount,
+      id: 2,
+      name: "Visa",
+      account_code: "2300",
+      account_name: "Credit Card",
+      balance: "250.00",
+      kind: "credit_card",
+      reconciliation_id: 4,
+    };
+    const draft = makeReconciliation({
+      id: 4,
+      bank_account_id: 2,
+      bank_account: card,
+    });
+
+    const wrapper = await mountView({
+      reconciliations: [
+        makeListRow({ id: 4, bank_account_id: 2, bank_account: card }),
+      ],
+      full: draft,
+      account: card,
+    });
+
+    expect(wrapper.text()).toContain("a purchase is a positive amount");
+    expect(wrapper.text()).toContain("Statement");
   });
 
   it("opens the draft that is already in progress", async () => {
@@ -358,7 +413,7 @@ describe("ReconciliationView.vue", () => {
     await flushPromises();
 
     expect(reconciliationService.getReconciliation).toHaveBeenCalledWith(2);
-    expect(wrapper.text()).toContain("Agreed with the bank on 2026-03-31");
+    expect(wrapper.text()).toContain("Agreed on 2026-03-31");
     expect(wrapper.text()).toContain("Lines cleared");
     expect(wrapper.text()).toContain("Opening float");
 

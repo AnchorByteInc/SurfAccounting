@@ -123,6 +123,13 @@ rounded once, to that currency's own minor unit: a JPY ledger keeps whole amount
 and a BHD ledger keeps three decimals. Dates are `YYYY-MM-DD`. A rate is a decimal
 fraction (`"0.08875"`), not a percentage.
 
+**Statement accounts** (`/api/bank_accounts`, `/api/reconciliations`) report their
+amounts the way the institution prints them: what a bank holds, or what a credit
+card *owes*. A card's figures are the mirror image of the ledger's, which carries
+that liability as a negative, so the API negates in both directions — a closing
+balance is posted and read back as the positive number the statement shows.
+`kind` on the account (`bank` or `credit_card`) says which it is.
+
 ### What every write goes through
 
 - **Nothing posts outside an open accounting period.** A posting dated inside a

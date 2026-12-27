@@ -3,7 +3,7 @@ from marshmallow import ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from ..extensions import db
-from ..models.account import Account
+from ..models.account import CREDIT_CARD_SUBTYPE, Account
 from ..utils.csv_import import IMPORT_FAILED_MESSAGE, CsvUploadRefused, import_uploaded_csv
 from ..utils.guards import ensure_account_is_unused
 from ..utils.query import paginated
@@ -57,7 +57,7 @@ def get_accounts():
                     Account.subtype.ilike('Chequing') |
                     Account.subtype.ilike('Undeposited Funds')
                 )) |
-                (Account.type.ilike('Liability') & Account.subtype.ilike('Credit Card'))
+                (Account.type.ilike('Liability') & Account.subtype.ilike(CREDIT_CARD_SUBTYPE))
             )
         else:
             query = query.filter(Account.type.ilike(type_filter))

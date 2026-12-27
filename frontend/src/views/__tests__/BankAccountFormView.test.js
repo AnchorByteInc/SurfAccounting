@@ -20,7 +20,7 @@ vi.mock("vue-router", () => ({
 vi.mock("../../services/bankAccountService");
 vi.mock("../../services/accountService");
 
-const assetAccounts = [
+const paymentAccounts = [
   { id: 1, code: "1000", name: "Cash", type: "Asset", subtype: "Bank" },
   {
     id: 2,
@@ -28,6 +28,13 @@ const assetAccounts = [
     name: "Savings Account",
     type: "Asset",
     subtype: "Savings",
+  },
+  {
+    id: 3,
+    code: "2300",
+    name: "Credit Card",
+    type: "Liability",
+    subtype: "Credit Card",
   },
 ];
 
@@ -57,7 +64,7 @@ describe("BankAccountFormView.vue", () => {
     useRoute.mockReturnValue({ params: {} });
     useRouter.mockReturnValue({ push });
     accountService.getAccounts.mockResolvedValue({
-      data: { accounts: assetAccounts },
+      data: { accounts: paymentAccounts },
     });
   });
 
@@ -69,11 +76,13 @@ describe("BankAccountFormView.vue", () => {
     removeNavbarTargets();
   });
 
-  it("offers only asset accounts, as code - name with the subtype", async () => {
+  it("offers the accounts a statement can be reconciled against", async () => {
     const wrapper = await mountForm();
 
+    // The API's own `payment` filter: the bank, cash and savings accounts, and
+    // the credit card (M-24).
     expect(accountService.getAccounts).toHaveBeenCalledWith({
-      type: "asset",
+      type: "payment",
       per_page: PICKER_PAGE_SIZE,
     });
 
@@ -82,10 +91,26 @@ describe("BankAccountFormView.vue", () => {
       .findAll("option")
       .map((option) => option.text());
     expect(options).toEqual([
-      "Select an asset account",
+      "Select an account",
       "1000 - Cash (Bank)",
       "1010 - Savings Account (Savings)",
+      "2300 - Credit Card (Credit Card)",
     ]);
+  });
+
+  it("asks for a credit limit only once a card is chosen", async () => {
+    const wrapper = await mountForm();
+
+    expect(wrapper.find("#bank_account_credit_limit").exists()).toBe(false);
+
+    await wrapper.find("#bank_account_ledger").setValue(3);
+
+    expect(wrapper.find("#bank_account_credit_limit").exists()).toBe(true);
+    expect(wrapper.text()).toContain("What the issuer allows the card to owe");
+
+    // Going back to a bank account takes the field away again.
+    await wrapper.find("#bank_account_ledger").setValue(1);
+    expect(wrapper.find("#bank_account_credit_limit").exists()).toBe(false);
   });
 
   it("posts the new bank account and returns to the list", async () => {
@@ -100,8 +125,27 @@ describe("BankAccountFormView.vue", () => {
       name: "Business Checking",
       account_number: "123-456",
       account_id: 1,
+      credit_limit: null,
     });
     expect(push).toHaveBeenCalledWith("/bank-accounts");
+  });
+
+  it("posts the limit with a card, and nothing with a bank account", async () => {
+    bankAccountService.createBankAccount.mockResolvedValue({ data: { id: 4 } });
+
+    const wrapper = await mountForm();
+    await wrapper.find("#bank_account_name").setValue("Visa");
+    await wrapper.find("#bank_account_ledger").setValue(3);
+    await wrapper.find("#bank_account_credit_limit").setValue("5000");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(bankAccountService.createBankAccount).toHaveBeenCalledWith({
+      name: "Visa",
+      account_number: null,
+      account_id: 3,
+      credit_limit: "5000",
+    });
   });
 
   it("offers Save and Cancel in the header, not at the foot of the form", async () => {
@@ -140,9 +184,10 @@ describe("BankAccountFormView.vue", () => {
 
   it("shows the API's message next to the ledger account it refuses", async () => {
     const message =
-      "Account 4000 - Sales is Revenue, not an asset. A bank account has to " +
-      "point at an asset account: the reconciliation compares the statement " +
-      "with that account's ledger balance.";
+      "Account 4000 - Sales is Revenue, not an asset or a credit card. A bank " +
+      "account points at an asset account the money sits in, or at the credit " +
+      "card liability the card statement belongs to: the reconciliation " +
+      "compares the statement with that account's ledger balance.";
     bankAccountService.createBankAccount.mockRejectedValue({
       response: { status: 400, data: { account_id: [message] } },
     });
@@ -191,6 +236,7 @@ describe("BankAccountFormView.vue", () => {
       name: "Savings Account",
       account_number: null,
       account_id: 2,
+      credit_limit: null,
     });
     expect(push).toHaveBeenCalledWith("/bank-accounts");
   });
