@@ -155,6 +155,21 @@ def _day_before(day):
     return None if day == date.min else day - timedelta(days=1)
 
 
+def _opening_balances(start_date):
+    """What was carried into `start_date`: nothing when that is the first possible day.
+
+    `_balances(end_date=None)` means "up to now", so asking it for the day before
+    the beginning of the calendar answered with the *whole* ledger — and every
+    report that opens from the first day then added the period's movements to a
+    balance that already contained them, reporting twice what was posted. A range
+    that starts at `date.min` has no opening balance, which is what this says.
+    """
+    day_before = _day_before(start_date)
+    if day_before is None:
+        return {}
+    return _balances(end_date=day_before)
+
+
 def _accounts_of_type(*types):
     return Account.query.filter(Account.type.in_(types)).order_by(Account.code).all()
 
@@ -337,7 +352,7 @@ def get_cash_flow(start_date, end_date):
     line; the other operating accounts are the working-capital changes below it.
     """
     accounts = Account.query.order_by(Account.code).all()
-    opening = _balances(end_date=_day_before(start_date))
+    opening = _opening_balances(start_date)
     closing = _balances(end_date=end_date)
 
     cash_accounts = [account for account in accounts if account.is_cash()]
@@ -550,7 +565,7 @@ def get_trial_balance(start_date=None, end_date=None):
         .group_by(JournalEntryLine.account_id)
         .all()
     )
-    opening = _balances(end_date=_day_before(start_date))
+    opening = _opening_balances(start_date)
 
     by_account = {
         account_id: (Decimal(str(debit or 0)), Decimal(str(credit or 0)))
@@ -608,7 +623,7 @@ def get_general_ledger(account_id, start_date=None, end_date=None):
     if start_date is None:
         start_date = date.min
 
-    opening = _balances(end_date=_day_before(start_date)).get(account.id, ZERO)
+    opening = _opening_balances(start_date).get(account.id, ZERO)
 
     query = (
         JournalEntryLine.query

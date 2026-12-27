@@ -21,27 +21,57 @@ def payload_from(model):
 class _DocumentCreateSchema(BaseModel):
     """A create payload for an invoice or a bill.
 
-    The document schemas need one thing `payload_from` cannot know: an empty
-    `tax_ids` means "nothing was chosen", not "no taxes". Leaving the key out lets
-    the line inherit its item's taxes, exactly as the same request through the API
-    does, instead of recording an explicit empty tax list.
+    `payload` is what the tools hand to the service, which loads it through the
+    schema the REST endpoint loads, so the two doors validate the same thing
+    (Q-03).
     """
 
     def payload(self):
-        data = payload_from(self)
-        for line in data.get('lines', ()):
-            if not line.get('tax_ids'):
-                line.pop('tax_ids', None)
-        return data
+        return payload_from(self)
+
+
+def invoice_lines_payload(lines):
+    """Each invoice line as `backend.invoices.schemas.InvoiceLineSchema` loads it.
+
+    A line the caller left `tax_ids` off inherits its item's taxes, and an empty
+    list is the caller saying "no taxes on this line" — the same two readings the
+    API makes of the same request, so an assistant and the SPA cannot disagree
+    about what an untaxed line means.
+    """
+    if lines is None:
+        return None
+    return [payload_from(line) for line in lines]
+
+
+def bill_lines_payload(lines):
+    """The bill equivalent of `invoice_lines_payload`, with the price renamed.
+
+    A purchase line records what was paid for the unit, which the model and the
+    REST schema have always called `unit_cost`; an assistant writing "unit price"
+    should not have to know that. The rename is explicit because the schema
+    excludes unknown fields, and a silently dropped price is a silently
+    zero-priced line (Q-03).
+    """
+    payloads = invoice_lines_payload(lines)
+    if payloads is None:
+        return None
+    for line in payloads:
+        if 'unit_price' in line:
+            line['unit_cost'] = line.pop('unit_price')
+    return payloads
 
 
 class InvoiceLineSchema(BaseModel):
+    #: An existing line's id, when an update is changing a line in place rather
+    #: than replacing the set. Omitted on a create.
+    id: int | None = None
     item_id: int | None = None
     description: str | None = None
     quantity: float = Field(default=1.0, gt=0)
     unit_price: float = Field(default=0.0, ge=0)
     account_id: int
-    tax_ids: list[int] = Field(default_factory=list)
+    #: `None` inherits the item's taxes; `[]` means this line carries none.
+    tax_ids: list[int] | None = None
 
 class InvoiceCreateSchema(_DocumentCreateSchema):
     customer_id: int
@@ -63,21 +93,19 @@ class InvoiceCreateSchema(_DocumentCreateSchema):
 class BillLineSchema(BaseModel):
     """One line of a bill.
 
-    The price per unit is called `unit_price` here and `unit_cost` in the API: a
-    purchase line records what was paid for the unit, which is what the model and
-    the REST schema have always called it, and an assistant writing "unit price"
-    should not have to know that. `BillCreateSchema.payload` translates the one
-    name into the other, because a silently dropped key is a silently zero-priced
-    line — the schema excludes unknown fields, so the translation has to be
-    explicit (Q-03).
+    The price per unit is called `unit_price` here and `unit_cost` in the API;
+    `bill_lines_payload` translates the one name into the other.
     """
 
+    #: An existing line's id, when an update is changing a line in place.
+    id: int | None = None
     item_id: int | None = None
     description: str | None = None
     quantity: float = Field(default=1.0, gt=0)
     unit_price: float = Field(default=0.0, ge=0)
     account_id: int
-    tax_ids: list[int] = Field(default_factory=list)
+    #: `None` inherits the item's taxes; `[]` means this line carries none.
+    tax_ids: list[int] | None = None
 
 class BillCreateSchema(_DocumentCreateSchema):
     vendor_id: int
@@ -97,10 +125,8 @@ class BillCreateSchema(_DocumentCreateSchema):
 
     def payload(self):
         """The create payload, with each line's `unit_price` named as the API names it."""
-        data = super().payload()
-        for line in data.get('lines', ()):
-            if 'unit_price' in line:
-                line['unit_cost'] = line.pop('unit_price')
+        data = payload_from(self)
+        data['lines'] = bill_lines_payload(self.lines)
         return data
 
 class PaymentDetailsSchema(BaseModel):
@@ -116,6 +142,16 @@ class CustomerCreateSchema(BaseModel):
     website: str | None = None
     billing_address: str | None = None
     shipping_address: str | None = None
+    #: Their own tax registration number, printed on the invoices they are sent.
+    tax_id: str | None = None
+    #: The terms this customer trades on, in days from the issue date. An invoice
+    #: left without a due date falls due on them.
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    #: The ceiling they may owe before an invoice needs someone else's approval.
+    #: Left unset, the check has no figure to compare against and never fires.
+    credit_limit: float | None = Field(default=None, ge=0)
+    #: The currency they are invoiced in; invoices default to it.
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
 
 class VendorCreateSchema(BaseModel):
     name: str = Field(..., min_length=1)
@@ -124,6 +160,14 @@ class VendorCreateSchema(BaseModel):
     primary_contact_name: str | None = None
     website: str | None = None
     address: str | None = None
+    #: Their tax registration number, kept for the purchase side of a return.
+    tax_id: str | None = None
+    #: The terms this vendor bills on, in days from the bill's issue date.
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    #: The ceiling they may be owed before a bill needs someone else's approval.
+    credit_limit: float | None = Field(default=None, ge=0)
+    #: The currency they bill in; new bills default to it.
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
 
 class PaymentCreateSchema(BaseModel):
     customer_id: int

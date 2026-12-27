@@ -19,6 +19,7 @@ import mcp_server.tools.health  # noqa: E402
 import mcp_server.tools.invoices  # noqa: E402
 import mcp_server.tools.items  # noqa: E402
 import mcp_server.tools.payments  # noqa: E402
+import mcp_server.tools.reports  # noqa: E402
 import mcp_server.tools.vendors  # noqa: E402, F401
 from mcp_server.instance import mcp  # noqa: E402
 

@@ -48,3 +48,43 @@ def test_delete_vendor():
     
     result = get_vendor(1)
     assert "not found" in result
+
+
+# --- the trading fields, and the schema the create tool now loads ---
+
+def test_create_vendor_carries_the_terms_ceiling_and_tax_number():
+    create_vendor(VendorCreateSchema(
+        name="Terms Vendor",
+        tax_id="DE987654321",
+        payment_terms_days=45,
+        credit_limit=1000.0,
+        currency="EUR",
+    ))
+
+    details = get_vendor(1)
+
+    assert "- Tax ID: DE987654321" in details
+    assert "- Payment Terms: 45 days" in details
+    assert "- Credit Limit: 1000" in details
+    assert "- Currency: EUR" in details
+
+
+def test_update_vendor_sets_the_credit_limit_and_terms():
+    create_vendor(VendorCreateSchema(name="Limit Vendor"))
+
+    assert "- Credit Limit: not set" in get_vendor(1)
+
+    result = update_vendor(1, credit_limit=750.0, payment_terms_days=7)
+
+    assert "Successfully updated" in result
+    details = get_vendor(1)
+    assert "- Credit Limit: 750" in details
+    assert "- Payment Terms: 7 days" in details
+
+
+def test_create_vendor_refuses_an_address_that_is_not_an_email():
+    create_vendor(VendorCreateSchema(name="Bad E-mail", email="not-an-email"))
+
+    # The schema `POST /api/vendors` loads refuses it too, so no vendor is created
+    # (Q-03) — the old hand-built `Vendor(...)` accepted anything.
+    assert get_vendors() == "No vendors found."

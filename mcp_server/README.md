@@ -10,14 +10,23 @@ it may call.
 **Read** — what an assistant needs to answer a question about the books:
 
 - **Accounting**: View the Chart of Accounts and search it by name, code, type or subtype.
-- **Customers & Vendors**: List, search, and retrieve details for business contacts.
+- **Customers & Vendors**: List, search, and retrieve details for business contacts,
+  including the terms, credit ceiling and tax registration number they trade on.
 - **Invoices & Bills**: Query financial documents and their status.
-- **Payments**: Check payment history and associations.
+- **Payments**: Read the receipt and payment registers — what was paid, by which
+  method, through which account, and which document it settled — including the
+  deposits and prepayments that settle nothing yet.
+- **Statements and reports**: Balance sheet, income statement and profit & loss,
+  trial balance, general ledger, cash flow, A/R and A/P aging, customer and vendor
+  statements, the tax return, the integrity check and the dashboard. Every figure
+  comes from `report_service`, the same function `GET /api/reports/...` answers
+  with, so an assistant quotes the statement the application prints.
 - **Health**: Monitor the status of the MCP server and its connection to the database.
 
-**Write** — everything that changes the books: creating and updating drafts,
-approving, sending, voiding, deleting, recording payments and marking a document
-paid. These need a key created with the **write** scope
+**Write** — everything that changes the books: creating and updating drafts
+(including replacing a draft's lines), approving, sending, voiding, deleting,
+recording payments, applying a deposit to the document it settles and marking a
+document paid. These need a key created with the **write** scope
 (Settings → API Keys → Scopes); a read-only key is refused with a sentence naming
 the tool it tried to call. `tools/scopes.py` is the classification, and a tool
 that is not listed there is treated as a write, so a tool added later cannot

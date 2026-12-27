@@ -55,3 +55,54 @@ def test_delete_item():
     
     result = get_item(1)
     assert "not found" in result
+
+
+def test_update_item_replaces_the_sales_taxes():
+    from decimal import Decimal
+
+    from backend.models.tax import Tax
+
+    create_item(ItemCreateSchema(name="Taxed Item", price=10.0))
+    tax = Tax(name="VAT", rate=Decimal("0.150000"))
+    db.session.add(tax)
+    db.session.commit()
+
+    result = update_item(1, tax_ids=[tax.id])
+
+    assert "Successfully updated item 'Taxed Item'" in result
+    # An item's taxes are what an invoice line inherits when it leaves tax_ids
+    # off, so the tool has to be able to set them.
+    assert "VAT" in get_item(1)
+
+
+def test_delete_item_refuses_one_a_posted_invoice_bills():
+    from datetime import date
+
+    from backend.models.customer import Customer
+    from mcp_server.schemas import InvoiceCreateSchema, InvoiceLineSchema
+    from mcp_server.tools.invoices import approve_invoice, create_invoice
+
+    income_acc = Account(name="Sales", code="4000", type="Revenue")
+    ar_account = Account(name="A/R", code="1200", type="Asset", subtype="Accounts Receivable")
+    customer = Customer(name="Item Customer")
+    db.session.add_all([income_acc, ar_account, customer])
+    db.session.commit()
+
+    create_item(ItemCreateSchema(name="Billed Item", price=10.0,
+                                 income_account_id=income_acc.id))
+    create_invoice(InvoiceCreateSchema(
+        customer_id=customer.id,
+        issue_date=date.today(),
+        due_date=date.today(),
+        invoice_number="INV-ITEM",
+        lines=[InvoiceLineSchema(
+            description="Billed", quantity=1, unit_price=10,
+            account_id=income_acc.id, item_id=1,
+        )],
+    ))
+    approve_invoice(1)
+
+    result = delete_item(1)
+
+    # The guard DELETE /api/items/<id> applies: the line is part of the record.
+    assert result.startswith("Validation Error: Billed Item is billed on 1 posted invoice line")

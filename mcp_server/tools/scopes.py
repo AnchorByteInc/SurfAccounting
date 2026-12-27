@@ -45,6 +45,8 @@ WRITE_TOOLS = frozenset({
     'create_vendor_payment',
     'mark_invoice_as_paid',
     'mark_bill_as_paid',
+    'apply_payment_to_invoice',
+    'apply_vendor_payment_to_bill',
 })
 
 #: Tools that only read. Everything an assistant needs to answer a question.
@@ -64,6 +66,27 @@ READ_TOOLS = frozenset({
     'get_invoices',
     'get_invoice',
     'get_unpaid_invoices',
+    # The statements and the ledger detail behind them. Every one of them is a
+    # GET on the REST API, so a read-only key is exactly the credential a question
+    # about the books needs.
+    'get_balance_sheet',
+    'get_income_statement',
+    'get_profit_loss',
+    'get_cash_flow',
+    'get_trial_balance',
+    'get_general_ledger',
+    'get_tax_return',
+    'get_ar_aging',
+    'get_ap_aging',
+    'get_customer_statement',
+    'get_vendor_statement',
+    'get_integrity_check',
+    'get_dashboard',
+    # The payment registers, as opposed to recording a payment.
+    'get_payments',
+    'get_payment',
+    'get_vendor_payments',
+    'get_vendor_payment',
     'health_check',
     'ping',
 })

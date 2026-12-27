@@ -4,7 +4,7 @@ from backend.extensions import db
 from backend.models import Bill
 from backend.services import bill_service
 from mcp_server.instance import mcp
-from mcp_server.schemas import BillCreateSchema
+from mcp_server.schemas import BillCreateSchema, BillLineSchema, bill_lines_payload
 from mcp_server.utils.db import get_db_session
 from mcp_server.utils.refusals import flatten_messages
 
@@ -97,9 +97,15 @@ def create_bill(bill_data: BillCreateSchema) -> str:
         return f"Error creating bill: {e!s}"
 
 @mcp.tool()
-def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None = None, issue_date: str | None = None, due_date: str | None = None) -> str:
+def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None = None, issue_date: str | None = None, due_date: str | None = None, notes: str | None = None, currency: str | None = None, exchange_rate: float | None = None, rate_source: str | None = None, lines: list[BillLineSchema] | None = None) -> str:
     """
     Update a draft bill. Only draft bills can be updated.
+
+    `lines` replaces the draft's lines wholesale: give the whole set you want the
+    bill to have, not just the one that changed. Each line may carry the `id` of an
+    existing line to change it in place; a line without one is added. A line left
+    without `tax_ids` inherits its item's taxes, and an empty list is this line
+    carrying none. The unit price is called `unit_price` here, as on a sale.
 
     The status is not settable here: approve_bill and void_bill are the only ways
     a bill moves, and each of them validates the change and keeps the ledger in
@@ -111,8 +117,14 @@ def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None =
             ('bill_number', bill_number),
             ('issue_date', issue_date),
             ('due_date', due_date),
+            ('notes', notes),
+            ('currency', currency),
+            ('exchange_rate', exchange_rate),
+            ('rate_source', rate_source),
         ) if value is not None
     }
+    if lines is not None:
+        payload['lines'] = bill_lines_payload(lines)
     if not payload:
         return "No valid fields provided for update."
 
@@ -125,7 +137,13 @@ def update_bill(id: int, vendor_id: int | None = None, bill_number: str | None =
             # The service refuses a posted bill and protects the status, exactly as
             # PUT /api/bills/<id> does (F-02, F-08).
             bill_service.update_bill(bill, payload)
-            return f"Successfully updated draft bill {bill.bill_number} (ID: {id})."
+            # See `update_invoice`: the totals are re-derived on flush, and the
+            # commit that would flush happens after this message is built.
+            db.session.flush()
+            return (
+                f"Successfully updated draft bill {bill.bill_number} "
+                f"(ID: {id}). Total: {bill.total} in {len(bill.lines)} lines."
+            )
     except ValidationError as e:
         return f"Error: {flatten_messages(e)}"
     except ValueError as e:

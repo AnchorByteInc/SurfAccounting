@@ -5,7 +5,7 @@ from backend.models import Invoice
 from backend.services import invoice_service
 from backend.utils.money import to_decimal, zero
 from mcp_server.instance import mcp
-from mcp_server.schemas import InvoiceCreateSchema
+from mcp_server.schemas import InvoiceCreateSchema, InvoiceLineSchema, invoice_lines_payload
 from mcp_server.utils.db import get_db_session
 from mcp_server.utils.refusals import flatten_messages
 
@@ -88,10 +88,16 @@ def create_invoice(invoice_data: InvoiceCreateSchema) -> str:
         return f"Error creating invoice: {e!s}"
 
 @mcp.tool()
-def update_invoice(id: int, customer_id: int | None = None, issue_date: str | None = None, due_date: str | None = None, invoice_number: str | None = None, notes: str | None = None) -> str:
+def update_invoice(id: int, customer_id: int | None = None, issue_date: str | None = None, due_date: str | None = None, invoice_number: str | None = None, notes: str | None = None, currency: str | None = None, exchange_rate: float | None = None, rate_source: str | None = None, lines: list[InvoiceLineSchema] | None = None) -> str:
     """
     Update a draft invoice. Only draft invoices can be updated, and the number the
     invoice was given cannot be rewritten.
+
+    `lines` replaces the draft's lines wholesale: give the whole set you want the
+    invoice to have, not just the one that changed. Each line may carry the `id`
+    of an existing line to change it in place; a line without one is added. A line
+    left without `tax_ids` inherits its item's taxes, and an empty list is this
+    line carrying none.
 
     The status is not settable here: approve_invoice, send_invoice,
     mark_invoice_paid and void_invoice are the only ways an invoice moves, and
@@ -104,8 +110,13 @@ def update_invoice(id: int, customer_id: int | None = None, issue_date: str | No
             ('due_date', due_date),
             ('invoice_number', invoice_number),
             ('notes', notes),
+            ('currency', currency),
+            ('exchange_rate', exchange_rate),
+            ('rate_source', rate_source),
         ) if value is not None
     }
+    if lines is not None:
+        payload['lines'] = invoice_lines_payload(lines)
     if not payload:
         return "No valid fields provided for update."
 
@@ -118,7 +129,14 @@ def update_invoice(id: int, customer_id: int | None = None, issue_date: str | No
             # The service refuses a posted invoice and protects the number and the
             # status, exactly as PUT /api/invoices/<id> does (F-02, F-08).
             invoice_service.update_invoice(invoice, payload)
-            return f"Successfully updated draft invoice {invoice.invoice_number} (ID: {id})."
+            # The totals are re-derived when the session flushes, which the commit
+            # at the end of this block would do after the message was written; the
+            # flush puts the new total in the answer instead of the old one.
+            db.session.flush()
+            return (
+                f"Successfully updated draft invoice {invoice.invoice_number} "
+                f"(ID: {id}). Total: {invoice.total} in {len(invoice.lines)} lines."
+            )
     except ValidationError as e:
         return f"Error: {flatten_messages(e)}"
     except ValueError as e:

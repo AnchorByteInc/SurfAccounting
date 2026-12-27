@@ -177,6 +177,32 @@ def test_the_general_ledger_shows_the_activity_behind_a_balance(app):
     assert all(line['entry_id'] for line in report['lines'])
 
 
+def test_a_range_opening_from_the_first_day_does_not_count_the_ledger_twice(app):
+    """A report with no start date opens from the beginning, so it has no opening balance.
+
+    `GET /api/reports/trial-balance` and `/general-ledger` default to the whole
+    calendar. That range has nothing before it, so the closing balance is the
+    postings themselves. Asking `_balances` for "the day before `date.min`"
+    answered "everything up to now", and the report then added the period's
+    movements to a balance that already contained them — reporting twice what was
+    posted.
+    """
+    with app.app_context():
+        _invoice('100.00')
+
+        trial = report_service.get_trial_balance()
+        ledger = report_service.get_general_ledger(_account('1200').id)
+
+    receivable = next(row for row in trial['rows'] if row['account_code'] == '1200')
+    assert receivable['opening_balance'] == '0.00'
+    assert receivable['balance'] == '100.00'
+    assert trial['total_debit'] == '100.00'
+
+    assert ledger['opening_balance'] == '0.00'
+    assert ledger['total_debit'] == '100.00'
+    assert ledger['closing_balance'] == '100.00'
+
+
 def test_the_general_ledger_refuses_an_unknown_account(client, auth_headers):
     response = client.get('/api/reports/general-ledger?account_id=999999', headers=auth_headers)
     assert response.status_code == 400

@@ -47,6 +47,10 @@ def get_customer(id: int) -> str:
         result += f"- Website: {customer.website or 'N/A'}\n"
         result += f"- Billing Address: {customer.billing_address or 'N/A'}\n"
         result += f"- Shipping Address: {customer.shipping_address or 'N/A'}\n"
+        result += f"- Tax ID: {customer.tax_id or 'N/A'}\n"
+        result += f"- Payment Terms: {customer.payment_terms_days if customer.payment_terms_days is not None else 'N/A'} days\n"
+        result += f"- Credit Limit: {customer.credit_limit if customer.credit_limit is not None else 'not set'}\n"
+        result += f"- Currency: {customer.currency or 'not set'}\n"
         result += f"- Balance: {customer.balance}\n"
         return result
 
@@ -71,9 +75,13 @@ def create_customer(customer: CustomerCreateSchema) -> str:
         return f"Error creating customer: {e!s}"
 
 @mcp.tool()
-def update_customer(id: int, name: str | None = None, email: str | None = None, phone: str | None = None, primary_contact_name: str | None = None, website: str | None = None, billing_address: str | None = None, shipping_address: str | None = None) -> str:
+def update_customer(id: int, name: str | None = None, email: str | None = None, phone: str | None = None, primary_contact_name: str | None = None, website: str | None = None, billing_address: str | None = None, shipping_address: str | None = None, tax_id: str | None = None, payment_terms_days: int | None = None, credit_limit: float | None = None, currency: str | None = None) -> str:
     """
     Update an existing customer record by ID.
+
+    `payment_terms_days` is what an invoice left without a due date falls due on,
+    and `credit_limit` is the ceiling they may owe before an invoice needs someone
+    else's approval — a customer left without one is never checked against it.
     """
     updates = {}
     if name is not None:
@@ -90,7 +98,15 @@ def update_customer(id: int, name: str | None = None, email: str | None = None, 
         updates['billing_address'] = billing_address
     if shipping_address is not None:
         updates['shipping_address'] = shipping_address
-    
+    if tax_id is not None:
+        updates['tax_id'] = tax_id
+    if payment_terms_days is not None:
+        updates['payment_terms_days'] = payment_terms_days
+    if credit_limit is not None:
+        updates['credit_limit'] = credit_limit
+    if currency is not None:
+        updates['currency'] = currency
+
     if not updates:
         return "No valid fields provided for update."
 
